@@ -17,7 +17,7 @@ async function setup() {
   store.configure([{ id: 'app', name: 'App', repository: '/synthetic', suites: { smoke: '*.test.ts' }, scenarios: ['clean'] }],
     [{ id: 'mac', catalogProjects: ['app'], slots: [{ id: 'ios', deviceId: 'device', targets: ['app'] }] }]);
   store.recordDeviceInventory('mac', { scannedAt: new Date().toISOString(), devices: [{ id: 'device', name: 'Phone', platform: 'ios', kind: 'physical', state: 'online' }], diagnostics: [] });
-  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { admin: 'admin', operator: 'operator' }, ciTokens: [{ name: 'ci', hash: digest('ci-token') }], workerTokens: [{ workerId: 'mac', hash: digest('worker-token') }], minFreeBytes: 0 });
+  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { admin: 'admin', operator: 'operator', member: 'member' }, ciTokens: [{ name: 'ci', hash: digest('ci-token') }], workerTokens: [{ workerId: 'mac', hash: digest('worker-token') }], minFreeBytes: 0 });
   cleanup.push(() => server.close());
   const peers = new Set<import('node:net').Socket>();
   server.server.on('connection', socket => { peers.add(socket); socket.on('close', () => peers.delete(socket)); });
@@ -102,6 +102,62 @@ it('only returns assignments belonging to the authenticated host, ignoring a sup
   expect(result.workerId).toBe('mac');
   expect(result.devices).toHaveLength(1);
   expect(result.devices.every(device => device.workerId === 'mac')).toBe(true);
+});
+it('lets an operator recover an isolated slot only after the assigned host confirms cleanup', async () => {
+  const { store, server, client, url } = await setup();
+  const slot = { slotId: 'ios', deviceId: 'device' };
+  const headers = { 'x-cloud-user': 'operator', 'x-cloud-proxy-secret': 'proxy', origin: 'https://cloud.test' };
+  const requestRecovery = (generation: number, requestHeaders: Record<string, string> = headers) => server.inject({
+    method: 'POST', url: '/api/workers/mac/slots/ios/recover', headers: requestHeaders, payload: { generation },
+  });
+  const assignments = (sender = client) => sender.request<{ recovery?: { id: string } }>('/api/worker/assignments', { body: { supportsSlotRecovery: true } });
+  const status = async () => (await server.inject({ url: '/api/workers', headers })).json()[0];
+  const record = () => store.slot('mac', 'ios')!;
+  const finish = (id: string, success: boolean, sender = client) => sender.request('/api/worker/recovery/result', { body: { id, success } });
+  await client.request('/api/worker/claim', { body: slot });
+  store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'isolated');
+  const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: slot });
+  expect((await requestRecovery(record().generation)).statusCode).toBe(409);
+  store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
+  const generation = record().generation;
+  expect(record().state).toBe('quarantined');
+  expect((await requestRecovery(generation)).statusCode).toBe(409);
+  await assignments();
+  expect((await requestRecovery(generation, { ...headers, origin: 'https://other.test' })).statusCode).toBe(403);
+  expect((await requestRecovery(generation - 1)).statusCode).toBe(409);
+  expect((await requestRecovery(generation, { ...headers, 'x-cloud-user': 'member' })).statusCode).toBe(403);
+  expect((await requestRecovery(generation, { authorization: 'Bearer ci-token' })).statusCode).toBe(403);
+  const wake = client.waitForWork(client.revision, AbortSignal.timeout(2000));
+  const requested = await requestRecovery(generation);
+  expect(requested.statusCode).toBe(202);
+  await wake;
+  const repeated = await requestRecovery(generation);
+  expect(repeated.json().id).toBe(requested.json().id);
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'running' } } });
+  expect((await assignments()).recovery).toMatchObject({ id: requested.json().id, workerId: 'mac', ...slot, platform: 'ios', kind: 'physical' });
+  expect((await assignments()).recovery).toBeUndefined();
+  expect(record().state).toBe('quarantined');
+  await expect(client.request('/api/worker/recover', { body: { slotId: 'ios', evidence: 'legacy recovery' } })).rejects.toMatchObject({ statusCode: 409 });
+  const duplicatePeer = new WorkerControlClient(url, 'worker-token');
+  cleanup.push(() => duplicatePeer.close());
+  await expect(finish(requested.json().id, true, duplicatePeer)).rejects.toMatchObject({ statusCode: 409 });
+  await finish(requested.json().id, false);
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'failed', reason: 'local_recovery_failed' } } });
+  expect(record().state).toBe('quarantined');
+  const interrupted = await requestRecovery(generation);
+  expect(interrupted.json().id).not.toBe(requested.json().id);
+  expect((await assignments()).recovery?.id).toBe(interrupted.json().id);
+  client.close();
+  await expect.poll(status).toMatchObject({ slotRecoveryConnected: false, slotRecoveries: { ios: { state: 'failed', reason: 'worker_disconnected' } } });
+  expect(record().state).toBe('quarantined');
+  await assignments(duplicatePeer);
+  const retry = await requestRecovery(generation);
+  expect(retry.statusCode).toBe(202);
+  expect((await assignments(duplicatePeer)).recovery?.id).toBe(retry.json().id);
+  await expect(finish(interrupted.json().id, true, duplicatePeer)).rejects.toMatchObject({ statusCode: 409 });
+  await finish(retry.json().id, true, duplicatePeer);
+  expect(record()).toMatchObject({ state: 'idle', generation: generation + 1, attemptId: null });
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'succeeded' } } });
 });
 it('only wakes Workers for committed scheduling changes and fresh device transitions', async () => {
   const { store, client } = await setup();

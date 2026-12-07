@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 export async function api<T>(
   path: string,
   method = 'GET',
@@ -56,6 +56,6 @@ export function useData<T>(path: string, refresh = 0, enabled = true, events?: s
     data,
     error,
     update: setData,
-    reload: () => setVersion((v) => v + 1),
+    reload: useCallback(() => setVersion((v) => v + 1), []),
   };
 }

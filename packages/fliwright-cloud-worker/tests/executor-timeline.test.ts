@@ -42,9 +42,9 @@ beforeEach(() => {
       target: { repository: '/registered/repository', projectPath: '.', entry: 'lib/main.dart', flutterArgs: [], install: [], requiredCapabilities: [], suites: { smoke: '*.test.ts' } } } } as unknown as ExecutionLease;
 });
 afterEach(() => { rmSync(directory, { recursive: true, force: true }); });
-async function execute(nativeSupervisor = false) {
+async function execute(nativeSupervisor = false, resetCommands: Array<{ program: string; args: string[] }> = []) {
   const path = join(directory, 'job.json');
-  writeFileSync(path, JSON.stringify({ lease, directory, catalogRoot: directory, flutterBin: 'flutter', resetCommands: [], nativeSupervisor }));
+  writeFileSync(path, JSON.stringify({ lease, directory, catalogRoot: directory, flutterBin: 'flutter', resetCommands, nativeSupervisor }));
   return executeJob(path, new AbortController().signal);
 }
 const phases = () => events.filter((p): p is Extract<WorkerTimelinePayload, { type: 'span.started' }> => p.type === 'span.started' && !p.parentSpanId);
@@ -79,6 +79,21 @@ it('records successful runner completion with a failed test verdict and the orig
   expect(phases().map(p => p.phase)).not.toContain('dependencies.install');
   expect(phases().map(p => p.phase)).not.toContain('device.reset.before');
 });
+it.each(['succeeded', 'failed'] as const)('reports that the initial simulator reset %s', async status => {
+  const resets = ['shutdown', 'boot', 'bootstatus'].map(command => ({ program: 'xcrun', args: ['simctl', command, '{deviceId}'] }));
+  if (status === 'failed') {
+    mocks.command.mockResolvedValueOnce(workspaceIdentity.commit).mockRejectedValueOnce(new Error('Simulator unavailable'));
+  }
+  expect(await execute(false, resets)).toMatchObject({ deviceReset: status });
+  expect(completion('device.reset.before')).toMatchObject({ status });
+  if (status === 'succeeded') {
+    expect(mocks.command.mock.calls.slice(1).map(([command]) => command.args)).toEqual(resets.map(reset => reset.args.map(arg => arg === '{deviceId}' ? lease.deviceId : arg)));
+    expect(mocks.run).toHaveBeenCalledOnce();
+  } else {
+    expect(mocks.run).not.toHaveBeenCalled();
+  }
+});
+
 it('uses the same scanned project for a suite and a case without cloning or reinstalling', async () => {
   lease.request.target.install = [{ program: 'install-once', args: [] }];
   expect(await execute()).toMatchObject({ verdict: 'failed' });
@@ -232,4 +247,12 @@ it.each(['launch', 'verify'] as const)('fences later attempts after %s fails wit
   expect(mocks.acquire).toHaveBeenCalledOnce();
   expect(mocks.prepareAttempt).toHaveBeenCalledOnce();
   expect(completion(`app.${phase}`)).toMatchObject({ status: 'failed' });
+});
+
+it('reports a skipped planned case even when the Vitest process succeeds', async () => {
+  lease.request.planExecution = { cycleId: 'cycle', platform: 'ios' };
+  lease.request.selection = { mode: 'case', suite: 'smoke', file: 'example.test.ts', titlePath: ['case'], duplicateIndex: 0, caseId: 'example' };
+  mocks.run.mockResolvedValue({ status: 'passed', passed: true, results: [{ status: 'skipped', passed: false }], artifacts: { runId: 'run' } });
+  expect(await execute()).toMatchObject({ verdict: 'skipped' });
+  expect(completion('tests.run')).toMatchObject({ status: 'succeeded', testVerdict: 'skipped' });
 });

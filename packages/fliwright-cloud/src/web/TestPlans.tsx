@@ -1,0 +1,722 @@
+import React, { useMemo, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate } from '@tanstack/react-router';
+import { ChevronRight, FileText, FolderGit2, Layers, ListChecks, Maximize2, Play, Plus } from 'lucide-react';
+import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
+import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
+import type { CheckResult, CycleSummary, PlanReport, TestCycle, TestPlanStore } from '../TestPlanStore.js';
+import { configurationsRequiringCatalog, configurationsWithChecks, resolvePlanCheck } from '../test-plan-configurations.js';
+import { ScanBranch } from './BranchCatalogCases.js';
+import { api, useData } from './data.js';
+import { Badge } from './components/ui/badge.js';
+import { Button } from './components/ui/button.js';
+import { Card } from './components/ui/card.js';
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty.js';
+import { Input } from './components/ui/input.js';
+import { NativeSelect } from './components/ui/native-select.js';
+import { Textarea } from './components/ui/textarea.js';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table.js';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs.js';
+import { Field, PlanError, PlanSection, RegressionSetEditor, TestPlanEditor, kinds, methods } from './TestPlanEditor.js';
+import { plansDestination, reportsDestination, useWorkspaceProjectId } from './ProjectNavigation.js';
+import { PageBreadcrumb } from './PageBreadcrumb.js';
+import { ListCard } from './ListCard.js';
+import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
+import { repoPath } from './project-identity.js';
+
+const statuses = { pending: '待执行', running: '已提交', passed: '通过', failed: '失败', blocked: '阻塞', skipped: '跳过', interrupted: '中断' };
+const conclusions = { passed: '验证通过', failed: '有必测项失败', incomplete: '验证不完整' };
+const coverageStatuses = { uncovered: '缺少用例', pending: '待验证', failed: '失败', passed: '通过' };
+const stamp = (value: number) => new Date(value).toLocaleString('zh-CN');
+const projectPlans = (projectId: string) => `/api/projects/${projectId}/test-plans`;
+const cyclePath = (projectId: string, planId: string, cycleId: string) => `${projectPlans(projectId)}/${planId}/cycles/${cycleId}`;
+const planLink = (projectId: string, planId: string) => ({ to: '/projects/$projectId/plans/$planId', params: { projectId, planId } } as const);
+const cycleLink = (projectId: string, planId: string, cycleId: string) => ({ to: '/projects/$projectId/plans/$planId/cycles/$cycleId', params: { projectId, planId, cycleId } } as const);
+const reportLink = (reportId: string) => ({ to: '/plan-reports/$reportId', params: { reportId } } as const);
+
+export function ProjectPlanPicker({ projects, error }: { projects?: Project[]; error: string }) {
+  return <>
+    <PlanError error={error} />
+    {!error && <ListCard heading={<h2 className="text-sm">项目 {projects && <span className="lane-count" title="项目数">{projects.length}</span>}</h2>}>
+      {!projects && !error ? <p role="status" className="p-6 text-muted-foreground">正在加载项目…</p>
+        : projects?.length ? <Table aria-label="项目列表" className="min-w-[34rem]">
+          <TableHeader><TableRow>
+            <TableHead className="w-1/3">项目</TableHead>
+            <TableHead>仓库</TableHead>
+            <TableHead className="w-1/5">默认分支</TableHead>
+            <TableHead className="w-8"><span className="sr-only">管理测试计划</span></TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{projects.map(project => <TableRow key={project.id} className="relative">
+            <TableCell>
+              <Link {...plansDestination(project.id)} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{project.name}
+              </Link>
+            </TableCell>
+            <TableCell className="text-muted-foreground"><code>{repoPath(project.repository)}</code></TableCell>
+            <TableCell className="text-muted-foreground">{project.defaultBranch}</TableCell>
+            <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+          </TableRow>)}</TableBody>
+        </Table> : error ? null : <Empty>
+          <EmptyHeader>
+            <EmptyMedia><FolderGit2 aria-hidden="true" /></EmptyMedia>
+            <EmptyTitle>暂无项目</EmptyTitle>
+            <EmptyDescription>创建项目后即可为其管理测试计划。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>}
+    </ListCard>}
+  </>;
+}
+
+type PlanSideView = { kind: 'create' } | { kind: 'detail'; planId: string } | { kind: 'regression'; set?: RegressionRevision };
+
+export function TestPlans({ projectId }: { projectId: string }) {
+  const plans = useData<ReturnType<TestPlanStore['listPlans']>>(projectPlans(projectId));
+  const sets = useData<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
+  const [side, setSide] = useState<PlanSideView>();
+  const opener = useRef<{ view: PlanSideView; element: HTMLElement }>();
+  const [tab, setTab] = useState<'plans' | 'sets'>('plans');
+  function openSide(view: PlanSideView, element: HTMLElement) {
+    opener.current = { view, element };
+    setSide(view);
+  }
+  function closeSide() {
+    const opened = opener.current;
+    if (!opened || opened.view !== side) return;
+    opener.current = undefined;
+    setSide(undefined);
+    requestAnimationFrame(() => {
+      if (!opener.current) opened.element.focus({ preventScroll: true });
+    });
+  }
+  function updatePlans(saved: PlanRevision) {
+    if (!plans.data) { plans.reload(); return; }
+    const { id, name, kind, branch, revision, createdAt, checks } = saved;
+    const summary = { id, name, kind, branch, revision, createdAt, checkCount: checks.length };
+    plans.update(current => current?.some(plan => plan.id === id)
+      ? current.map(plan => plan.id === id ? summary : plan)
+      : [summary, ...(current ?? [])]);
+  }
+  const secondary = side?.kind === 'detail' ? <TestPlanDetail key={side.planId} projectId={projectId} planId={side.planId} sideClose={closeSide} onSaved={updatePlans} />
+    : side?.kind === 'create' ? <TestPlanEditor projectId={projectId} cancel={closeSide} done={saved => { updatePlans(saved); closeSide(); }} />
+    : side?.kind === 'regression' ? <React.Fragment key={side.set?.id ?? 'new-set'}>
+      <WorkspacePanelHeader title={side.set ? '编辑回归集' : '新建回归集'} onClose={closeSide} />
+      <div className="min-h-0 flex-1 overflow-auto p-4"><RegressionSetEditor projectId={projectId} set={side.set} cancel={closeSide} done={() => { closeSide(); sets.reload(); }} /></div>
+    </React.Fragment> : undefined;
+  return <WorkspaceSplit secondary={secondary}>
+    <PlanError error={plans.error || sets.error} />
+    <Tabs value={tab} onValueChange={value => setTab(value as 'plans' | 'sets')} asChild>
+      <Card className="min-w-0 overflow-hidden [&_tr>:first-child]:pl-3 [&_tr>:last-child]:pr-3">
+        <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+          <TabsList aria-label="测试计划视图">
+            <TabsTrigger value="plans">测试计划 {plans.data && <span className="lane-count" title="计划数">{plans.data.length}</span>}</TabsTrigger>
+            <TabsTrigger value="sets">回归集 {sets.data && <span className="lane-count" title="回归集数">{sets.data.length}</span>}</TabsTrigger>
+          </TabsList>
+          {tab === 'plans'
+            ? <Button onClick={event => openSide({ kind: 'create' }, event.currentTarget)}><Plus aria-hidden="true" />新建测试计划</Button>
+            : <Button variant="secondary" onClick={event => openSide({ kind: 'regression' }, event.currentTarget)}><Plus aria-hidden="true" />新建回归集</Button>}
+        </div>
+        <TabsContent value="plans" className="mt-0">
+          {plans.error ? null
+            : !plans.data ? <p role="status" className="p-6 text-muted-foreground">正在加载测试计划…</p>
+            : plans.data.length ? <Table aria-label="测试计划列表">
+              <TableHeader><TableRow>
+                <TableHead className="@min-[46rem]:min-w-52">计划</TableHead>
+                <TableHead className="hidden w-44 @min-[46rem]:table-cell">分支</TableHead>
+                <TableHead className="w-24">类型</TableHead>
+                <TableHead className="w-24">验证项</TableHead>
+                <TableHead className="hidden w-20 @min-[46rem]:table-cell">修订</TableHead>
+                <TableHead className="hidden w-44 @min-[46rem]:table-cell">更新时间</TableHead>
+                <TableHead className="w-8"><span className="sr-only">查看计划</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{plans.data.map(plan => <TableRow key={plan.id} className="relative" data-state={side?.kind === 'detail' && side.planId === plan.id ? 'selected' : undefined}>
+                <TableCell>
+                  <Link {...planLink(projectId, plan.id)} aria-current={side?.kind === 'detail' && side.planId === plan.id ? 'true' : undefined}
+                    onClick={event => {
+                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                      event.preventDefault();
+                      openSide({ kind: 'detail', planId: plan.id }, event.currentTarget);
+                    }}
+                    className="flex items-center gap-2 font-medium whitespace-normal wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                    <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{plan.name}
+                  </Link>
+                </TableCell>
+                <TableCell className="hidden whitespace-normal text-muted-foreground @min-[46rem]:table-cell">{plan.branch ? <code title={plan.branch} className="wrap-anywhere">{plan.branch}</code> : '—'}</TableCell>
+                <TableCell className="text-muted-foreground">{kinds[plan.kind]}</TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">{plan.checkCount}</TableCell>
+                <TableCell className="hidden text-muted-foreground tabular-nums @min-[46rem]:table-cell">{plan.revision}</TableCell>
+                <TableCell className="hidden whitespace-nowrap text-muted-foreground @min-[46rem]:table-cell">
+                  <time dateTime={new Date(plan.createdAt).toISOString()}>{stamp(plan.createdAt)}</time>
+                </TableCell>
+                <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : <Empty>
+              <EmptyHeader>
+                <EmptyMedia><ListChecks aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>暂无测试计划</EmptyTitle>
+                <EmptyDescription>创建计划以组织迭代、发版或持续回归的验证范围。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>}
+        </TabsContent>
+        <TabsContent value="sets" className="mt-0">
+          {sets.error ? null
+            : !sets.data ? <p role="status" className="p-6 text-muted-foreground">正在加载回归集…</p>
+            : sets.data.length ? <Table aria-label="回归集列表" className="min-w-[34rem]">
+              <TableHeader><TableRow>
+                <TableHead className="min-w-52">回归集</TableHead>
+                <TableHead className="w-28">用例</TableHead>
+                <TableHead className="w-24">修订</TableHead>
+                <TableHead className="w-20"><span className="sr-only">操作</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{sets.data.map(set => <TableRow key={set.id}>
+                <TableCell>
+                  <span className="flex items-center gap-2 font-medium wrap-anywhere">
+                    <Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{set.name}
+                  </span>
+                </TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">{set.cases.length} 条</TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">{set.revision}</TableCell>
+                <TableCell><Button variant="ghost" size="sm" onClick={event => openSide({ kind: 'regression', set }, event.currentTarget)} aria-label={`编辑 ${set.name}`}>编辑</Button></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : <Empty>
+              <EmptyHeader>
+                <EmptyMedia><Layers aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>暂无回归集</EmptyTitle>
+                <EmptyDescription>把可重复验证的用例保存为回归集，供后续计划引用。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>}
+        </TabsContent>
+      </Card>
+    </Tabs>
+  </WorkspaceSplit>;
+}
+
+function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; plan: PlanRevision; cycles: Array<Omit<TestCycle, 'resolution'>>; cancel: () => void }) {
+  const navigate = useNavigate();
+  const requiredCatalogs = configurationsRequiringCatalog(plan.checks);
+  const needsCatalog = requiredCatalogs.size > 0;
+  const project = useData<Project>(`/api/projects/${projectId}`, 0, needsCatalog);
+  const { data, error: catalogError, reload } = useData<TestCatalog[]>(`/api/projects/${projectId}/catalogs`, 0, needsCatalog);
+  const [defaultName] = useState(() => `测试轮次 · ${stamp(Date.now())}`);
+  const [name, setName] = useState('');
+  const [catalogIds, setCatalogIds] = useState<Record<string, string>>({});
+  const [manualCommits, setManualCommits] = useState<Record<string, string>>({});
+  const [builds, setBuilds] = useState<Record<string, string>>({});
+  const [carryFrom, setCarryFrom] = useState('');
+  const [execute, setExecute] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submission = useRef<{ payload: string; key: string }>();
+
+  const configRevision = project.data?.configRevision;
+  const catalogChoices = useMemo(() => {
+    const catalogs = data?.filter(catalog => catalog.status === 'ready' && catalog.configRevision === configRevision &&
+      (!plan.branch || catalog.branch === plan.branch)) ?? [];
+    return new Map(plan.configurations.map(config => [config.id, config.scenario
+      ? catalogs.filter(catalog => catalog.scenarios.some(scenario => scenario.name === config.scenario)) : catalogs]));
+  }, [data, configRevision, plan.branch, plan.configurations]);
+  const selectedCatalogs = useMemo(() => new Map([...catalogChoices].map(([id, choices]) => [id,
+    catalogIds[id] ? choices.find(catalog => catalog.catalogId === catalogIds[id]) : choices[0],
+  ])), [catalogChoices, catalogIds]);
+  const runnableCount = useMemo(() => plan.checks.filter(check =>
+    resolvePlanCheck(check, selectedCatalogs.get(check.configurationId)).selection).length, [plan.checks, selectedCatalogs]);
+  const autoCount = plan.checks.filter(check => check.method === 'automated' || (check.method === 'either' && check.binding)).length;
+  const activeConfigs = configurationsWithChecks(plan.checks);
+  const configurations = plan.configurations.filter(config => activeConfigs.has(config.id));
+  const missingCatalogs = configurations.filter(config => requiredCatalogs.has(config.id) && !selectedCatalogs.get(config.id));
+  const branch = plan.branch ?? project.data?.defaultBranch;
+  const catalogProblem = project.error || catalogError;
+  const catalogLoading = needsCatalog && (!project.data || !data) && !catalogProblem;
+  const needsScan = !catalogLoading && !catalogProblem && missingCatalogs.length > 0;
+  const user = useData<{ role: string }>('/api/me', 0, needsScan && Boolean(branch));
+  const missingVersions = `${missingCatalogs.map(config => [config.name, config.scenario].filter(Boolean).join(' · ')).join('、')} 缺少可用的候选版本。`;
+  const defaultBuild = (id: string, platform: string) => {
+    const catalog = selectedCatalogs.get(id);
+    return catalog ? `${platform}-${catalog.commit.slice(0, 12)}` : '';
+  };
+  const submitLabel = execute && needsCatalog ? '启动测试' : '创建轮次';
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy || missingCatalogs.length || catalogProblem || (execute && needsCatalog && !runnableCount)) return;
+    const candidates = configurations.map(config => {
+      const catalog = requiredCatalogs.has(config.id) ? selectedCatalogs.get(config.id) : undefined;
+      const build = builds[config.id]?.trim() || (catalog ? defaultBuild(config.id, config.platform) : '');
+      return { configurationId: config.id, build, ...(catalog ? { catalogId: catalog.catalogId } : { commit: manualCommits[config.id]?.trim().toLowerCase() }) };
+    });
+    if (candidates.some(candidate => !candidate.build || ('commit' in candidate && !/^[a-f0-9]{40}$/.test(candidate.commit ?? '')))) {
+      setError('请填写人工验证所用的完整 Git SHA 和构建标识。');
+      return;
+    }
+    const body = { name: name.trim() || defaultName, revision: plan.revision, candidates,
+      ...(carryFrom ? { carryFrom } : {}), execute: execute && needsCatalog };
+    const payload = JSON.stringify(body);
+    if (submission.current?.payload !== payload) submission.current = { payload, key: crypto.randomUUID() };
+    setError('');
+    setBusy(true);
+    try {
+      const cycle = await api<TestCycle>(`${projectPlans(projectId)}/${plan.id}/cycles`, 'POST', body, submission.current.key);
+      await navigate(cycleLink(projectId, plan.id, cycle.id));
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <form onSubmit={submit}>
+    <PlanSection title={needsCatalog ? '运行测试' : '开启人工验证'}>
+      {catalogLoading && <p role="status" className="text-muted-foreground">正在读取候选版本…</p>}
+      <PlanError error={catalogProblem || user.error} />
+      {catalogProblem && <Button type="button" variant="secondary" className="w-fit" onClick={() => { project.reload(); reload(); }}>重新读取候选版本</Button>}
+      {needsScan && (branch
+        ? <ScanBranch projectId={projectId} branch={branch} role={user.data?.role} reload={reload} emptyMessage={missingVersions} />
+        : <p role="status" className="text-muted-foreground">{missingVersions}</p>)}
+      <ul className="grid gap-2" aria-label="候选版本">
+        {configurations.map(config => {
+          const catalog = selectedCatalogs.get(config.id);
+          const label = [config.name, config.environment, config.scenario].filter(Boolean).join(' · ');
+          if (!requiredCatalogs.has(config.id)) return <li key={config.id}>
+            <fieldset className="grid gap-2 rounded border border-border p-2 @min-[28rem]:grid-cols-2" disabled={busy}>
+              <legend className="px-1">{label} · 人工验证</legend>
+              <Field label="候选提交（完整 Git SHA）"><Input required pattern="[a-fA-F0-9]{40}" value={manualCommits[config.id] ?? ''}
+                onChange={event => setManualCommits({ ...manualCommits, [config.id]: event.target.value.trim() })} /></Field>
+              <Field label="构建标识"><Input required maxLength={500} value={builds[config.id] ?? ''}
+                onChange={event => setBuilds({ ...builds, [config.id]: event.target.value })} /></Field>
+            </fieldset>
+          </li>;
+          if (!catalog) return null;
+          return <li key={config.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded bg-muted/50 px-3 py-2">
+            <span className="font-medium wrap-anywhere">{label}</span>
+            <span className="text-muted-foreground wrap-anywhere">{catalog.branch && `${catalog.branch} · `}<code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code></span>
+          </li>;
+        })}
+      </ul>
+      {needsCatalog && !catalogProblem && !missingCatalogs.length && <p role="status" className="text-muted-foreground">
+        {runnableCount ? `${execute && !carryFrom ? '将提交' : '可运行'} ${runnableCount} 项自动化测试。` : '所选版本中没有匹配的自动化用例，请更换候选版本或检查计划中的用例绑定。'}
+        {runnableCount > 0 && runnableCount < autoCount && `另有 ${autoCount - runnableCount} 项缺少可执行的绑定，请在轮次中查看。`}
+      </p>}
+      <details className="rounded border border-border px-3 py-2">
+        <summary className="cursor-pointer font-medium">高级选项</summary>
+        <fieldset className="mt-3 grid gap-3" disabled={busy}>
+          <Field label="轮次名称（可选）"><Input maxLength={500} placeholder={defaultName} value={name} onChange={event => setName(event.target.value)} /></Field>
+          {configurations.filter(config => requiredCatalogs.has(config.id)).map(config => <fieldset key={config.id} className="grid gap-2 @min-[28rem]:grid-cols-2">
+            <legend className="mb-1">{config.name} · {config.environment}</legend>
+            <Field label="候选版本"><NativeSelect value={catalogIds[config.id] ?? ''}
+              onChange={event => setCatalogIds({ ...catalogIds, [config.id]: event.target.value })}>
+              <option value="">最近扫描成功的匹配版本</option>
+              {catalogChoices.get(config.id)?.map(catalog => <option key={catalog.catalogId} value={catalog.catalogId}>
+                {catalog.branch ? `${catalog.branch} · ` : ''}{catalog.commit.slice(0, 12)}
+              </option>)}
+            </NativeSelect></Field>
+            <Field label="构建标识（可选）"><Input maxLength={500} placeholder={defaultBuild(config.id, config.platform)} value={builds[config.id] ?? ''}
+              onChange={event => setBuilds({ ...builds, [config.id]: event.target.value })} /></Field>
+          </fieldset>)}
+          {needsCatalog && <Link className="w-fit underline" to="/projects/$projectId/testcases" params={{ projectId }}>在测试用例中扫描新提交</Link>}
+          {cycles.length > 0 && <Field label="沿用同构建同范围的通过项"><NativeSelect value={carryFrom} onChange={event => setCarryFrom(event.target.value)}>
+            <option value="">从待执行开始</option>{cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name} · 修订 {cycle.revision}</option>)}
+          </NativeSelect></Field>}
+          {needsCatalog && <label className="flex gap-2"><input type="checkbox" checked={execute} onChange={event => setExecute(event.target.checked)} />创建后立即提交自动化测试</label>}
+        </fieldset>
+      </details>
+      <PlanError error={error} />
+      <div className="flex gap-2">
+        <Button type="submit" disabled={busy || Boolean(catalogProblem) || missingCatalogs.length > 0 || (execute && needsCatalog && !runnableCount)}>{busy ? '正在提交…' : submitLabel}</Button>
+        <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>取消</Button>
+      </div>
+    </PlanSection>
+  </form>;
+}
+
+export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { projectId: string; planId: string; sideClose?: () => void; onSaved?: (saved: PlanRevision) => void }) {
+  const { data: plan, error, update } = useData<PlanRevision>(`${projectPlans(projectId)}/${planId}`);
+  const cycles = useData<Array<Omit<TestCycle, 'resolution'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
+  const [mode, setMode] = useState<'edit' | 'cycle' | 'promote'>();
+  const [regressionCases, setRegressionCases] = useState(new Set<string>());
+  const editButton = useRef<HTMLButtonElement>(null);
+  const canAutomate = Boolean(plan && configurationsRequiringCatalog(plan.checks).size);
+  function closeEditor() {
+    setMode(undefined);
+    if (!sideClose) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+  }
+  const editor = mode === 'edit' && plan ? <TestPlanEditor projectId={projectId} plan={plan} cancel={closeEditor} done={saved => {
+    update(saved);
+    onSaved?.(saved);
+    closeEditor();
+  }} /> : undefined;
+  const content = <>
+    {!sideClose && <PageBreadcrumb parents={[{ label: '测试计划', destination: plansDestination(projectId) }]}
+      current={plan?.name ?? planId} />}
+    <PlanError error={error || cycles.error} />
+    {!plan && !error && <p role="status">正在加载计划…</p>}
+    {plan && <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight wrap-anywhere">{plan.name}</h1>
+          <p className="text-xs text-muted-foreground" data-ui="lede">
+            {kinds[plan.kind]} · 修订 {plan.revision} · 分支 {plan.branch ?? '不限'} · {plan.checks.length} 项验证 · {plan.author} · 更新于 {stamp(plan.createdAt)}
+          </p>
+        </div>
+        {!mode && <div className="flex flex-wrap gap-2">
+          <Button ref={editButton} variant={plan.checks.length ? 'secondary' : 'default'} onClick={() => setMode('edit')}>{plan.checks.length ? '编辑计划' : '添加用例'}</Button>
+          <Button variant="secondary" disabled={!plan.cases.length} onClick={() => { setRegressionCases(new Set()); setMode('promote'); }}>保存为回归集</Button>
+          {plan.checks.length > 0 && <Button onClick={() => setMode('cycle')}>{canAutomate ? '运行测试' : '开启人工验证'}</Button>}
+        </div>}
+      </div>
+      {mode === 'promote' && <PlanSection title="从计划保存回归集">
+        <fieldset className="grid gap-1"><legend className="text-muted-foreground">选择可重复验证的用例</legend>
+          {plan.cases.map(entry => <label className="flex items-start gap-2" key={entry.caseKey}>
+            <input className="mt-1" type="checkbox" checked={regressionCases.has(entry.caseKey)} onChange={event => {
+              const next = new Set(regressionCases);
+              if (event.target.checked) next.add(entry.caseKey); else next.delete(entry.caseKey);
+              setRegressionCases(next);
+            }} />{entry.title}
+          </label>)}
+        </fieldset>
+        {regressionCases.size > 0 && <RegressionSetEditor key={[...regressionCases].sort().join('/')} projectId={projectId}
+          initialCases={plan.cases.filter(entry => regressionCases.has(entry.caseKey)).map(entry => ({ ...entry, criteria: [], configurations: undefined }))}
+          done={() => setMode(undefined)} cancel={() => setMode(undefined)} />}
+        {!regressionCases.size && <Button className="w-fit" variant="secondary" onClick={() => setMode(undefined)}>取消</Button>}
+      </PlanSection>}
+      {mode !== 'promote' && <>
+        {!plan.checks.length && <p role="status" className="text-muted-foreground">计划还没有验证项。加入用例或回归集并保存后，即可开启测试。</p>}
+        {mode === 'cycle' && <CycleForm key={plan.revision} projectId={projectId} plan={plan} cycles={cycles.data ?? []} cancel={() => setMode(undefined)} />}
+        <div className="grid gap-3 @min-[54rem]:grid-cols-2">
+          <Card className="grid content-start gap-3 p-3" data-ui="stack">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium">验收来源</h2>
+              <span className="lane-count" title="来源数">{plan.sources.length}</span>
+            </div>
+            {plan.sources.length ? <ul className="grid gap-2">
+              {plan.sources.map(source => <li className="grid min-w-0 gap-1" key={source.id}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <span className="font-medium wrap-anywhere">{source.title}</span>
+                  <span className="shrink-0 text-muted-foreground">{source.criteria.length} 条验收标准</span>
+                </div>
+                {source.url && <a className="w-fit text-primary underline-offset-2 hover:underline" href={source.url} target="_blank" rel="noreferrer">打开来源</a>}
+                {source.openQuestions.length > 0 && <p className="text-muted-foreground">{source.openQuestions.length} 个待澄清问题</p>}
+              </li>)}
+            </ul> : <p className="text-muted-foreground">未关联需求或缺陷来源。</p>}
+          </Card>
+          <Card className="grid content-start gap-3 p-3" data-ui="stack">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium">运行配置</h2>
+              <span className="lane-count" title="配置数">{plan.configurations.length}</span>
+            </div>
+            <ul className="grid gap-2">
+              {plan.configurations.map(config => <li className="flex flex-wrap items-center gap-x-2 gap-y-1" key={config.id}>
+                <span className="font-medium">{config.name}</span>
+                <Badge variant="secondary">{config.platform === 'ios' ? 'iOS' : 'Android'}</Badge>
+                <span className="text-muted-foreground wrap-anywhere">{config.environment}{config.scenario && ` · ${config.scenario}`}</span>
+              </li>)}
+            </ul>
+          </Card>
+        </div>
+        {!cycles.error && <ListCard
+          heading={<h2 className="text-sm">测试轮次 {cycles.data && <span className="lane-count" title="轮次数">{cycles.data.length}</span>}</h2>}
+          controls={<Button asChild variant="secondary"><Link to="/projects/$projectId/reports" params={{ projectId }} search={{ planId }}>查看计划报告历史</Link></Button>}
+        >
+          {!cycles.data && !cycles.error ? <p role="status" className="p-6 text-muted-foreground">正在加载轮次…</p>
+            : cycles.data?.length ? <Table aria-label="测试轮次列表" className="min-w-[38rem]">
+              <TableHeader><TableRow>
+                <TableHead className="min-w-40">轮次</TableHead>
+                <TableHead className="w-24">计划修订</TableHead>
+                <TableHead>构建</TableHead>
+                <TableHead className="w-44">创建时间</TableHead>
+                <TableHead className="w-8"><span className="sr-only">查看轮次</span></TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{cycles.data.map(cycle => <TableRow key={cycle.id} className="relative">
+                <TableCell>
+                  <Link {...cycleLink(projectId, planId, cycle.id)} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                    <Play aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{cycle.name}
+                  </Link>
+                </TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">{cycle.revision}</TableCell>
+                <TableCell className="text-muted-foreground wrap-anywhere">{cycle.candidates.map(candidate => candidate.build).join('、') || '—'}</TableCell>
+                <TableCell className="whitespace-nowrap text-muted-foreground">
+                  <time dateTime={new Date(cycle.createdAt).toISOString()}>{stamp(cycle.createdAt)}</time>
+                </TableCell>
+                <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+              </TableRow>)}</TableBody>
+            </Table> : cycles.error ? null : <Empty>
+              <EmptyHeader>
+                <EmptyMedia><Play aria-hidden="true" /></EmptyMedia>
+                <EmptyTitle>暂无测试轮次</EmptyTitle>
+                <EmptyDescription>开启测试后可在这里查看进度与结果。</EmptyDescription>
+              </EmptyHeader>
+            </Empty>}
+        </ListCard>}
+      </>}
+    </>}
+  </>;
+  if (!sideClose) return <WorkspaceSplit secondary={editor}>{content}</WorkspaceSplit>;
+  return editor ?? <>
+    <WorkspacePanelHeader title="测试计划详情" onClose={sideClose} actions={<Button asChild variant="ghost" size="icon">
+      <Link {...planLink(projectId, planId)} title="打开完整详情" aria-label="打开完整详情"><Maximize2 aria-hidden="true" /></Link>
+    </Button>} />
+    <div className="grid min-h-0 flex-1 content-start gap-3 overflow-auto overscroll-contain p-4">{content}</div>
+  </>;
+}
+
+function ResultEvidence({ result, projectId, reportId }: { result: CheckResult['result']; projectId: string; reportId?: string }) {
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    {result.replay && <Link className="underline" to="/reports/$id" params={{ id: result.replay.id }} search={{ targetId: projectId, testId: result.replay.testId, attemptId: result.replay.attemptId, planReportId: reportId }}>查看回放</Link>}
+    {result.requestId && <Link className="underline" to="/requests/$id" params={{ id: result.requestId }} search={{ targetId: projectId }}>执行任务</Link>}
+    {result.kind === 'automated' && result.status !== 'running' && result.requestId && !result.replay && <span className="text-muted-foreground">回放不可用</span>}
+    {result.evidence?.map(url => <a className="underline" href={url} key={url} target="_blank" rel="noreferrer">人工证据</a>)}
+    {result.carriedFrom && <span className="text-muted-foreground" title={result.carriedFrom}>沿用同构建验证</span>}
+  </div>;
+}
+
+function ManualForm({ path, item, summary, close, done }: { path: string; item: CheckResult; summary: CycleSummary; close: () => void; done: () => void }) {
+  const [status, setStatus] = useState('passed');
+  const [note, setNote] = useState('');
+  const [evidence, setEvidence] = useState('');
+  const [build, setBuild] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const updateKey = () => setKey(crypto.randomUUID());
+  const candidate = summary.cycle.candidates.find(candidate => candidate.configurationId === item.check.configurationId);
+  return <form onSubmit={async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api(`${path}/manual`, 'POST', { checkId: item.check.id, build, status, note, evidence: evidence.split('\n').map(line => line.trim()).filter(Boolean) }, key);
+      done(); close();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }}>
+    <PlanSection title={`录入人工结果 · ${item.check.title}`}>
+      {item.check.steps && <p className="whitespace-pre-wrap">{item.check.steps}</p>}
+      {item.check.expected && <p className="whitespace-pre-wrap">预期结果　{item.check.expected}</p>}
+      <div className="grid gap-2 sm:grid-cols-2">
+        <Field label={`实际构建（候选 ${candidate?.build ?? ''}）`}><Input required value={build} onChange={event => { setBuild(event.target.value); updateKey(); }} /></Field>
+        <Field label="结果"><NativeSelect value={status} onChange={event => { setStatus(event.target.value); updateKey(); }}>
+          {Object.entries(statuses).filter(([key]) => !['pending', 'running'].includes(key)).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+        </NativeSelect></Field>
+        <Field label="验证记录"><Textarea required value={note} onChange={event => { setNote(event.target.value); updateKey(); }} /></Field>
+        <Field label="HTTPS 证据链接（每行一项）"><Textarea value={evidence} onChange={event => { setEvidence(event.target.value); updateKey(); }} /></Field>
+      </div>
+      <PlanError error={error} />
+      <div className="flex gap-2"><Button disabled={busy} type="submit">保存结果</Button><Button variant="secondary" type="button" onClick={close}>取消</Button></div>
+    </PlanSection>
+  </form>;
+}
+
+function Summary({ summary, chooseManual, selected, select, reportId }: { summary: CycleSummary; reportId?: string; chooseManual?: (item: CheckResult) => void; selected?: Set<string>; select?: (id: string, checked: boolean) => void }) {
+  const [filter, setFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [configFilter, setConfigFilter] = useState('all');
+  const { plan, cycle, items, counts, coverage } = summary;
+  const rows = items.filter(item => (filter === 'all' || filter === item.result.status) &&
+    (configFilter === 'all' || configFilter === item.check.configurationId) &&
+    (sourceFilter === 'all' || item.check.sources.some(source => `${source.kind}/${source.id}` === sourceFilter)));
+  const sourceOptions = new Map(items.flatMap(item => item.check.sources.map(source => [`${source.kind}/${source.id}`, source.title] as const)));
+  return <>
+    <PlanSection title="轮次总览" action={<Badge variant={summary.conclusion === 'failed' ? 'destructive' : 'secondary'}>{conclusions[summary.conclusion]}</Badge>}>
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+        {Object.entries({ total: '预定验证', ...statuses }).map(([key, label]) => <div className="rounded bg-muted px-2 py-1.5" key={key}>
+          <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-base font-medium tabular-nums">{counts[key as keyof typeof counts]}</dd>
+        </div>)}
+      </dl>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        {cycle.candidates.map(candidate => {
+          const config = plan.configurations.find(config => config.id === candidate.configurationId);
+          return <li key={candidate.configurationId} className="break-all">{config?.name} · {config?.environment} · {candidate.build} · <code title={candidate.commit}>{candidate.commit.slice(0, 12)}</code></li>;
+        })}
+      </ul>
+    </PlanSection>
+    {plan.sources.length > 0 && <PlanSection title="验收覆盖">
+      <div className="grid gap-2">{plan.sources.map(source => <details key={source.id} className="rounded border border-border p-2" open={source.openQuestions.length > 0 || coverage.some(item => item.sourceId === source.id && item.status === 'uncovered') ? true : undefined}>
+        <summary className="cursor-pointer break-words">{source.title} · {coverage.filter(item => item.sourceId === source.id && item.status === 'passed').length}/{source.criteria.length} 已验证</summary>
+        {source.url && <a href={source.url} target="_blank" rel="noreferrer" className="my-1 inline-block underline">打开来源</a>}
+        <ul className="my-1 grid gap-1">{source.criteria.map(criterion => {
+          const item = coverage.find(row => row.sourceId === source.id && row.criterionId === criterion.id);
+          return <li className="flex flex-wrap items-start gap-2 break-words" key={criterion.id}><Badge variant="secondary">{item && coverageStatuses[item.status]}</Badge><span>{criterion.text}</span></li>;
+        })}</ul>
+        {source.openQuestions.map(question => <p className="break-words text-muted-foreground" key={question}>待澄清　{question}</p>)}
+      </details>)}</div>
+    </PlanSection>}
+    <PlanSection title="验证结果" action={<div className="flex flex-wrap items-center gap-2">
+      <NativeSelect aria-label="筛选验证结果" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option>{Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
+      <NativeSelect aria-label="筛选验证来源" value={sourceFilter} onChange={event => setSourceFilter(event.target.value)}><option value="all">全部来源</option>{[...sourceOptions].map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
+      <NativeSelect aria-label="筛选运行配置" value={configFilter} onChange={event => setConfigFilter(event.target.value)}><option value="all">全部配置</option>{plan.configurations.map(config => <option value={config.id} key={config.id}>{config.name}</option>)}</NativeSelect>
+    </div>}>
+      {rows.length ? <Table><TableHeader><TableRow>{select && <TableHead className="w-8"><span className="sr-only">选择自动化项</span></TableHead>}
+        <TableHead>验证项</TableHead><TableHead>配置</TableHead><TableHead>结果</TableHead><TableHead>记录与证据</TableHead>
+      </TableRow></TableHeader><TableBody>{rows.map(item => <TableRow key={item.check.id}>
+        {select && <TableCell>{item.check.method !== 'manual' && !item.issue && <input type="checkbox" aria-label={`选择 ${item.check.title} ${plan.configurations.find(config => config.id === item.check.configurationId)?.name ?? ''}`} checked={selected?.has(item.check.id) ?? false} onChange={event => select(item.check.id, event.target.checked)} />}</TableCell>}
+        <TableCell className="whitespace-normal"><strong className="break-words">{item.check.title}</strong><p className="text-xs text-muted-foreground">{[item.check.module, ...new Set(item.check.sources.map(source => source.title))].filter(Boolean).join(' · ')}</p></TableCell>
+        <TableCell className="whitespace-normal">{plan.configurations.find(config => config.id === item.check.configurationId)?.name}<p className="text-xs text-muted-foreground">{methods[item.check.method]}{item.check.required ? ' · 必测' : ''}</p></TableCell>
+        <TableCell className="whitespace-normal"><Badge variant={item.result.status === 'failed' ? 'destructive' : 'secondary'}>{statuses[item.result.status]}</Badge>{item.result.retried && <p className="text-xs text-muted-foreground">含重试</p>}
+          {item.issue && <p className="text-xs text-muted-foreground">{item.issue}</p>}{item.result.note && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{item.result.note}</p>}
+        </TableCell>
+        <TableCell className="whitespace-normal"><div className="grid gap-1">
+          <ResultEvidence projectId={plan.projectId} reportId={reportId} result={item.result} />
+          {chooseManual && item.check.method !== 'automated' && <Button className="w-fit" variant="ghost" onClick={() => chooseManual(item)}>录入人工结果</Button>}
+          {item.history.length > 0 && <details><summary className="cursor-pointer text-muted-foreground">{item.history.length} 条记录</summary><ul className="grid gap-2 py-1">{item.history.map((result, index) => <li key={`${index}/${result.at}`}>
+            {statuses[result.status]} · {result.author} · {stamp(result.at)}{result.note && <p className="break-words">{result.note}</p>}<ResultEvidence projectId={plan.projectId} reportId={reportId} result={result} />
+          </li>)}</ul></details>}
+        </div></TableCell>
+      </TableRow>)}</TableBody></Table> : <p className="text-muted-foreground">暂无符合条件的验证项</p>}
+    </PlanSection>
+  </>;
+}
+
+export function TestCyclePage({ projectId, planId, cycleId }: { projectId: string; planId: string; cycleId: string }) {
+  const navigate = useNavigate();
+  const path = cyclePath(projectId, planId, cycleId);
+  const data = useData<CycleSummary>(path, 3000);
+  const [selected, setSelected] = useState(new Set<string>());
+  const [manual, setManual] = useState<CheckResult>();
+  const [publish, setPublish] = useState(false);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [publishKey, setPublishKey] = useState(() => crypto.randomUUID());
+  const summary = data.data;
+  const runnable = summary?.items.filter(item => item.check.method !== 'manual' && !item.issue && ['pending', 'blocked', 'failed', 'interrupted', 'skipped'].includes(item.result.status)) ?? [];
+  async function execute(ids: string[]) {
+    if (busy) return;
+    setBusy(true); setError('');
+    try {
+      await api(`${path}/execute`, 'POST', { checkIds: ids }, `${key}:${ids.join(',').length}:${ids[0]}`);
+      setSelected(new Set()); setKey(crypto.randomUUID()); data.reload();
+    } catch (cause) { setError((cause as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <PageBreadcrumb parents={[
+      { label: '测试计划', destination: plansDestination(projectId) },
+      { label: summary?.plan.name ?? planId, destination: planLink(projectId, planId) },
+    ]} current={summary?.cycle.name ?? cycleId} />
+    <PlanError error={data.error || error} />
+    {!summary && !data.error && <p role="status">正在加载轮次…</p>}
+    {summary && <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight wrap-anywhere">{summary.cycle.name}</h1>
+          <p className="text-xs text-muted-foreground" data-ui="lede">
+            {summary.plan.name} · 计划修订 {summary.plan.revision} · 分支 {summary.plan.branch ?? '不限'} · {summary.cycle.candidates.length} 个运行配置 · 创建于 {stamp(summary.cycle.createdAt)}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" disabled={busy || !runnable.length} onClick={() => { void execute(runnable.map(item => item.check.id)); }}>运行待测与失败项</Button>
+          <Button variant="secondary" disabled={busy || !selected.size} onClick={() => { void execute([...selected]); }}>运行所选项{selected.size ? ` (${selected.size})` : ''}</Button>
+          <Button disabled={busy} onClick={() => setPublish(!publish)}>发布报告</Button>
+        </div>
+      </div>
+      {publish && <form onSubmit={async event => {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true); setError('');
+        try { const report = await api<PlanReport>(`${path}/reports`, 'POST', { note }, publishKey); void navigate({ ...reportLink(report.id), search: { targetId: projectId } }); }
+        catch (cause) { setError((cause as Error).message); }
+        finally { setBusy(false); }
+      }}><PlanSection title="发布当前轮次报告"><Field label="剩余风险或评审备注（可选）"><Textarea value={note} onChange={event => { setNote(event.target.value); setPublishKey(crypto.randomUUID()); }} /></Field>
+        <div className="flex gap-2"><Button type="submit" disabled={busy}>确认发布</Button><Button variant="secondary" type="button" onClick={() => setPublish(false)}>取消</Button></div>
+      </PlanSection></form>}
+      {manual && <ManualForm key={manual.check.id} path={path} item={manual} summary={summary} done={data.reload} close={() => setManual(undefined)} />}
+      <Summary summary={summary} selected={selected} select={(id, checked) => {
+        const next = new Set(selected);
+        if (checked) next.add(id); else next.delete(id);
+        setSelected(next); setKey(crypto.randomUUID());
+      }} chooseManual={setManual} />
+    </>}
+  </>;
+}
+
+export function PlanReports({ projectId, planId }: { projectId?: string; planId?: string }) {
+  const [offset, setOffset] = useState(0);
+  const query = new URLSearchParams({ offset: String(offset), ...(projectId ? { targetId: projectId } : {}), ...(planId ? { planId } : {}) });
+  const { data, error } = useData<ReturnType<TestPlanStore['listReports']>>(`/api/plan-reports?${query}`, 5000);
+  return <div className="grid gap-3 p-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div>
+        <h1 className="text-lg font-semibold tracking-tight">测试报告</h1>
+        <p className="text-xs text-muted-foreground" data-ui="lede">查看已发布的计划轮次结论、验证覆盖与评审记录。</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild variant="secondary"><Link {...plansDestination(projectId)}>测试计划</Link></Button>
+        <Button asChild variant="ghost"><Link to="/execution-reports" search={{ targetId: projectId }}>任务执行证据</Link></Button>
+      </div>
+    </div>
+    <ListCard
+      heading={<h2 className="text-sm">计划报告 {data && <span className="lane-count" title="本页报告数">{data.items.length}</span>}</h2>}
+      footer={(offset || data?.hasMore) ? <nav aria-label="测试报告分页" className="flex gap-2"><Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 25)}>上一页</Button><Button variant="outline" disabled={!data?.hasMore} onClick={() => setOffset(offset + 25)}>下一页</Button></nav> : undefined}
+    >
+      {error ? <div className="p-3"><PlanError error={error} /></div>
+        : data?.items?.length ? <Table aria-label="计划报告列表" className="min-w-[46rem]">
+          <TableHeader><TableRow><TableHead className="min-w-40">计划</TableHead><TableHead>轮次</TableHead><TableHead className="w-28">结论</TableHead><TableHead className="w-32">已通过 / 预定</TableHead><TableHead className="w-40">发布时间</TableHead><TableHead className="w-8"><span className="sr-only">查看报告</span></TableHead></TableRow></TableHeader>
+          <TableBody>{data.items.map(report => <TableRow key={report.id} className="relative">
+            <TableCell>
+              <Link {...reportLink(report.id)} search={{ targetId: report.projectId }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{report.planName}
+              </Link>
+            </TableCell>
+            <TableCell className="text-muted-foreground">{report.cycleName}{report.builds?.length ? <p className="text-xs text-muted-foreground">{report.builds.join(' · ')}</p> : null}</TableCell>
+            <TableCell><Badge variant={report.conclusion === 'failed' ? 'destructive' : 'secondary'}>{conclusions[report.conclusion]}</Badge></TableCell>
+            <TableCell className="text-muted-foreground tabular-nums">{report.counts.passed} / {report.counts.total}</TableCell>
+            <TableCell className="whitespace-nowrap text-muted-foreground"><time dateTime={new Date(report.createdAt).toISOString()}>{stamp(report.createdAt)}</time></TableCell>
+            <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+          </TableRow>)}</TableBody>
+        </Table>
+        : <p className="p-6 text-center text-muted-foreground" role="status">{data ? '暂无已发布的计划报告' : '正在加载报告…'}</p>}
+    </ListCard>
+  </div>;
+}
+
+const decisions = { accepted: '接受结果', deferred: '暂缓决定', rejected: '要求补测' };
+
+function ReportReviews({ report, saved }: { report: PlanReport; saved: (report: PlanReport) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [decision, setDecision] = useState<keyof typeof decisions>('deferred');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [key, setKey] = useState(() => crypto.randomUUID());
+  return <PlanSection title="评审记录" action={<Button variant="secondary" onClick={() => setEditing(!editing)}>{editing ? '取消' : '记录评审决定'}</Button>}>
+    {report.note && <p className="break-words whitespace-pre-wrap">{report.note}</p>}
+    {report.reviews?.map((review, index) => <div className="grid gap-1 border-b border-border pb-2" key={`${review.at}/${index}`}>
+      <span>{decisions[review.decision]} · {review.author} · {stamp(review.at)}</span><p className="whitespace-pre-wrap break-words">{review.note}</p>
+    </div>)}
+    {!editing && !report.note && !report.reviews?.length && <p className="text-muted-foreground">暂无评审记录</p>}
+    {editing && <form className="grid gap-2" onSubmit={async event => {
+      event.preventDefault();
+      if (busy) return;
+      setBusy(true); setError('');
+      try {
+        const review = await api<NonNullable<PlanReport['reviews']>[number]>(`/api/plan-reports/${report.id}/reviews`, 'POST', { decision, note }, key);
+        saved({ ...report, reviews: [...(report.reviews ?? []), review] });
+        setEditing(false); setNote(''); setKey(crypto.randomUUID());
+      } catch (cause) { setError((cause as Error).message); }
+      finally { setBusy(false); }
+    }}>
+      <Field label="评审决定"><NativeSelect value={decision} onChange={event => { setDecision(event.target.value as keyof typeof decisions); setKey(crypto.randomUUID()); }}>
+        {Object.entries(decisions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </NativeSelect></Field>
+      <Field label="决定依据"><Textarea required value={note} onChange={event => { setNote(event.target.value); setKey(crypto.randomUUID()); }} /></Field>
+      <PlanError error={error} /><Button type="submit" className="w-fit" disabled={busy}>保存决定</Button>
+    </form>}
+  </PlanSection>;
+}
+
+export function PlanReportPage({ id }: { id: string }) {
+  const targetId = useWorkspaceProjectId();
+  const { data: report, error, update } = useData<PlanReport>(`/api/plan-reports/${id}`);
+  const summary = report?.summary;
+  return <div className="grid gap-3 p-4">
+    <PageBreadcrumb parents={[{ label: '测试报告', destination: reportsDestination(summary?.plan.projectId ?? targetId) }]}
+      current={summary ? `${summary.plan.name} · ${summary.cycle.name}` : id} />
+    <PlanError error={error} />
+    {!report && !error && <p role="status">正在加载报告…</p>}
+    {report && summary && <>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight wrap-anywhere">{summary.plan.name} · {summary.cycle.name}</h1>
+          <p className="text-xs text-muted-foreground" data-ui="lede">修订 {summary.plan.revision} · 分支 {summary.plan.branch ?? '不限'} · {report.author} · {stamp(report.createdAt)}</p>
+        </div>
+        <Button asChild variant="secondary"><Link {...cycleLink(summary.plan.projectId, summary.plan.id, summary.cycle.id)}>查看测试轮次</Link></Button>
+      </div>
+      <Summary summary={summary} reportId={report.id} />
+      <ReportReviews report={report} saved={update} />
+    </>}
+  </div>;
+}

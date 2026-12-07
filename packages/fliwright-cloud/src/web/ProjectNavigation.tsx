@@ -9,7 +9,7 @@ export const projectViews = {
   tests: '测试用例', scenarios: '运行场景', runs: '运行记录', scans: '扫描记录', settings: '项目设置',
 } as const;
 export type ProjectView = keyof typeof projectViews;
-export type WorkspacePage = 'board' | 'reports' | 'cases' | 'project' | 'directory' | 'other';
+export type WorkspacePage = 'board' | 'reports' | 'plans' | 'cases' | 'project' | 'directory' | 'other';
 const viewIcons = { tests: ListChecks, scenarios: Layers, runs: Clock3, scans: ScanLine, settings: Settings2 };
 
 export function activeProjectView(view?: string): ProjectView {
@@ -26,6 +26,12 @@ export function boardDestination(projectId?: string, search?: string) {
   return projectId
     ? { to: '/projects/$projectId/kanban', params: { projectId }, search: { search } } as const
     : { to: '/queue', search: { search, targetId: undefined } } as const;
+}
+
+export function plansDestination(projectId?: string) {
+  return projectId
+    ? { to: '/projects/$projectId/plans', params: { projectId } } as const
+    : { to: '/test-plans' } as const;
 }
 
 export function reportsDestination(projectId?: string) {
@@ -57,6 +63,7 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, canC
   const path = useLocation({ select: location => location.pathname });
   const includeAll = (page === 'board' || page === 'reports') && !filter.trim();
   const destination = (projectId?: string) => {
+    if (page === 'plans') return plansDestination(projectId);
     if (page === 'reports') return reportsDestination(projectId);
     if (page === 'board' || !projectId) return boardDestination(projectId, search.search);
     const view = page === 'project' ? activeProjectView(search.view) : 'tests';

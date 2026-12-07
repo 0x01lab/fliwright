@@ -487,6 +487,21 @@ export class ReportStore {
       throw new CloudError(403, 'Artifact outside share scope');
     return this.read(p, join(this.root, 'bundles', id), path);
   }
+  /** Resolve the replay of an exact-case request without loading timelines or screenshots. */
+  singleCaseReplay(id: string) {
+    try {
+      const publication = this.published(id);
+      const root = join(this.root, 'bundles', id);
+      const manifest = runManifestSchema.parse(this.json(publication, root, 'run.json'));
+      const [test] = manifest.tests;
+      const attempt = test?.attempts.at(-1);
+      if (manifest.tests.length !== 1 || !test || !attempt) return undefined;
+      const result = record(this.json(publication, root, attempt.resultPath));
+      return { id, testId: test.testId, attemptId: attempt.attemptId, retried: result.flaky === true };
+    } catch {
+      return undefined;
+    }
+  }
   view(id: string, sensitive: boolean, includeExecutionAttempt = false): ReportView {
     const p = this.published(id),
       root = join(this.root, 'bundles', id);

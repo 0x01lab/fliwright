@@ -48,6 +48,7 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
   let logAttempt: string | undefined;
   let readLogs: (() => string | undefined) | undefined;
   const nativeOwnership = new WorkerNativeOwnership();
+  let nativeCleanupTimeline: ManagedNativeTimeline | undefined;
   return new WorkerAgent(config, {
     claim: (signal) =>
       control.request<ExecutionLease | null>('/api/worker/claim', {
@@ -72,9 +73,10 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
       }
     },
     recordTimeline: (batch, signal) => control.request('/api/worker/timeline', { method: 'POST', body: batch, signal }),
-    execute: async (lease, directory, signal, onStage, timeline) => {
+    execute: async (lease, directory, signal, onStage, timeline, resetBefore) => {
       const context = { slotId: lease.slotId, requestId: lease.request.id, attemptId: lease.attemptId };
       const nativeTimeline = new ManagedNativeTimeline(timeline?.channel);
+      nativeCleanupTimeline = nativeTimeline;
       diagnostics?.record('info', 'execution.started', 'Execution child starting', context);
       try {
       let executionLease: ExecutionLease;
@@ -90,7 +92,7 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
         mainFile: fileURLToPath(new URL('./main.js', import.meta.url)),
         catalogRoot,
         flutterBin: config.flutterBin,
-        resetCommands: config.resetCommands,
+        resetCommands: resetBefore ? config.resetCommands : [],
         allowedEnv: config.allowedEnv.filter((k) => k !== config.tokenEnv),
         timeline,
         prepareNative: async project => {
@@ -112,6 +114,10 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
       finally { await nativeTimeline.flush(); }
     },
     stopOwned: stopOwnedProcesses,
+    releaseNative: async () => {
+      try { await nativeOwnership.reset(); }
+      finally { await nativeCleanupTimeline?.flush(); }
+    },
     reset: async (timeline, parentSpanId) => {
       await nativeOwnership.reset(async () => {
       // Reset runs as its own recorded group too; a crashed reset cannot race recovery.

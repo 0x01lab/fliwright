@@ -4,6 +4,7 @@ import { boardColumns, type BoardDepth, type BoardSnapshot, type TestColumn } fr
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { migrateTestPlans } from './test-plan-migration.js';
 import { WorkerTimelineStore } from './WorkerTimelineStore.js';
 import { WorkerDiagnosticsStore } from './WorkerDiagnosticsStore.js';
 import type { CatalogScanQueueReason, CatalogScanRecord, ProjectWorkerBinding, WorkerStatus } from './catalog-scan-status.js';
@@ -101,7 +102,7 @@ export class CloudStore {
       const version = Number(
         (this.db.prepare('PRAGMA user_version').get() as Row).user_version,
       );
-      if (version > 9) throw new Error('Unsupported cloud database version');
+      if (version > 11) throw new Error('Unsupported cloud database version');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS targets(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS workers(id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0, catalog_projects TEXT NOT NULL DEFAULT '[]');
@@ -178,6 +179,12 @@ export class CloudStore {
         ) AS grants ON grants.project_id=p.id JOIN workers w ON w.id=grants.worker_id;
         ALTER TABLE workers DROP COLUMN catalog_projects;
         PRAGMA user_version=9;
+      `);
+      if (version < 10) migrateTestPlans(this.db);
+      if (version < 11) this.db.exec(`
+        ALTER TABLE slots ADD COLUMN plan_group_id TEXT;
+        CREATE UNIQUE INDEX slots_plan_group ON slots(plan_group_id) WHERE plan_group_id IS NOT NULL;
+        PRAGMA user_version=11;
       `);
     });
     this.workerTimelines = new WorkerTimelineStore(this);
@@ -533,7 +540,11 @@ export class CloudStore {
     return this.catalogScan(projectId, scanId);
   }
   pruneCatalogs(projectId: string) {
-    this.db.prepare("DELETE FROM catalogs WHERE project_id=? AND catalog_id NOT IN (SELECT catalog_id FROM catalogs WHERE project_id=? ORDER BY created_at DESC LIMIT 20) AND catalog_id NOT IN (SELECT json_extract(data,'$.catalogId') FROM requests WHERE json_extract(data,'$.catalogId') IS NOT NULL)").run(projectId, projectId);
+    this.db.prepare(`DELETE FROM catalogs WHERE project_id=?
+      AND catalog_id NOT IN (SELECT catalog_id FROM catalogs WHERE project_id=? ORDER BY created_at DESC LIMIT 20)
+      AND catalog_id NOT IN (SELECT json_extract(data,'$.catalogId') FROM requests WHERE json_extract(data,'$.catalogId') IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM test_cycles, json_each(test_cycles.data,'$.candidates') AS candidate
+        WHERE json_extract(candidate.value,'$.catalogId')=catalogs.catalog_id)`).run(projectId, projectId);
   }
   saveCatalog(value: unknown): TestCatalog {
     const result = catalogSchema.parse(value);
@@ -600,10 +611,10 @@ export class CloudStore {
     `).get(projectId, commit, configRevision);
     return row && String(row.catalog_id);
   }
-  submitProject(value: unknown, actor: string, key: string): TestRequest {
+  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution']): TestRequest {
     const input = projectSubmissionSchema.parse(value);
     if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required (max 200 characters)');
-    const fingerprint = digest(JSON.stringify(input));
+    const fingerprint = digest(JSON.stringify(planExecution ? { input, planExecution } : input));
     const old = this.db.prepare('SELECT fingerprint,data FROM requests WHERE actor=? AND idem=?').get(actor, key) as Row | undefined;
     if (old) {
       if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
@@ -635,6 +646,7 @@ export class CloudStore {
         return JSON.parse(String(old.data));
       }
       const req: TestRequest = { id: identifier(), input: snapshot, target: targetFromProject(project), actor, createdAt: this.now(), queuedAt: this.now(), state: 'queued', verdict: 'unknown', attempts: 0, projectId: project.id, configRevision: project.configRevision, ...(catalogId ? { catalogId } : {}), selection: { mode: input.mode, suite: input.suite, ...(input.mode === 'suite' && selectedSuite ? { pattern: selectedSuite.pattern } : {}), ...(input.scenario ? { scenario: input.scenario } : {}), ...(selectedCase ? { caseId: selectedCase.caseId, file: selectedCase.file, titlePath: selectedCase.titlePath, duplicateIndex: selectedCase.duplicateIndex } : {}) }, source, ...(input.autoPolicyRevision ? { autoPolicyRevision: input.autoPolicyRevision } : {}) };
+      if (planExecution) req.planExecution = planExecution;
       this.attachSecureFiles(req);
       this.db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?)').run(req.id, actor, key, fingerprint, req.createdAt, req.queuedAt, req.state, JSON.stringify(req));
       this.event(req.id, 'submitted', { actor, projectId: project.id, source: input.source.kind, selection: req.selection });
@@ -698,6 +710,7 @@ export class CloudStore {
         return JSON.parse(String(old.data));
       }
       const original = this.getRequest(originalId);
+      if (original.planExecution) throw new CloudError(409, 'Rerun this verification from its test cycle');
       const available = this.db.prepare('SELECT 1 FROM project_secure_files WHERE id=? AND project_id=?');
       if (original.secureFiles?.some(file => !available.get(file.id, original.input.targetId)))
         throw new CloudError(409, 'A secure file from the original request was removed. Submit a new test request.');
@@ -1265,9 +1278,8 @@ export class CloudStore {
           'UPDATE slots SET runtime_device_id=?,runtime_seen_at=? WHERE worker_id=? AND id=?',
         )
         .run(runtimeDeviceId, this.now(), workerId, slotId);
-      const device = this.listDevices().find(
-        (d) => d.workerId === workerId && d.settings.slotId === slotId,
-      );
+      const devices = this.listDevices();
+      const device = devices.find(d => d.workerId === workerId && d.settings.slotId === slotId);
       if (!device?.ready || runtimeDeviceId !== device.nativeId) return null;
       this.db
         .prepare('UPDATE slots SET device_id=? WHERE worker_id=? AND id=?')
@@ -1278,9 +1290,37 @@ export class CloudStore {
         WHERE slots.worker_id=? AND slots.state IN ('busy','quarantined')
       `).all(workerId).map(row => row.id));
       const scanOwner = this.db.prepare("SELECT json_extract(data,'$.workerId') AS worker_id FROM catalog_scans WHERE scan_id=? AND status='ready'");
-      const req = this.queue().find(r => {
+      const queue = this.queue();
+      const pendingGroups = new Map(queue.flatMap(request => request.planExecution?.groupId ? [[request.planExecution.groupId, request] as const] : []));
+      const reservations = this.db.prepare('SELECT worker_id,id,state,plan_group_id FROM slots WHERE plan_group_id IS NOT NULL').all();
+      const groupOwners = new Map<string, { workerId: string; slotId: string }>();
+      const catalogGroups = new Map<string, string>();
+      let reservedGroup: string | undefined;
+      for (const reservation of reservations) {
+        const groupId = String(reservation.plan_group_id);
+        const pending = pendingGroups.get(groupId);
+        if (!pending) continue;
+        const owner = devices.find(item => item.workerId === reservation.worker_id && item.settings.slotId === reservation.id);
+        // Inventory can briefly report a simulator offline while its reset completes.
+        const canResume = owner?.blockers.every(reason => reason === 'not-online')
+          && owner.slot?.targets.includes(pending.input.targetId)
+          && (!pending.catalogId || scanOwner.get(pending.catalogId)?.worker_id === owner.workerId);
+        if (reservation.state !== 'busy' && !canResume) continue;
+        groupOwners.set(groupId, { workerId: String(reservation.worker_id), slotId: String(reservation.id) });
+        if (pending.catalogId) catalogGroups.set(pending.catalogId, groupId);
+        if (reservation.worker_id === workerId && reservation.id === slotId) reservedGroup = groupId;
+      }
+      const req = queue.find(r => {
         if (!device.slot?.targets.includes(r.input.targetId) || (!supportsSecureFiles && r.secureFiles?.length)) return false;
-        return !r.catalogId || (!occupiedCatalogs.has(r.catalogId) && scanOwner.get(r.catalogId)?.worker_id === workerId);
+        const groupId = r.planExecution?.groupId;
+        if (r.planExecution && r.planExecution.platform !== device.observation.platform) return false;
+        if (reservedGroup && reservedGroup !== groupId) return false;
+        const owner = groupId ? groupOwners.get(groupId) : undefined;
+        if (owner && (owner.workerId !== workerId || owner.slotId !== slotId)) return false;
+        if (!r.catalogId) return true;
+        const catalogGroup = catalogGroups.get(r.catalogId);
+        return (!catalogGroup || catalogGroup === groupId)
+          && !occupiedCatalogs.has(r.catalogId) && scanOwner.get(r.catalogId)?.worker_id === workerId;
       });
       if (!req) return null;
       req.state = 'assigned';
@@ -1299,11 +1339,10 @@ export class CloudStore {
         expiresAt: this.now() + 30000,
       };
       this.saveAttempt(attempt);
-      this.db
-        .prepare(
-          "UPDATE slots SET state='busy',generation=?,attempt_id=? WHERE worker_id=? AND id=?",
-        )
-        .run(attempt.generation, attempt.attemptId, workerId, slotId);
+      const groupId = req.planExecution?.groupId ?? null;
+      if (groupId) this.db.prepare('UPDATE slots SET plan_group_id=NULL WHERE plan_group_id=?').run(groupId);
+      this.db.prepare("UPDATE slots SET state='busy',generation=?,attempt_id=?,plan_group_id=? WHERE worker_id=? AND id=?")
+        .run(attempt.generation, attempt.attemptId, groupId, workerId, slotId);
       this.event(req.id, 'assigned', {
         attemptId: attempt.attemptId,
         workerId,
@@ -1491,16 +1530,18 @@ export class CloudStore {
           this.event(req.id, 'lease-lost', { attemptId: a.attemptId });
         }
   }
-  recoverSlot(workerId: string, slotId: string, evidence: string) {
+  recoverSlot(workerId: string, slotId: string, evidence: string, expected?: Pick<ExecutionSlot, 'generation' | 'deviceId'>) {
     this.transaction(() => {
       const slot = this.slot(workerId, slotId)!;
+      if (expected && (slot.state !== 'quarantined' || slot.generation !== expected.generation || slot.deviceId !== expected.deviceId))
+        throw new CloudError(409, 'Execution slot changed during recovery');
       if (slot.state === 'busy')
         throw new CloudError(409, 'Active execution cannot be recovered');
       if (!evidence.trim())
         throw new CloudError(400, 'Recovery evidence required');
       this.db
         .prepare(
-          "UPDATE slots SET state='idle',generation=generation+1,attempt_id=NULL WHERE worker_id=? AND id=?",
+          "UPDATE slots SET state='idle',generation=generation+1,attempt_id=NULL,plan_group_id=NULL WHERE worker_id=? AND id=?",
         )
         .run(workerId, slotId);
       this.event(null, 'slot-recovered', {

@@ -1,7 +1,7 @@
 import { Alert } from './components/ui/alert.js';
-import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronRight, FileText, Monitor, Pause, Play, TriangleAlert } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronRight, FileText, Monitor, Pause, Play, TriangleAlert } from 'lucide-react';
 import { WorkerPairing } from './WorkerPairing.js';
-import type { WorkerStatusResponse } from '../catalog-scan-status.js';
+import type { SlotRecoveryStatus, WorkerStatusResponse } from '../catalog-scan-status.js';
 import { serviceStatusLabels } from './WorkerDiagnostics.js';
 import { WorkerHostDetails } from './WorkerHostDetails.js';
 import {
@@ -22,7 +22,7 @@ import {
   type AnyRouter,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { Badge as UiBadge } from './components/ui/badge.js';
+import { badgeVariants } from './components/ui/badge.js';
 import { Card } from './components/ui/card.js';
 import { Label } from './components/ui/label.js';
 import { Input } from './components/ui/input.js';
@@ -54,6 +54,7 @@ import { Replay } from './Replay.js';
 import { api, useData } from './data.js';
 import { Devices, DeviceDetail, deviceFilters } from './Devices.js';
 import { Projects } from './Projects.js';
+import { TestPlans, TestPlanDetail, TestCyclePage, PlanReports, PlanReportPage, ProjectPlanPicker } from './TestPlans.js';
 import { ListCard } from './ListCard.js';
 import { TestBoard, type BoardRequest } from './TestBoard.js';
 import { QueueBoard } from './QueueBoard.js';
@@ -61,7 +62,10 @@ import { WorkspaceHeader, type CloudUser, type ProjectDirectory } from './Worksp
 import { activeProjectView, boardDestination, reportsDestination, useWorkspaceProjectId, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
 import { WorkerExecutionTimeline } from './WorkerExecutionTimeline.js';
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs.js';
-import { Toaster } from './components/ui/sonner.js';
+import { WorkspaceAlerts, WorkspaceWarning } from './WorkspaceAlerts.js';
+import { PageBreadcrumb } from './PageBreadcrumb.js';
+import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
+import { cn } from './lib/utils.js';
 
 const TeamContext = createContext<{
   user?: CloudUser;
@@ -143,16 +147,13 @@ function Badge({ value }: { value: string }) {
             ? 'bg-done-bg text-done-ink'
             : 'bg-idle-bg text-idle-ink';
   return (
-    <UiBadge
-      variant="secondary"
-      className={`gap-1.5 whitespace-nowrap border-transparent ${tone}`}
-    >
+    <span data-slot="badge" className={cn(badgeVariants({ variant: 'secondary' }), 'gap-1.5 border-transparent', tone)}>
       <span
         className="size-1.5 shrink-0 rounded-full bg-current"
         aria-hidden="true"
       />
       {labels[value] ?? value}
-    </UiBadge>
+    </span>
   );
 }
 function ErrorBox({ error }: { error: string }) {
@@ -216,22 +217,14 @@ function Layout({
   });
   const path = useLocation({ select: (location) => location.pathname });
   const page = useMatches<AnyRouter, WorkspacePage>({ select: matches => matches.at(-1)?.staticData.workspacePage ?? 'other' });
+  const settingsView = useSearch({ strict: false, select: search => search.view === 'settings' });
+  const splitRoute = useMatches<AnyRouter, boolean>({ select: matches => matches.at(-1)?.staticData.splitWorkspace ?? false });
+  const splitWorkspace = splitRoute || (page === 'project' && settingsView);
   const isReportPage = /^\/(shared\/)?reports\/[^/]/.test(path);
   const contentSpacing = page === 'reports' && !isReportPage ? '' :
     `px-4 max-sm:px-3 ${isReportPage ? 'gap-2 pt-2' : 'gap-3 pt-4 max-sm:pt-3'}`;
   const showWorkerAlert = !shared && path !== '/workers' && !workers.error &&
     workers.data?.some(worker => worker.health === 'healthy') === false;
-  const workerAlertRef = useRef<HTMLDivElement>(null);
-  const [workerAlertHeight, setWorkerAlertHeight] = useState(0);
-  useLayoutEffect(() => {
-    const alert = workerAlertRef.current;
-    if (!showWorkerAlert || !alert) return;
-    const measure = () => setWorkerAlertHeight(alert.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(alert);
-    return () => observer.disconnect();
-  }, [showWorkerAlert]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -240,37 +233,22 @@ function Layout({
     } catch {}
   }, [theme]);
   return (
-    <div className={page === 'board' || page === 'cases' || page === 'project' || page === 'directory' ? 'cloud-workspace' : 'min-h-screen min-w-0'} data-ui="cloud-shell">
+    <div className={splitWorkspace || page === 'board' || page === 'cases' || page === 'project' || page === 'directory' ? 'cloud-workspace' : 'min-h-screen min-w-0'} data-ui="cloud-shell">
       <a className="absolute -top-16 left-3 z-50 rounded-md bg-card px-4 py-2 shadow-lg transition-all focus:top-3" href="#content" data-ui="skip">
         跳至内容
       </a>
       <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
-      <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
-        {path.startsWith('/requests/') && (
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground [&_b]:font-medium [&_code]:truncate" data-ui="crumb">
-            <Link {...boardDestination(targetId)}>执行看板</Link>
-            <span className="mx-1.5 font-normal text-muted-foreground" data-ui="sep">/</span>
-            <code title={path.split('/').pop()}>
-              {path.split('/').pop()?.slice(0, 12)}
-            </code>
-          </div>
-        )}
-        <TeamContext.Provider value={{ user: me, directory, workers }}>
-          {children}
-        </TeamContext.Provider>
-      </main>
-      <Toaster theme={theme} bottomOffset={showWorkerAlert ? 24 + workerAlertHeight : 16} />
-      {showWorkerAlert && (
-        <Alert asChild className="fixed right-4 bottom-4 z-30 max-w-[calc(100%-2rem)] bg-warn-bg text-warn-ink shadow-md" data-ui="worker-connection-alert">
-          <div ref={workerAlertRef}>
-            <Icon name="alert" />
-            <span className="font-medium">暂无正常连接的 Worker</span>
-            <Button asChild size="sm" className="ml-auto pointer-coarse:min-h-9">
-              <Link to="/workers" search={{ targetId }}>{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
-            </Button>
-          </div>
-        </Alert>
-      )}
+      <WorkspaceAlerts theme={theme} workerWarning={showWorkerAlert && (
+        <WorkspaceWarning name="worker-connection-alert" action={
+          <Link to="/workers" search={{ targetId }}>{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
+        }>暂无正常连接的 Worker</WorkspaceWarning>
+      )}>
+        <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
+          <TeamContext.Provider value={{ user: me, directory, workers }}>
+            {children}
+          </TeamContext.Provider>
+        </main>
+      </WorkspaceAlerts>
     </div>
   );
 }
@@ -315,6 +293,12 @@ function Overview() {
 }
 function Reports() {
   const targetId = useWorkspaceProjectId();
+  const { planId } = useSearch({ strict: false });
+  return <PlanReports key={`${targetId ?? ''}/${planId ?? ''}`} projectId={targetId} planId={planId} />;
+}
+
+function ExecutionReports() {
+  const targetId = useWorkspaceProjectId();
   return <ReportList key={targetId ?? ''} targetId={targetId} />;
 }
 
@@ -328,7 +312,7 @@ function ReportList({ targetId }: { targetId?: string }) {
   return <section className="project-directory min-w-0" aria-labelledby="report-list-heading" data-ui="report-list">
     <ListCard
       heading={<div className="flex items-center gap-2">
-        <h1 id="report-list-heading" className="text-sm">测试报告</h1>
+        <h1 id="report-list-heading" className="text-sm">任务执行证据</h1>
         {data && <span className="lane-count" title="本页报告数">{data.items.length}</span>}
       </div>}
       footer={data && (offset > 0 || data.hasMore) && <nav aria-label="测试报告分页" className="flex gap-2">
@@ -477,6 +461,8 @@ function RequestDetail({ id }: { id: string }) {
   if (reportId) return <Empty>正在打开测试报告…</Empty>;
   return (
     <>
+      <PageBreadcrumb parents={[{ label: '执行看板', destination: boardDestination(targetId) }]}
+        current={<code title={id}>{id.slice(0, 12)}</code>} />
       <ErrorBox error={error} />
       {!r && !error && <Empty>正在加载任务状态…</Empty>}
       {r && (
@@ -498,13 +484,7 @@ function RequestDetail({ id }: { id: string }) {
                 <div className="ml-auto flex flex-wrap items-center gap-2 max-[900px]:ml-0 max-[900px]:w-full" data-ui="sum-acts">
                   <Badge value={r.state} />
                   <Badge value={r.verdict} />
-                  <Button asChild variant="secondary">
-                    <Link {...boardDestination(targetId)}>
-                      <Icon name="list" />
-                      返回测试任务
-                    </Link>
-                  </Button>
-                  <RequestAction request={r} onChange={reload} />
+                  {(!r.planExecution || !terminal(r.state)) && <RequestAction request={r} onChange={reload} />}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" role="status" data-ui="execution-status">
@@ -794,10 +774,11 @@ function RequestDiagnostics({
     </>
   );
 }
-function reportAttemptSearch(search: Record<string, unknown>): { testId?: string; attemptId?: string } {
+function reportAttemptSearch(search: Record<string, unknown>): { testId?: string; attemptId?: string; planReportId?: string } {
   return {
     testId: typeof search.testId === 'string' ? search.testId : undefined,
     attemptId: typeof search.attemptId === 'string' ? search.attemptId : undefined,
+    planReportId: typeof search.planReportId === 'string' ? search.planReportId : undefined,
   };
 }
 
@@ -877,7 +858,7 @@ function ReportAttemptPicker({
                   <Link
                     to={shared ? '/shared/reports/$id' : '/reports/$id'}
                     params={{ id }}
-                    search={{ testId, attemptId }}
+                    search={({ planReportId }: { planReportId?: string }) => ({ testId, attemptId, planReportId })}
                     activeOptions={{ exact: true }}
                     aria-current={current ? 'page' : undefined}
                     ref={current ? selectedRef : undefined}
@@ -905,7 +886,7 @@ function ReportAttemptPicker({
 
 function ReportContent({
   id,
-  selection: { testId, attemptId },
+  selection: { testId, attemptId, planReportId },
   shared = false,
 }: {
   id: string;
@@ -930,6 +911,13 @@ function ReportContent({
   const missingAttempt = hasSelection && !attempt;
   return (
     <>
+      {!shared && <PageBreadcrumb
+        parents={planReportId ? [
+          { label: '测试报告', destination: reportsDestination(targetId) },
+          { label: '计划报告', destination: { to: '/plan-reports/$reportId', params: { reportId: planReportId }, search: { targetId } } },
+        ] : [{ label: '执行看板', destination: boardDestination(targetId) }]}
+        current={r?.manifest.runId ?? id}
+      />}
       <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5" data-ui="report-header">
         <div className="flex min-w-0 flex-auto flex-wrap items-center gap-x-3 gap-y-1" data-ui="report-heading">
           <div className="flex min-w-0 items-center gap-2" data-ui="report-identity">
@@ -972,15 +960,11 @@ function ReportContent({
                 </TabsList>
               </Tabs>
             )}
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 [&>[role=alert]]:basis-full [&>[role=alert]]:wrap-anywhere pointer-coarse:[&_[data-slot=button]]:min-h-9" data-ui="rowline">
-              <Button asChild variant="secondary" className="max-[420px]:w-7 max-[420px]:px-0 pointer-coarse:min-w-9">
-                <Link {...boardDestination(targetId)} title="返回测试任务">
-                  <ArrowLeft aria-hidden="true" />
-                  <span className="max-[420px]:sr-only">返回测试任务</span>
-                </Link>
-              </Button>
-              {request && <RequestAction request={request} onChange={reload} />}
-            </div>
+            {request && (!request.planExecution || !terminal(request.state)) && (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 [&>[role=alert]]:basis-full [&>[role=alert]]:wrap-anywhere pointer-coarse:[&_[data-slot=button]]:min-h-9" data-ui="rowline">
+                <RequestAction request={request} onChange={reload} />
+              </div>
+            )}
           </div>
         )}
       </header>
@@ -1157,44 +1141,31 @@ function Shares({ id }: { id: string }) {
     </section>
   );
 }
-function WorkerRow({ worker, canOperate, onSchedulingChange, projects }: {
+function WorkerRow({ worker, selected, panelId, onSelect }: {
   worker: WorkerStatusResponse;
-  canOperate: boolean;
-  onSchedulingChange: (paused: boolean) => void;
-  projects?: Project[];
+  selected: boolean;
+  panelId: string;
+  onSelect: (trigger: HTMLButtonElement) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const { id, health, paused, inventory, slots, service, catalogScannerConnected } = worker;
   const needsAttention = service && (service.status !== 'healthy' || service.activeSessions > 1 || (service.catalogWorkspace && service.catalogWorkspace.directoryCount !== 0));
-  async function toggleScheduling() {
-    if (busy) return;
-    setBusy(true); setError('');
-    try {
-      const result = await api<{ paused: boolean }>(`/api/workers/${encodeURIComponent(id)}/pause`, 'POST', { paused: !paused });
-      onSchedulingChange(result.paused);
-    } catch (e) { setError((e as Error).message); }
-    finally { setBusy(false); }
-  }
   return <li className="min-w-0">
-    <div className="grid items-center gap-x-4 gap-y-3 px-4 py-4 sm:grid-cols-[minmax(11rem,1fr)_auto] lg:grid-cols-[minmax(12rem,1fr)_minmax(8rem,.5fr)_auto]">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Monitor className="size-5" /></span>
-        <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="break-all text-sm font-semibold">{id}</h3><Badge value={health} /></div>
-          {worker.seenAt > 0 && <p className="mt-1 text-xs text-muted-foreground">最近联系 {time(worker.seenAt)}</p>}
-        </div>
-      </div>
-      <div className="text-xs"><p className="font-medium">{paused ? '已暂停调度' : '允许领取任务'}</p><p className="mt-1 text-muted-foreground">{inventory ? `${inventory.devices.length} 台设备${inventory.stale ? '（检测已过期）' : ''}` : '等待设备上报'} · {slots.length} 个槽位</p><p className="mt-1 text-muted-foreground">{catalogScannerConnected === undefined ? '扫描服务状态未知' : catalogScannerConnected ? '扫描服务已连接' : '扫描服务未连接'}</p></div>
-      <div className="flex flex-wrap items-center gap-1 sm:col-span-2 lg:col-span-1">
-        <Button asChild variant="secondary"><Link to="/devices" search={{ worker: id }}>查看设备<ArrowUpRight /></Link></Button>
-        {canOperate && <Button variant="ghost" disabled={busy} title="暂停后，正在执行的任务会继续运行" onClick={() => void toggleScheduling()}>{paused ? <Play /> : <Pause />}{paused ? '恢复调度' : '暂停调度'}</Button>}
-        <Button variant="ghost" aria-expanded={expanded} aria-controls={`worker-detail-${id}`} onClick={() => setExpanded(!expanded)}>{expanded ? '收起详情' : '主机详情'}<ChevronDown className={expanded ? 'rotate-180' : ''} /></Button>
-      </div>
-    </div>
-    {needsAttention && <p className="mx-4 mb-3 flex items-center gap-2 text-xs text-warn-ink"><TriangleAlert className="size-4" />{service.status !== 'healthy' ? serviceStatusLabels[service.status] : service.activeSessions > 1 ? '检测到多个服务实例' : '扫描目录需要检查'}</p>}
-    {error && <div className="mx-4 mb-3"><ErrorBox error={error} /></div>}
-    <div id={`worker-detail-${id}`} hidden={!expanded}>{expanded && <WorkerHostDetails worker={worker} canOperate={canOperate} projects={projects} />}</div>
+    <button type="button" aria-expanded={selected} aria-controls={selected ? panelId : undefined}
+      className="grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-3 text-left hover:bg-muted/50 aria-expanded:bg-muted @xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
+      onClick={event => onSelect(event.currentTarget)}>
+      <span className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground"><Monitor aria-hidden="true" className="size-5" /></span>
+      <span className="grid min-w-0 gap-1">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="min-w-0 text-sm font-semibold wrap-anywhere">{id}</span><Badge value={health} /></span>
+        {worker.seenAt > 0 && <span className="text-xs text-muted-foreground">最近联系 {time(worker.seenAt)}</span>}
+      </span>
+      <span className="col-start-2 row-start-2 grid min-w-0 gap-1 text-xs @xl:col-start-3 @xl:row-start-1">
+        <span className="font-medium">{paused ? '已暂停调度' : '允许领取任务'}</span>
+        <span className="text-muted-foreground">{inventory ? `${inventory.devices.length} 台设备${inventory.stale ? '（检测已过期）' : ''}` : '等待设备上报'} · {slots.length} 个槽位</span>
+        <span className="text-muted-foreground">{catalogScannerConnected === undefined ? '扫描服务状态未知' : catalogScannerConnected ? '扫描服务已连接' : '扫描服务未连接'}</span>
+      </span>
+      <ChevronRight aria-hidden="true" className="col-start-3 row-start-1 mt-1 size-4 text-muted-foreground @xl:col-start-4" />
+      {needsAttention && <span className="col-start-2 col-span-2 flex items-center gap-2 text-xs text-warn-ink"><TriangleAlert aria-hidden="true" className="size-4 shrink-0" />{service.status !== 'healthy' ? serviceStatusLabels[service.status] : service.activeSessions > 1 ? '检测到多个服务实例' : '扫描目录需要检查'}</span>}
+    </button>
   </li>;
 }
 function Workers() {
@@ -1202,17 +1173,87 @@ function Workers() {
   const role = user?.role;
   const canOperate = role === 'operator' || role === 'admin';
   const { data, error, update } = workers;
-  return <div className="mx-auto grid w-full max-w-6xl min-w-0 gap-5 py-2 sm:px-3">
-    <PageTitle eyebrow="EXECUTION WORKERS" title="Worker 主机"><WorkerPairing role={role} workers={data} /></PageTitle>
-    <ErrorBox error={error} />
-    <Card asChild><section aria-label="主机列表" className="overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"><h2 className="text-sm font-semibold">主机列表</h2>
-        {data && <span className="text-xs text-muted-foreground">{data.filter(w => w.health === 'healthy').length} 台在线 / 共 {data.length} 台</span>}
-      </header>
-      {!data && !error && <p role="status" className="p-4 text-muted-foreground">正在读取主机…</p>}
-      {data?.length === 0 && <Empty><Monitor /><h3>尚无 Worker 主机</h3>{role !== 'admin' && <p>请联系管理员添加主机。</p>}</Empty>}
-      <ul className="divide-y">{data?.map(worker => <WorkerRow key={worker.id} worker={worker} canOperate={canOperate} projects={directory.data} onSchedulingChange={paused => update(rows => rows?.map(row => row.id === worker.id ? { ...row, paused } : row))} />)}</ul>
-    </section></Card>
+  const [selectedId, setSelectedId] = useState<string>();
+  const [scheduling, setScheduling] = useState(new Map<string, { busy: boolean; error?: string }>());
+  const panelId = useId();
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const selectedWorker = data?.find(worker => worker.id === selectedId);
+  const close = () => setSelectedId(undefined);
+
+  useLayoutEffect(() => {
+    if (selectedWorker || !trigger.current) return;
+    const target = trigger.current.isConnected ? trigger.current : listHeading.current;
+    trigger.current = null;
+    setSelectedId(undefined);
+    target?.focus({ preventScroll: true });
+  }, [selectedWorker]);
+
+  async function toggleScheduling({ id, paused }: WorkerStatusResponse) {
+    if (scheduling.get(id)?.busy) return;
+    setScheduling(current => new Map(current).set(id, { busy: true }));
+    let error: string | undefined;
+    try {
+      const result = await api<{ paused: boolean }>(`/api/workers/${encodeURIComponent(id)}/pause`, 'POST', { paused: !paused });
+      update(rows => rows?.map(row => row.id === id ? { ...row, paused: result.paused } : row));
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : '更新调度状态失败';
+    } finally {
+      setScheduling(current => {
+        const next = new Map(current);
+        if (error) next.set(id, { busy: false, error });
+        else next.delete(id);
+        return next;
+      });
+    }
+  }
+
+  function onRecoveryRequested(id: string, status: SlotRecoveryStatus) {
+    update(rows => rows?.map(row => {
+      if (row.id !== id || !row.slots.some(slot => slot.id === status.slotId && slot.state === 'quarantined') || row.slotRecoveries?.[status.slotId]?.id === status.id) return row;
+      return { ...row, slotRecoveries: { [status.slotId]: status } };
+    }));
+  }
+
+  const schedulingState = selectedWorker && scheduling.get(selectedWorker.id);
+  const panel = selectedWorker && <div key={selectedWorker.id} id={panelId} className="flex min-h-0 flex-1 flex-col" onKeyDown={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
+    event.preventDefault();
+    close();
+  }}>
+    <WorkspacePanelHeader title={selectedWorker.id} closeLabel="关闭主机详情" onClose={close} actions={<Badge value={selectedWorker.health} />} />
+    <div className="grid shrink-0 gap-2 border-b bg-card px-4 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="secondary"><Link to="/devices" search={{ worker: selectedWorker.id }}>查看设备<ArrowUpRight /></Link></Button>
+        {canOperate && <Button variant="outline" disabled={schedulingState?.busy} title="暂停后，正在执行的任务会继续运行" onClick={() => void toggleScheduling(selectedWorker)}>
+          {selectedWorker.paused ? <Play /> : <Pause />}{selectedWorker.paused ? '恢复调度' : '暂停调度'}
+        </Button>}
+      </div>
+      <ErrorBox error={schedulingState?.error ?? ''} />
+    </div>
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <WorkerHostDetails worker={selectedWorker} canOperate={canOperate} projects={directory.data} onRecoveryRequested={status => onRecoveryRequested(selectedWorker.id, status)} />
+    </div>
+  </div>;
+
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <header className="shrink-0 border-b px-4 py-3 max-sm:px-3">
+      <PageTitle eyebrow="EXECUTION WORKERS" title="Worker 主机"><WorkerPairing role={role} workers={data} /></PageTitle>
+    </header>
+    <WorkspaceSplit secondary={panel} secondaryLabel="主机详情">
+      <ErrorBox error={error} />
+      <Card asChild><section aria-label="主机列表" className="overflow-hidden">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"><h2 ref={listHeading} tabIndex={-1} className="text-sm font-semibold">主机列表</h2>
+          {data && <span className="text-xs text-muted-foreground">{data.filter(w => w.health === 'healthy').length} 台在线 / 共 {data.length} 台</span>}
+        </header>
+        {!data && !error && <p role="status" className="p-4 text-muted-foreground">正在读取主机…</p>}
+        {data?.length === 0 && <Empty><Monitor /><h3>尚无 Worker 主机</h3>{role !== 'admin' && <p>请联系管理员添加主机。</p>}</Empty>}
+        <ul className="divide-y">{data?.map(worker => <WorkerRow key={worker.id} worker={worker} selected={selectedId === worker.id} panelId={panelId} onSelect={button => {
+          trigger.current = button;
+          setSelectedId(worker.id === selectedId ? undefined : worker.id);
+        }} />)}</ul>
+      </section></Card>
+    </WorkspaceSplit>
   </div>;
 }
 function ShareExchange() {
@@ -1319,10 +1360,35 @@ const projectRoute = createRoute({
   path: '$projectId',
   search: { middlewares: [stripSearchParams<{ targetId?: string }>(['targetId'])] },
 });
+function reportListSearch(search: Record<string, unknown>) {
+  return { planId: typeof search.planId === 'string' ? search.planId : undefined };
+}
 function redirectScopedBoard({ search }: { search: { targetId?: string; search?: string } }) {
   if (search.targetId) throw redirect({ ...boardDestination(search.targetId, search.search), replace: true });
 }
+const planListRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
+  const { projectId } = planListRoute.useParams();
+  return <TestPlans key={projectId} projectId={projectId} />;
+} });
+const planDetailRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans/$planId', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
+  const { projectId, planId } = planDetailRoute.useParams();
+  return <TestPlanDetail key={planId} projectId={projectId} planId={planId} />;
+} });
+const planCycleRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans/$planId/cycles/$cycleId', staticData: { workspacePage: 'plans' }, component: () => {
+  const { projectId, planId, cycleId } = planCycleRoute.useParams();
+  return <TestCyclePage key={cycleId} projectId={projectId} planId={planId} cycleId={cycleId} />;
+} });
+const planReportRoute = createRoute({ getParentRoute: () => rootRoute, path: '/plan-reports/$reportId', staticData: { workspacePage: 'reports' }, component: () => {
+  const { reportId } = planReportRoute.useParams();
+  return <PlanReportPage key={reportId} id={reportId} />;
+} });
 const routeTree = rootRoute.addChildren([
+  planReportRoute,
+  createRoute({ getParentRoute: () => rootRoute, path: '/execution-reports', staticData: { workspacePage: 'reports' }, component: ExecutionReports }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans' }, component: () => {
+    const { directory } = useContext(TeamContext)!;
+    return <ProjectPlanPicker projects={directory.data} error={directory.error} />;
+  } }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
@@ -1352,9 +1418,10 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/reports',
+    validateSearch: reportListSearch,
     staticData: { workspacePage: 'reports' },
     beforeLoad: ({ search }) => {
-      if (search.targetId) throw redirect({ ...reportsDestination(search.targetId), replace: true });
+      if (search.targetId) throw redirect({ ...reportsDestination(search.targetId), search: { planId: search.planId }, replace: true });
     },
     component: Reports,
   }),
@@ -1372,11 +1439,13 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/workers',
+    staticData: { splitWorkspace: true },
     component: Workers,
   }),
   projectsRoute.addChildren([
     createRoute({ getParentRoute: () => projectsRoute, path: '/', staticData: { workspacePage: 'directory' }, component: ProjectsPage }),
     projectRoute.addChildren([
+      planListRoute, planDetailRoute, planCycleRoute,
       createRoute({
         getParentRoute: () => projectRoute,
         path: '/',
@@ -1390,8 +1459,8 @@ const routeTree = rootRoute.addChildren([
         component: ProjectsPage,
       }),
       createRoute({ getParentRoute: () => projectRoute, path: 'kanban', staticData: { workspacePage: 'board' }, component: QueueBoard }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'reports', staticData: { workspacePage: 'reports' }, component: Reports }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'testcases', staticData: { workspacePage: 'cases' }, component: () => <ProjectsPage view="tests" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'reports', staticData: { workspacePage: 'reports' }, validateSearch: reportListSearch, component: Reports }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'testcases', staticData: { workspacePage: 'cases', splitWorkspace: true }, component: () => <ProjectsPage view="tests" /> }),
     ]),
   ]),
   createRoute({
@@ -1419,6 +1488,7 @@ export function createCloudRouter(
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     workspacePage?: WorkspacePage;
+    splitWorkspace?: boolean;
   }
   interface Register {
     router: ReturnType<typeof createCloudRouter>;

@@ -12,6 +12,7 @@ import type {
   DeviceSettings,
 } from '@fliwright/cloud-protocol';
 import { api, useData } from './data.js';
+import { PageBreadcrumb } from './PageBreadcrumb.js';
 import { Card } from './components/ui/card.js';
 import { Input } from './components/ui/input.js';
 import { Button } from './components/ui/button.js';
@@ -347,9 +348,8 @@ export function DeviceDetail() {
     useData<Array<{ id: string; name: string }>>('/api/targets');
   return (
     <>
-      <Link to="/devices" className="font-medium text-primary hover:underline">
-        ← 设备列表
-      </Link>
+      <PageBreadcrumb parents={[{ label: '设备列表', destination: { to: '/devices' } }]}
+        current={data ? name(data) : id} />
       {error && (
         <Alert asChild variant="destructive"><div role="alert" data-ui="error">
           {error}
@@ -448,7 +448,7 @@ export function DeviceDetail() {
             <p className="text-xs leading-[1.45] text-muted-foreground">
               iOS 模拟器自动启动，测试前后重启并保留设备数据。其他设备使用主机配置的重置策略。
               若一直等待执行进程，请确认主机运行的是 run，而非仅发现设备的 discover。
-              隔离槽位仍需在主机清理并恢复。
+              槽位已隔离时，可在 Worker 主机详情发起恢复。
             </p>
           </Card>
         </>

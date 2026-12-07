@@ -365,6 +365,7 @@ export interface TestRequest {
   selection?: { mode: 'suite' | 'case'; suite: string; pattern?: string; scenario?: string; caseId?: string; file?: string; titlePath?: string[]; duplicateIndex?: number };
   source?: ProjectSubmission['source'];
   autoPolicyRevision?: number;
+  planExecution?: { platform: 'ios' | 'android'; cycleId: string; groupId?: string };
   supersededBy?: string;
 }
 export interface ExecutionAttempt extends LeaseKey {

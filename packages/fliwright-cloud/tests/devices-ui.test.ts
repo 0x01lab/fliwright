@@ -121,6 +121,12 @@ it('opens the unified list, restores URL filters and navigates to device detail 
   expect(container.querySelector('h1')?.textContent).toBe('iPhone');
   expect(container.querySelector("header[data-ui~=app-header]")).toBe(shell);
   expect(container.textContent).toContain('自动同步');
+  const breadcrumb = container.querySelector('nav[data-slot="breadcrumb"]')!;
+  expect(breadcrumb.querySelector('[aria-current="page"]')?.textContent).toBe('iPhone');
+  const list = breadcrumb.querySelector<HTMLAnchorElement>('a[href="/devices"]')!;
+  await act(async () => list.click());
+  expect(window.location.pathname).toBe('/devices');
+  expect(container.querySelector('h1')?.textContent).toBe('设备管理');
 });
 it('ignores unsupported and stale URL filters instead of hiding devices behind all options', async () => {
   await mount('/devices?connection=connected&worker=retired-host');

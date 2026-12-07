@@ -17,12 +17,12 @@
 项目与场景弹窗由 shadcn Dialog 组合，统一管理焦点、Escape、背景滚动锁定和提交期间的关闭限制。
 明暗主题沿用 `data-theme` 和 `cloud-theme` 本地偏好；状态颜色独立于测试结论。
 
-顶栏主导航提供执行看板、测试用例和测试报告，三个入口沿用当前项目，提交测试也会预选该项目。「更多」包含项目管理、运行概览、设备管理、Worker 主机和主题切换。
-项目入口为 `/projects/<projectId>/kanban`、`/projects/<projectId>/testcases` 和 `/projects/<projectId>/reports`。全部项目看板和报告分别位于 `/queue` 和 `/reports`。带 `targetId` 的旧入口会打开对应项目子路径，保留看板搜索词。
+顶栏提供执行看板、测试用例、测试计划和测试报告，各入口沿用当前项目，提交测试也会预选该项目。「更多」包含项目管理、运行概览、设备管理、Worker 主机和主题切换。
+项目入口为 `/projects/<projectId>/kanban`、`/projects/<projectId>/testcases` 、`/projects/<projectId>/plans` 和 `/projects/<projectId>/reports`。全部项目看板和报告分别位于 `/queue` 和 `/reports`。带 `targetId` 的旧入口会打开对应项目子路径，保留看板搜索词。
 顶栏持续显示当前项目的默认分支、测试套件数、任务总数和通过率。选择「全部项目」时，默认分支显示「—」，数量和通过率汇总所有项目。未选定项目时，可从「测试用例」进入项目目录并选择项目。通过率为已成功数除以已成功和已失败数之和，两者都为零时显示「—」。
 执行看板搜索支持用例名称、套件、分支、提交和任务 ID。每列独立滚动加载，列头显示搜索后的数量，排队位置采用全局调度顺序。底栏显示刷新状态与最近更新时间。测试报告按当前项目列出已发布的报告，切换项目后从第一页开始。
 项目目录按行展示仓库、分支和套件数。项目工作区的横向分区导航连接用例、场景、运行记录、扫描记录和设置。切换项目时保留当前分区，用例搜索和扫描版本回到新项目的默认值。
-报告详情不受侧栏或最大内容宽度限制，步骤回放沿用响应式布局。
+计划报告先显示轮次总览，结果行连接具体执行证据和回放。任务执行证据入口保留历史发布记录。
 
 站内路由由 TanStack Router 管理，路由树位于 `src/web/app.tsx`，
 `src/web/main.tsx` 负责挂载应用。内部导航使用 `Link`，提交、重跑及分享兑换
@@ -195,7 +195,9 @@ Cloud 可部署公网 HTTPS 域名，内网打包机的 Worker 主动连接 `/ap
 - 断言失败不自动重试。只有明确上报 transient 基础设施失败且清理成功时最多一次自动重试；默认 Worker 的未知准备/构建故障归为 permanent。人工重新运行产生新请求。
 - 本地 `slot.lock` 和 spool 保存资源归属；崩溃/失联/清理失败保留锁，重启不会擅自复用设备。
 
-先停止 launchd Worker，再执行：
+操作员或管理员可在「Worker 主机 → 主机详情 → 设备与槽位」选择已隔离的槽位，点击「恢复槽位」并确认。在线且支持网页恢复的主机会检查旧执行进程，按本机配置重置设备。网页显示进度和结果。恢复失败时槽位保持隔离，可展开「服务诊断与日志」查看主机错误。
+
+需要在主机手动处理时，先停止持有槽位的 Worker，再用对应槽位的配置执行：
 
 ```sh
 node packages/fliwright-cloud-worker/dist/main.js recover /PRIVATE/PATH/worker-ios.json
@@ -205,6 +207,28 @@ node packages/fliwright-cloud-worker/dist/main.js retry-uploads /PRIVATE/PATH/wo
 recover 检查原 Worker 已退出，核对并终止原进程组，执行配置中的设备 reset，然后申请恢复槽位。原租约尚未到期时服务端拒绝恢复；等待到期后重试。若 PID 身份不明则保留隔离，由运维核查，不猜测杀进程。不要手动删除 slot.lock 绕过核查。
 
 上传保留 publication capability，可在 clean finish 后重传同一不可变报告；已失联执行不能继续写入。retry-uploads 不重新运行测试，不改变原始 verdict。spool 含日志与 checkout，需运维按报告已发布和终态确认后清理；不要在未确认上传时删除。
+
+## 测试计划和持续回归
+
+从项目的「测试计划」创建迭代、发版或持续回归计划。可导入 GitLab 的 schema v2 `plan.json`，或者手动建立需求、缺陷和验收标准。用例可以从已扫描目录中选取，也可以添加人工验证。回归集可跨 Suite 复用，计划已采用的修订可在编辑计划时显式更新。
+
+打开计划后点击「运行测试」，确认候选版本和可运行项数，再点击「启动测试」。Cloud 会采用与计划分支、当前项目配置和运行场景匹配的最近成功扫描，自动生成轮次名称与自动化构建标识，并将可执行项提交给 Worker。空计划通过「添加用例」进入编辑。缺少扫描时，操作员或管理员可在计划中扫描分支。
+
+高级选项支持更换候选版本、自定义名称和构建标识、沿用同构建同范围的通过项，以及只创建轮次。每轮固定计划修订，只需为有验证项的配置提供候选版本。纯人工配置填写实际构建标识与完整 Git SHA。Worker 使用选定的提交和项目配置构建应用，按平台匹配设备，并在选定的命名场景下执行。
+
+轮次中可以提交自动化项、录入人工结果和证据链接，以及选择单项重测。发布时保存当前结果，包括必测覆盖缺口和执行阻塞。报告评审可以附加独立决定，具体结果提供任务或 Player 链接。
+
+GitLab CI 可配置在主干 Pipeline 或定时 Pipeline 中使用 Cloud CI Token 触发持续回归。以下路径中的 `projectId` 及 `planId` 来自 Cloud 项目和计划链接。
+
+| 操作 | 方法和路径 | 参数 |
+| --- | --- | --- |
+| 扫描候选提交 | `POST /api/projects/:projectId/test-plans/:planId/candidate-scans` | `commit` 为完整 Git SHA，返回 `scanId` |
+| 等待扫描 | `GET /api/projects/:projectId/scans/:scanId` | `status` 到达 `ready` 后使用 `scanId` 作为 `catalogId` |
+| 创建并执行轮次 | `POST /api/projects/:projectId/test-plans/:planId/cycles` | `name`、计划 `revision`、`execute: true`、`candidates`，每项包含 `configurationId`、`catalogId`、`build` |
+| 读取轮次 | `GET /api/projects/:projectId/test-plans/:planId/cycles/:cycleId` | `counts.running` 归零后可发布，`conclusion` 表示计划结论 |
+| 发布轮次报告 | `POST /api/projects/:projectId/test-plans/:planId/cycles/:cycleId/reports` | JSON 对象，可包含 `note`，返回计划报告的 `id` |
+
+创建轮次和发布分别携带稳定的 `Idempotency-Key`。同一个定时任务可以对每个候选构建生成独立轮次，并在「测试轮次」查看计划报告历史。执行或发布失败时仍可用轮次详情定位未完成项和诊断。
 
 ## 报告回放
 

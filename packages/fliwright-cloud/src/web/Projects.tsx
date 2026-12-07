@@ -2,15 +2,15 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyCont
 import { Alert } from './components/ui/alert.js';
 import { Card } from './components/ui/card.js';
 import { ListCard } from './ListCard.js';
-import React, { useEffect, useState, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { activeProjectView, matchesProject, ProjectNavigation, projectViewDestination, projectViews, type ProjectView } from './ProjectNavigation.js';
 import type { ProjectDirectory } from './WorkspaceHeader.js';
 import { gitLabCaseLinks, repoPath } from './project-identity.js';
-import { FolderGit2, GitBranch, GitCommitHorizontal, Plus, Play, ScanLine, ChevronRight, ArrowUpRight, Check, X, Clock3, LoaderCircle, CircleHelp, ListChecks, Trash2 } from 'lucide-react';
+import { FolderGit2, GitBranch, GitCommitHorizontal, Plus, Play, ScanLine, ChevronRight, ArrowUpRight, Check, X, Clock3, LoaderCircle, CircleHelp, Trash2 } from 'lucide-react';
 import type { CatalogScan, Project, TestCatalog, TestRequest } from '@fliwright/cloud-protocol';
 import type { CatalogScanQueueReason, CatalogScanRecord } from '../catalog-scan-status.js';
 import type { CloudStore } from '../CloudStore.js';
-import { ProjectWorkers } from './ProjectWorkers.js';
+import { ProjectWorkerEditor, ProjectWorkers, useProjectWorkers } from './ProjectWorkers.js';
 import { ProjectSecureFiles } from './ProjectSecureFiles.js';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { projectRepositoryDetails, projectSetupDefaults } from '../project-setup.js';
@@ -21,9 +21,12 @@ import { NativeSelect } from './components/ui/native-select.js';
 import { Checkbox } from './components/ui/checkbox.js';
 import { Textarea } from './components/ui/textarea.js';
 import { CloudDialog as Dialog, DialogFooter } from './components/ui/dialog.js';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs.js';
 import { Badge } from './components/ui/badge.js';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './components/ui/table.js';
 import { ScenarioBuilder } from './ScenarioBuilder.js';
+import { WorkspaceAlertPortal, WorkspaceWarning } from './WorkspaceAlerts.js';
+import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
 import { toast } from 'sonner';
 
 const emptyProject = (): Project => ({ ...projectSetupDefaults, id: '', name: '', repository: '', configRevision: 1, webhookSecretDigest: null, webhookStatus: 'disabled', autoRun: { enabled: false, branch: 'main', selections: [], revision: 1 } });
@@ -39,7 +42,7 @@ function ProjectEditor({ project, creating, saved, cancel, busyChanged }: { proj
   const [nameEdited, setNameEdited] = useState(false);
   const repositoryDetails = projectRepositoryDetails(draft.repository);
   const field = (key: keyof Project, label: string) => <Field label={label} value={String(draft[key] ?? '')} change={value => setDraft({ ...draft, [key]: value })} />;
-  return <form className="[&_summary]:cursor-pointer [&_summary]:text-xs [&_summary]:font-medium [&_label]:min-w-0 [&_label]:text-xs [&_label>span:first-child]:font-medium" onSubmit={async event => {
+  return <form className="@container [&_summary]:cursor-pointer [&_summary]:text-xs [&_summary]:font-medium [&_label]:min-w-0 [&_label]:text-xs [&_label>span:first-child]:font-medium" onSubmit={async event => {
     event.preventDefault(); if (busy || (creating && !repositoryDetails)) return; setBusy(true); busyChanged?.(true); setSaveError('');
     try {
       const normalized = {
@@ -54,21 +57,21 @@ function ProjectEditor({ project, creating, saved, cancel, busyChanged }: { proj
       toast.success('项目配置已保存。'); saved();
     } catch (error) { setSaveError((error as Error).message); } finally { setBusy(false); busyChanged?.(false); }
   }}>
-    <div className="p-4 grid gap-4 md:grid-cols-2">
-    {saveError && <Alert asChild variant="destructive"><p role="alert" className="md:col-span-2">{saveError}</p></Alert>}
+    <div className="p-4 grid gap-4 @xl:grid-cols-2">
+    {saveError && <Alert asChild variant="destructive"><p role="alert" className="@xl:col-span-2">{saveError}</p></Alert>}
     <fieldset disabled={busy} className="contents">
     {creating ? <>
-      <label className="grid gap-2 md:col-span-2"><span>GitLab 仓库 URL</span>
+      <label className="grid gap-2 @xl:col-span-2"><span>GitLab 仓库 URL</span>
         <Input required autoFocus aria-label="GitLab 仓库 URL" placeholder="https://gitlab.example.com/team/my-app" value={draft.repository} onChange={event => {
           const repository = event.target.value, details = projectRepositoryDetails(repository);
           setDraft({ ...draft, repository, ...(!nameEdited ? { name: details?.name ?? '' } : {}) });
         }} />
       </label>
-      {draft.repository && !repositoryDetails && <p role="alert" className="md:col-span-2">请输入完整的 GitLab 项目地址，例如 https://gitlab.example.com/team/my-app。</p>}
-      {repositoryDetails && <div className="rounded-lg bg-muted/40 p-4 md:col-span-2 space-y-1"><p>项目名称：{draft.name || repositoryDetails.name}</p><p className="text-xs leading-[1.45] text-muted-foreground">默认使用 main 分支、仓库根目录和 lib/main.dart 入口，可在下方调整。</p></div>}
+      {draft.repository && !repositoryDetails && <p role="alert" className="@xl:col-span-2">请输入完整的 GitLab 项目地址，例如 https://gitlab.example.com/team/my-app。</p>}
+      {repositoryDetails && <div className="rounded-lg bg-muted/40 p-4 @xl:col-span-2 space-y-1"><p>项目名称：{draft.name || repositoryDetails.name}</p><p className="text-xs leading-[1.45] text-muted-foreground">默认使用 main 分支、仓库根目录和 lib/main.dart 入口，可在下方调整。</p></div>}
     </> : <>{field('name', '项目名称')}{field('repository', '仓库 HTTPS / SSH URL')}</>}
-    <details open={creating ? undefined : true} className="md:col-span-2"><summary className="cursor-pointer">{creating ? '调整名称和项目配置（可选）' : '项目配置'}</summary>
-    <div className="grid gap-4 pt-4 md:grid-cols-2">
+    <details open={creating ? undefined : true} className="@xl:col-span-2"><summary className="cursor-pointer">{creating ? '调整名称和项目配置（可选）' : '项目配置'}</summary>
+    <div className="grid gap-4 pt-4 @xl:grid-cols-2">
     {creating && <Field label="项目名称" value={draft.name} change={name => { setNameEdited(Boolean(name)); setDraft({ ...draft, name: name || repositoryDetails?.name || '' }); }} />}
     {field('defaultBranch', '默认分支')}{field('projectPath', 'Flutter 项目目录')}{field('entry', 'Flutter 入口')}
     <Field label="只读仓库凭据引用" value={draft.repositoryCredentialRef ?? ''} change={value => setDraft({ ...draft, repositoryCredentialRef: value || null })} />
@@ -76,8 +79,8 @@ function ProjectEditor({ project, creating, saved, cancel, busyChanged }: { proj
     <label className="grid gap-1 text-sm"><span>场景名称（每行一个）</span><Textarea aria-label="场景名称" value={draft.scenarios.join('\n')} onChange={event => setDraft({ ...draft, scenarios: event.target.value.split('\n') })} /><span className="text-xs leading-[1.45] text-muted-foreground">可选。默认直接运行，不应用场景或加载 Mock 规则；命名场景用于额外的测试准备。</span></label>
     <label className="grid gap-1 text-sm"><span>Flutter 参数（每行一个）</span><Textarea aria-label="Flutter 参数" placeholder={'--flavor\ndev\n--dart-define=EXIO_ENV=dev'} spellCheck={false} value={draft.flutterArgs.join('\n')} onChange={event => setDraft({ ...draft, flutterArgs: event.target.value.split('\n') })} /></label>
     <label className="grid gap-1 text-sm"><span>需要的能力（逗号分隔）</span><Input aria-label="需要的能力" value={draft.requiredCapabilities.join(',')} onChange={event => setDraft({ ...draft, requiredCapabilities: event.target.value.split(',').map(item => item.trim()).filter(Boolean) })} /></label>
-    <label className="grid gap-1 text-sm md:col-span-2"><span>套件分组</span><NativeSelect aria-label="套件分组" value={draft.suiteMode} onChange={event => setDraft({ ...draft, suiteMode: event.target.value as Project['suiteMode'] })}><option value="directories">按测试目录自动分组</option><option value="patterns">手动配置套件</option></NativeSelect><span className="text-xs leading-[1.45] text-muted-foreground">按目录分组时，测试目录下每个一级子目录自动成为一个套件，目录根部文件归入 default；显式套件仍可优先覆盖指定文件。</span></label>
-    <div className="space-y-3 md:col-span-2"><h3>{draft.suiteMode === 'directories' ? '显式套件（可选）' : '测试套件'}</h3>
+    <label className="grid gap-1 text-sm @xl:col-span-2"><span>套件分组</span><NativeSelect aria-label="套件分组" value={draft.suiteMode} onChange={event => setDraft({ ...draft, suiteMode: event.target.value as Project['suiteMode'] })}><option value="directories">按测试目录自动分组</option><option value="patterns">手动配置套件</option></NativeSelect><span className="text-xs leading-[1.45] text-muted-foreground">按目录分组时，测试目录下每个一级子目录自动成为一个套件，目录根部文件归入 default；显式套件仍可优先覆盖指定文件。</span></label>
+    <div className="space-y-3 @xl:col-span-2"><h3>{draft.suiteMode === 'directories' ? '显式套件（可选）' : '测试套件'}</h3>
       {draft.suiteMode === 'directories' && <p className="text-xs leading-[1.45] text-muted-foreground">显式套件会先认领匹配的文件；如果保留覆盖整个测试目录的 glob，就不会再产生目录套件。</p>}
       {Object.entries(draft.suites).map(([id, pattern], index) => <div className="flex gap-2" key={index}>
         <Input aria-label={`Suite ID ${index + 1}`} value={id} onChange={event => { const entries = Object.entries(draft.suites); entries[index] = [event.target.value, pattern]; setDraft({ ...draft, suites: Object.fromEntries(entries) }); }} />
@@ -86,7 +89,7 @@ function ProjectEditor({ project, creating, saved, cancel, busyChanged }: { proj
       </div>)}
       <Button type="button" variant="secondary" onClick={() => setDraft({ ...draft, suites: { ...draft.suites, [`suite${Object.keys(draft.suites).length + 1}`]: '.fliwright/tests/**/*.test.ts' } })}>添加套件</Button>
     </div>
-    <details className="space-y-3 md:col-span-2"><summary>高级配置：安装命令（仅管理员）</summary><p className="text-xs leading-[1.45] text-muted-foreground">这些命令在 Worker 导入仓库前执行。参数每行一个；不经过 shell。</p>
+    <details className="space-y-3 @xl:col-span-2"><summary>高级配置：安装命令（仅管理员）</summary><p className="text-xs leading-[1.45] text-muted-foreground">这些命令在 Worker 导入仓库前执行。参数每行一个；不经过 shell。</p>
       {draft.install.map((command, index) => <div className="grid gap-2 py-3" key={index}>
         <Field label={`程序 ${index + 1}`} value={command.program} change={value => setDraft({ ...draft, install: draft.install.map((item, i) => i === index ? { ...item, program: value } : item) })} />
         <Textarea aria-label={`参数 ${index + 1}`} value={command.args.join('\n')} onChange={event => setDraft({ ...draft, install: draft.install.map((item, i) => i === index ? { ...item, args: event.target.value.split('\n') } : item) })} />
@@ -125,7 +128,7 @@ function AutoRunSettings({ project, suites, changed, busyChanged }: { project: P
         <label className="grid gap-2"><span>Webhook URL</span><Input readOnly value={`${window.location.origin}/api/webhooks/gitlab/${project.id}`} aria-label="Webhook URL" /></label>
         <p className="text-xs leading-[1.45] text-muted-foreground">在 GitLab 中选择 Push events，并配置上面的分支。Secret Token 仅显示一次。</p>
         <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => void action(async () => { const result = await api<{ token: string }>(`/api/projects/${project.id}/webhook-secret`, 'POST', {}); setSecret(result.token); }, 'Secret Token 已生成，请立即复制。')}>生成 / 轮换 Secret Token</Button><Button variant="ghost" onClick={() => void action(async () => { await api(`/api/projects/${project.id}/webhook-secret`, 'DELETE'); setSecret(''); }, 'Webhook 已停用。')}>停用 Webhook</Button></div>
-        {secret && <label className="grid gap-2 rounded-md bg-muted p-3"><span>请立即复制 Secret Token；关闭对话框后不可回读。</span><Input readOnly aria-label="一次性 Webhook Secret Token" value={secret} /><Button variant="ghost" onClick={() => setSecret('')}>隐藏 Token</Button></label>}
+        {secret && <label className="grid gap-2 rounded-md bg-muted p-3"><span>请立即复制 Secret Token；关闭面板后不可回读。</span><Input readOnly aria-label="一次性 Webhook Secret Token" value={secret} /><Button variant="ghost" onClick={() => setSecret('')}>隐藏 Token</Button></label>}
       </div>
     </fieldset>
   </section>;
@@ -145,13 +148,16 @@ function StatusBadge({ value }: { value: string }) {
   const Symbol = good ? Check : bad ? X : active ? Clock3 : CircleHelp;
   return <Badge variant="secondary" className={good ? 'bg-pass-bg text-pass-ink' : bad ? 'bg-fail-bg text-fail-ink' : ''}><Symbol className="size-3" />{statusNames[value] ?? value}</Badge>;
 }
-function EmptyState({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
-  return <Empty><EmptyHeader><EmptyMedia><FolderGit2 /></EmptyMedia><EmptyTitle>{title}</EmptyTitle>{children && <EmptyDescription>{children}</EmptyDescription>}</EmptyHeader>{action && <EmptyContent>{action}</EmptyContent>}</Empty>;
+function EmptyState({ title, children, action, loading = false }: { title: string; children?: ReactNode; action?: ReactNode; loading?: boolean }) {
+  return <Empty>
+    <EmptyHeader>
+      <EmptyMedia aria-hidden="true">{loading ? <LoaderCircle className="text-primary motion-safe:animate-spin" /> : <FolderGit2 />}</EmptyMedia>
+      <EmptyTitle>{title}</EmptyTitle>
+      {children && <EmptyDescription>{children}</EmptyDescription>}
+    </EmptyHeader>
+    {action && <EmptyContent>{action}</EmptyContent>}
+  </Empty>;
 }
-function Summary({ label, value, detail, icon }: { label: string; value: ReactNode; detail: ReactNode; icon: ReactNode }) {
-  return <section data-slot="project-summary" data-ui="project-summary" className="min-w-0 space-y-1"><div className="flex items-center justify-between gap-2 text-muted-foreground [&_svg]:size-3.5 [&_svg]:shrink-0"><span>{label}</span>{icon}</div><div className="flex min-h-6 items-center text-base font-semibold">{value}</div><div className="text-xs leading-[1.45] text-muted-foreground break-words">{detail}</div></section>;
-}
-
 function ProjectRow({ project }: { project: Project }) {
   const repository = repoPath(project.repository);
   return <TableRow className="project-row relative">
@@ -221,7 +227,7 @@ type RunSelection = { suite: string; caseId?: string; title: string };
 type CaseRuns = ReturnType<CloudStore['latestCaseRuns']>;
 type CatalogCase = TestCatalog['suites'][number]['cases'][number];
 type CaseDetail = { catalog: TestCatalog; suite: string; item: CatalogCase };
-type ProjectDialog = 'scan' | 'edit' | 'auto' | 'delete' | 'scenario' | null;
+type ProjectDialog = 'scan' | 'delete' | 'scenario' | null;
 const caseDateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
 
 function caseTitle(item: CatalogCase) {
@@ -233,7 +239,7 @@ function CaseTime({ value }: { value: number }) {
   return <time dateTime={new Date(value).toISOString()}>{caseDateTime.format(value)}</time>;
 }
 
-function CaseDetailsDialog({ detail, project, recent, runsLoaded, runsError, retry, canRun, close, run }: {
+function CaseDetailsPanel({ detail, project, recent, runsLoaded, runsError, retry, canRun, close, run }: {
   detail: CaseDetail;
   project: Project;
   recent?: CaseRuns['items'][number];
@@ -246,37 +252,40 @@ function CaseDetailsDialog({ detail, project, recent, runsLoaded, runsError, ret
 }) {
   const { catalog, item, suite } = detail;
   const links = gitLabCaseLinks(project.repository, catalog.commit, project.projectPath, item.file);
-  return <Dialog title={caseTitle(item)} description={`${project.name} · ${repoPath(project.repository)}`} className="[&_header]:wrap-anywhere" onClose={close}>
-    <dl className="case-facts">
-      <dt>套件</dt><dd>{suite}</dd>
-      <dt>测试文件</dt><dd>{links ? <a className="text-primary underline-offset-2 hover:underline" href={links.file} target="_blank" rel="noopener noreferrer" title="在 GitLab 中查看测试文件">
-        <code>{item.file}</code> <ArrowUpRight aria-hidden="true" className="inline size-3.5 align-text-bottom" />
-      </a> : <code>{item.file}</code>}</dd>
-      {catalog.branch && <><dt>扫描分支</dt><dd><code>{catalog.branch}</code></dd></>}
-      <dt>扫描时间</dt><dd><CaseTime value={catalog.createdAt} /></dd>
-      <dt>扫描提交</dt><dd>{links ? <a className="text-primary underline-offset-2 hover:underline" href={links.commit} target="_blank" rel="noopener noreferrer" title="在 GitLab 中查看提交">
-        <code>{catalog.commit}</code> <ArrowUpRight aria-hidden="true" className="inline size-3.5 align-text-bottom" />
-      </a> : <code>{catalog.commit}</code>}</dd>
-    </dl>
-    {item.description && <section className="mx-4 mb-4 space-y-2" aria-label="用例描述">
-      <h3 className="font-medium">用例描述</h3>
-      <p className="whitespace-pre-wrap wrap-anywhere text-sm">{item.description}</p>
-    </section>}
-    <section aria-label="最近一次单独运行" className="mx-4 mb-4 space-y-2 rounded-md bg-muted/50 p-3">
-      <h3 className="font-medium">最近一次单独运行</h3>
-      {recent ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <StatusBadge value={recent.status} />
-        <span className="text-muted-foreground">提交于 <CaseTime value={recent.createdAt} /></span>
-        {recent.scenario && <span className="wrap-anywhere text-muted-foreground">场景 <span className="text-foreground">{recent.scenario}</span></span>}
-      </div> : runsError ? <div className="flex flex-wrap items-center gap-2">
-        <p role="alert" className="text-muted-foreground">运行记录加载失败</p><Button variant="ghost" size="sm" onClick={retry}>重试</Button>
-      </div> : <p role="status" className="text-muted-foreground">{runsLoaded ? '该版本暂无单独运行记录' : '正在读取运行记录…'}</p>}
-    </section>
-    <DialogFooter className="sticky bottom-0 border-t border-border bg-card px-4 py-3">
-      {recent && <Button variant="outline" asChild><Link to="/requests/$id" params={{ id: recent.id }} search={{ targetId: project.id }}>查看运行详情</Link></Button>}
-      <Button disabled={!canRun} onClick={run}><Play />运行用例</Button>
-    </DialogFooter>
-  </Dialog>;
+  return <>
+      <WorkspacePanelHeader title={caseTitle(item)} description={`${project.name} · ${repoPath(project.repository)}`} onClose={close} closeLabel="关闭用例详情" />
+      <div role="region" aria-label="用例信息" tabIndex={0} className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring">
+        <dl className="case-facts">
+          <dt>套件</dt><dd>{suite}</dd>
+          <dt>测试文件</dt><dd>{links ? <a className="text-primary underline-offset-2 hover:underline" href={links.file} target="_blank" rel="noopener noreferrer" title="在 GitLab 中查看测试文件">
+            <code>{item.file}</code> <ArrowUpRight aria-hidden="true" className="inline size-3.5 align-text-bottom" />
+          </a> : <code>{item.file}</code>}</dd>
+          {catalog.branch && <><dt>扫描分支</dt><dd><code>{catalog.branch}</code></dd></>}
+          <dt>扫描时间</dt><dd><CaseTime value={catalog.createdAt} /></dd>
+          <dt>扫描提交</dt><dd>{links ? <a className="text-primary underline-offset-2 hover:underline" href={links.commit} target="_blank" rel="noopener noreferrer" title="在 GitLab 中查看提交">
+            <code>{catalog.commit}</code> <ArrowUpRight aria-hidden="true" className="inline size-3.5 align-text-bottom" />
+          </a> : <code>{catalog.commit}</code>}</dd>
+        </dl>
+        {item.description && <section className="mx-4 mb-4 space-y-2" aria-label="用例描述">
+          <h3 className="font-medium">用例描述</h3>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{item.description}</p>
+        </section>}
+        <section aria-label="最近一次单独运行" className="mx-4 mb-4 space-y-2 rounded-md bg-muted/50 p-3">
+          <h3 className="font-medium">最近一次单独运行</h3>
+          {recent ? <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <StatusBadge value={recent.status} />
+            <span className="text-muted-foreground">提交于 <CaseTime value={recent.createdAt} /></span>
+            {recent.scenario && <span className="wrap-anywhere text-muted-foreground">场景 <span className="text-foreground">{recent.scenario}</span></span>}
+          </div> : runsError ? <div className="flex flex-wrap items-center gap-2">
+            <p role="alert" className="text-muted-foreground">运行记录加载失败</p><Button variant="ghost" size="sm" onClick={retry}>重试</Button>
+          </div> : <p role="status" className="text-muted-foreground">{runsLoaded ? '该版本暂无单独运行记录' : '正在读取运行记录…'}</p>}
+        </section>
+      </div>
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-card px-4 py-3 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))] [&_button]:max-sm:min-h-9 [&_a]:max-sm:min-h-9">
+        {recent && <Button variant="outline" asChild><Link to="/requests/$id" params={{ id: recent.id }} search={{ targetId: project.id }}>查看运行详情</Link></Button>}
+        <Button disabled={!canRun} onClick={run}><Play />运行用例</Button>
+      </footer>
+  </>;
 }
 
 function ProjectDetail({ project, role, tab, changed }: { project: Project; role: string; tab: ProjectView; changed: () => void }) {
@@ -287,9 +296,16 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   const setCatalogId = (v:string) => void navigate({to:'.',search: { ...search,v},replace:true,resetScroll:false});
   const setFilter = (q:string) => void navigate({to:'.',search: { ...search,q:q || undefined},replace:true,resetScroll:false});
   const [caseDetail, setCaseDetail] = useState<CaseDetail>();
+  const caseTrigger = useRef<HTMLButtonElement | null>(null);
+  const caseList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (caseDetail || !caseTrigger.current) return;
+    const target = caseTrigger.current.isConnected ? caseTrigger.current : caseList.current;
+    caseTrigger.current = null;
+    target?.focus({ preventScroll: true });
+  }, [caseDetail]);
   const [runCatalog, setRunCatalog] = useState<TestCatalog>();
   const [dialog, setDialog] = useState<ProjectDialog>(null);
-  const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState<RunSelection | null>(null);
   const [scenarioCatalog, setScenarioCatalog] = useState<TestCatalog>();
   const { data: status, error: statusError, reload: reloadStatus } = useData<ProjectStatus>(`/api/projects/${project.id}/status`, 5000);
@@ -299,23 +315,38 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   const history = [...(requests?.items.filter(request => request.projectId === project.id) ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const readyCatalogs = [...(catalogs?.filter(item => item.configRevision === project.configRevision && item.status === 'ready') ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const current = readyCatalogs.find(item => item.catalogId === catalogId) ?? readyCatalogs[0];
-  const caseRunsCatalogId = caseDetail?.catalog.catalogId ?? current?.catalogId;
   const { data: caseRuns, error: caseRunError, reload: reloadCaseRuns } = useData<CaseRuns>(
-    `/api/projects/${project.id}/catalogs/${caseRunsCatalogId}/case-runs`, 5000, Boolean(caseDetail || (tab === 'tests' && current)),
+    `/api/projects/${project.id}/catalogs/${current?.catalogId}/case-runs`, 5000, Boolean(tab === 'tests' && current),
   );
+  const detailCatalogId = caseDetail?.catalog.catalogId;
+  const detailUsesDifferentCatalog = Boolean(detailCatalogId && detailCatalogId !== current?.catalogId);
+  const { data: otherCaseRuns, error: otherCaseRunError, reload: reloadOtherCaseRuns } = useData<CaseRuns>(
+    `/api/projects/${project.id}/catalogs/${detailCatalogId}/case-runs`, 5000, detailUsesDifferentCatalog,
+  );
+  const detailRuns = detailUsesDifferentCatalog ? otherCaseRuns : caseRuns;
   const recentCases = new Map((caseRuns?.items ?? []).map(run => [JSON.stringify([run.suite, run.caseId]), run]));
-  const detailRunsLoaded = Boolean(caseDetail && caseRuns?.catalogId === caseDetail.catalog.catalogId);
-  const detailRun = caseDetail && detailRunsLoaded ? recentCases.get(JSON.stringify([caseDetail.suite, caseDetail.item.caseId])) : undefined;
-  const latestScan = [...(scans ?? [])].sort((a, b) => b.createdAt - a.createdAt)[0] ?? status?.latestScan;
-  const activeScans = scans?.filter(scan => ['queued', 'running'].includes(scan.status)).length ?? 0;
-  const count = current?.suites.reduce((total, suite) => total + suite.cases.length, 0) ?? 0;
+  const detailRunsLoaded = Boolean(detailCatalogId && detailRuns?.catalogId === detailCatalogId);
+  const detailRun = caseDetail && detailRunsLoaded ? detailRuns?.items.find(run => run.suite === caseDetail.suite && run.caseId === caseDetail.item.caseId) : undefined;
+  const isScanning = scans?.some(scan => scan.status === 'queued' || scan.status === 'running') ?? false;
   const visibleSuites = current?.suites.map(suite => ({ ...suite, cases: suite.cases.filter(item => `${suite.id} ${item.file} ${item.titlePath.join(' ')}`.toLowerCase().includes(filter.toLowerCase())) })).filter(suite => suite.cases.length > 0) ?? [];
   const canScan = role === 'admin' || role === 'operator';
   const canRun = Boolean(status?.ready && current);
   const openScenarioBuilder = () => { setScenarioCatalog(current); setDialog('scenario'); };
   const refresh = () => { reloadStatus(); reloadScans(); reloadCatalogs(); reloadRequests(); };
   const runReason = !status?.ready ? '项目尚未就绪，请检查项目设置' : undefined;
-  return <section aria-label={`${project.name} 项目详情`} data-project-id={project.id} data-ui="project-detail" className="project-workspace">
+  const statusAlert = statusError && <Alert asChild variant="destructive"><p role="alert">项目状态加载失败：{statusError}<Button variant="ghost" onClick={reloadStatus}>重试</Button></p></Alert>;
+  const casePanel = caseDetail && <CaseDetailsPanel detail={caseDetail} project={project} recent={detailRun} runsLoaded={detailRunsLoaded}
+    runsError={detailUsesDifferentCatalog ? otherCaseRunError : caseRunError} retry={detailUsesDifferentCatalog ? reloadOtherCaseRuns : reloadCaseRuns}
+    canRun={Boolean(status?.ready)} close={() => setCaseDetail(undefined)} run={() => {
+      setRunCatalog(caseDetail.catalog);
+      setSelection({ suite: caseDetail.suite, caseId: caseDetail.item.caseId, title: caseTitle(caseDetail.item) });
+      setCaseDetail(undefined);
+    }} />;
+  return <section aria-label={`${project.name} 项目详情`} data-project-id={project.id} data-ui="project-detail" className="project-workspace" onKeyDown={event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !caseDetail || selection || dialog) return;
+    event.preventDefault();
+    setCaseDetail(undefined);
+  }}>
     <header className="project-page-heading" data-ui="project-page-heading">
       <h1 className="sr-only">{project.name} · {projectViews[tab]}</h1>
       <ProjectNavigation view={tab} version={catalogId} selected={project} />
@@ -324,25 +355,42 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
         {canScan && <Button variant="secondary" className="max-[720px]:h-9" onClick={() => setDialog('scan')}><ScanLine />更新测试用例</Button>}
       </div>}
     </header>
-    <div className={tab==='tests'?'case-workbody':'project-workbody'} data-scroll-restoration-id={`project-${project.id}-${tab}`}>
-        {statusError && <Alert asChild variant="destructive"><p role="alert">项目状态加载失败：{statusError}<Button variant="ghost" onClick={reloadStatus}>重试</Button></p></Alert>}
-      {tab === 'tests' && <>
-          {catalogsError ? <Alert asChild variant="destructive"><p role="alert" className="m-3">{catalogsError}<Button variant="ghost" onClick={reloadCatalogs}>重试</Button></p></Alert> : !catalogs ? <p role="status" className="p-6 text-muted-foreground">正在加载测试目录…</p> : !current ? <EmptyState title={activeScans ? '正在发现测试用例' : '暂无测试目录'} action={canScan && <Button variant="outline" onClick={() => activeScans ? setTab('scans') : setDialog('scan')}>{activeScans ? '查看扫描进度' : '扫描仓库'}</Button>} /> : <>
+    {tab === 'tests' ? <WorkspaceSplit secondary={casePanel} secondaryLabel="用例详情"
+      secondaryPanelProps={{ defaultSize: 33 }} primaryClassName="flex flex-col p-0 max-sm:p-0">
+      <div className="case-workbody" data-scroll-restoration-id={`project-${project.id}-${tab}`}>
+        {statusAlert}
+          {catalogsError ? <Alert asChild variant="destructive"><p role="alert" className="m-3">{catalogsError}<Button variant="ghost" onClick={reloadCatalogs}>重试</Button></p></Alert> : !catalogs ? <p role="status" className="p-6 text-muted-foreground">正在加载测试目录…</p> : !current ? <EmptyState
+            loading={isScanning}
+            title={isScanning ? '正在发现测试用例' : '暂无测试目录'}
+            action={canScan && <Button variant="outline" onClick={() => isScanning ? setTab('scans') : setDialog('scan')}>{isScanning ? '查看扫描进度' : '扫描仓库'}</Button>}
+          /> : <>
             {caseRunError && <Alert role="alert">用例运行状态加载失败。<Button variant="ghost" onClick={reloadCaseRuns}>重试</Button></Alert>}
-            {!status?.ready && status && <div className="mx-3 mb-3 rounded-md bg-muted px-3 py-2 text-muted-foreground">项目尚未就绪。<Button variant="link" size="sm" onClick={() => setTab('settings')}>检查项目设置<ChevronRight className="size-3" /></Button></div>}
+            {status && !status.ready && <WorkspaceAlertPortal>
+              <WorkspaceWarning name="project-readiness-alert" action={
+                <Link {...projectViewDestination(project.id, 'settings', { v: catalogId })}>检查项目设置</Link>
+              }>项目尚未就绪</WorkspaceWarning>
+            </WorkspaceAlertPortal>}
             {!visibleSuites.length && <EmptyState title={filter ? '没有匹配的测试用例' : '这个版本还没有测试用例'} action={filter && <Button variant="ghost" onClick={() => setFilter('')}>清除搜索</Button>} />}
-            {visibleSuites.length>0 && <div className="case-deck" aria-label="测试用例套件" tabIndex={0} data-scroll-restoration-id={`suites-${project.id}-${current.catalogId}`}>{visibleSuites.map(suite=><section className="case-lane" key={suite.id}><header><FolderGit2/><h2>{suite.id}</h2><Badge variant="secondary">{suite.cases.length}</Badge><Button size="sm" variant="ghost" disabled={!canRun} title={runReason} aria-label={`运行套件 ${suite.id}`} onClick={()=>{setRunCatalog(current);setSelection({suite:suite.id,title:suite.id});}}><Play/>运行套件</Button></header><div className="case-list" tabIndex={0} aria-label={`${suite.id} 用例`} data-scroll-restoration-id={`cases-${current.catalogId}-${suite.id}`}>{suite.cases.map(item=>{
+            {visibleSuites.length>0 && <div ref={caseList} className="case-deck" aria-label="测试用例套件" tabIndex={0} data-scroll-restoration-id={`suites-${project.id}-${current.catalogId}`}>{visibleSuites.map(suite=><section className="case-lane" key={suite.id}><header><FolderGit2/><h2>{suite.id}</h2><Badge variant="secondary">{suite.cases.length}</Badge><Button size="sm" variant="ghost" disabled={!canRun} title={runReason} aria-label={`运行套件 ${suite.id}`} onClick={()=>{setRunCatalog(current);setSelection({suite:suite.id,title:suite.id});}}><Play/>运行套件</Button></header><div className="case-list" tabIndex={0} aria-label={`${suite.id} 用例`} data-scroll-restoration-id={`cases-${current.catalogId}-${suite.id}`}>{suite.cases.map(item=>{
               const loaded = caseRuns?.catalogId === current.catalogId;
               const recent = loaded && recentCases.get(JSON.stringify([suite.id, item.caseId]));
               const title = caseTitle(item);
-              return <button type="button" className="case-ticket" key={item.caseId} onClick={() => setCaseDetail({ catalog: current, suite: suite.id, item })}>
+              const selected = caseDetail?.catalog.catalogId === current.catalogId && caseDetail.suite === suite.id && caseDetail.item.caseId === item.caseId;
+              return <button type="button" className="case-ticket" key={item.caseId} aria-current={selected ? 'true' : undefined} onClick={event => {
+                caseTrigger.current = event.currentTarget;
+                setCaseDetail({ catalog: current, suite: suite.id, item });
+              }}>
                 <strong title={title}>{title}</strong>
                 <code title={item.file}>{item.file}</code>
                 <span className="case-ticket-status">{recent ? <StatusBadge value={recent.status} /> : loaded ? '未运行' : caseRunError ? '状态未知' : '读取状态中…'}</span>
               </button>;
             })}</div></section>)}</div>}
           </>}
-      </>}
+      </div>
+    </WorkspaceSplit> : tab === 'settings' ? <ProjectSettings project={project} editable={role === 'admin'} status={status}
+      statusAlert={statusAlert} reloadStatus={reloadStatus} suites={readyCatalogs[0]?.suites.map(suite => suite.id) ?? Object.keys(project.suites)}
+      changed={changed} saved={() => { changed(); refresh(); }} onDelete={() => setDialog('delete')} /> : <div className="project-workbody" data-scroll-restoration-id={`project-${project.id}-${tab}`}>
+      {statusAlert}
       {tab === 'scans' && <ScanHistory scans={scans} error={scansError} canCancel={canScan} projectId={project.id} changed={refresh} retry={reloadScans} createScan={canScan ? () => setDialog('scan') : undefined} />}
       {tab === 'scenarios' && <ListCard
         heading={<h2 className="text-sm">运行场景 {current && <span className="lane-count">{current.scenarios.length}</span>}</h2>}
@@ -365,36 +413,101 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
           : (current || !catalogsError) && <EmptyState title={current ? '该版本暂无场景' : '暂无扫描版本'} />}
       </ListCard>}
       {tab === 'runs' && <RunHistory history={history} error={historyError} loading={!requests} retry={reloadRequests} />}
-      {tab === 'settings' && <div className="settings-layout">
-        <div className="grid min-w-0 gap-3">
-          <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex items-center justify-between gap-2"><h3>仓库与运行配置</h3>{role === 'admin' && <Button variant="outline" size="sm" onClick={() => setDialog('edit')}>编辑配置</Button>}</div><dl className="grid gap-x-3 gap-y-3 grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>仓库</dt><dd><code>{repoPath(project.repository)}</code></dd><dt>默认分支</dt><dd>{project.defaultBranch}</dd><dt>配置版本</dt><dd>{project.configRevision}</dd><dt>Flutter 目录</dt><dd><code>{project.projectPath}</code></dd><dt>入口文件</dt><dd><code>{project.entry}</code></dd><dt>测试套件</dt><dd>{project.suiteMode === 'directories' ? `按测试目录自动分组${Object.keys(project.suites).length ? `（显式：${Object.keys(project.suites).join('、')}）` : ''}` : Object.keys(project.suites).join('、') || '未配置'}</dd><dt>运行超时</dt><dd>{project.timeoutMs / 60000} 分钟</dd></dl></section></Card>
-          <ProjectWorkers project={project} editable={role === 'admin'} />
-          {role === 'admin' && <ProjectSecureFiles projectId={project.id} />}
-          <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex items-center justify-between gap-2"><h3>Push 自动运行</h3>{role === 'admin' && <Button variant="outline" size="sm" onClick={() => setDialog('auto')}>配置自动运行</Button>}</div><dl className="grid gap-x-3 gap-y-3 grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>当前策略</dt><dd>{project.autoRun.enabled ? '已启用' : '未启用'}</dd><dt>触发分支</dt><dd>{project.autoRun.branch}</dd><dt>运行组合</dt><dd>{project.autoRun.selections.length} 个</dd><dt>Webhook</dt><dd>{project.webhookStatus === 'configured' ? '已配置' : project.webhookStatus === 'disabled' ? '未启用' : project.webhookStatus}</dd></dl></section></Card>
-          <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex items-center justify-between gap-2"><h3>项目就绪检查</h3><Badge variant="secondary">{status ? status.ready ? '已就绪' : '待处理' : '加载中'}</Badge></div>{status?.blockers.length ? <ul className="list-disc pl-4 space-y-2 text-muted-foreground">{status.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul> : null}{role === 'admin' && status && !status.ready && <Button className="mt-3" variant="outline" onClick={async () => { try { await api(`/api/projects/${project.id}/ready`, 'POST', {}); reloadStatus(); toast.success('项目已确认就绪。'); } catch (error) { toast.error((error as Error).message); } }}>重新检查并确认就绪</Button>}</section></Card>
-          {role === 'admin' && <Card asChild><section className="overflow-hidden p-4"><h3>删除项目</h3><p className="text-xs leading-[1.45] text-muted-foreground mt-2 mb-3">移除项目配置。此操作无法撤销。</p><Button variant="outline" className="text-destructive" onClick={() => setDialog('delete')}><Trash2 className="size-3.5" />删除项目</Button></section></Card>}
-        </div>
-        <aside aria-label="项目状态" className="settings-summary">
-          <Summary label="测试用例" value={catalogs ? count : '—'} detail={current && `${current.suites.length} 个套件 · ${current.scenarios.length} 个场景`} icon={<ListChecks />} />
-          <Summary label="最近扫描" value={latestScan ? <StatusBadge value={latestScan.status} /> : '尚未扫描'} detail={latestScan && `${latestScan.branch ?? latestScan.commit.slice(0, 10)} · ${dateTime(latestScan.createdAt)}`} icon={<ScanLine />} />
-          <Summary label="最近运行" value={history[0] ? <StatusBadge value={history[0].state === 'completed' ? history[0].verdict : history[0].state} /> : '暂无运行'} detail={history[0] && `${history[0].input.suite} · ${dateTime(history[0].createdAt)}`} icon={<Play />} />
-          <Summary label="自动运行" value={project.autoRun.enabled ? '已启用' : '未启用'} detail={project.autoRun.enabled && project.autoRun.branch} icon={<GitBranch />} />
-        </aside>
-      </div>}
-    </div>
-    {dialog === 'edit' && <Dialog title="编辑项目" description={`${project.name} · 保存后将更新配置版本，请重新扫描测试目录。`} wide busy={editing} onClose={() => setDialog(null)}><ProjectEditor project={project} creating={false} saved={() => { changed(); refresh(); setDialog(null); }} cancel={() => setDialog(null)} busyChanged={setEditing} /></Dialog>}
-    {dialog === 'auto' && <Dialog title="配置自动运行" busy={editing} onClose={() => setDialog(null)}><div className="p-4"><AutoRunSettings project={project} suites={readyCatalogs[0]?.suites.map(suite => suite.id) ?? Object.keys(project.suites)} changed={changed} busyChanged={setEditing} /></div><DialogFooter className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-border bg-card px-4 py-3"><Button variant="outline" disabled={editing} onClick={() => setDialog(null)}>完成</Button></DialogFooter></Dialog>}
-    {caseDetail && <CaseDetailsDialog detail={caseDetail} project={project} recent={detailRun} runsLoaded={detailRunsLoaded}
-      runsError={caseRunError} retry={reloadCaseRuns} canRun={Boolean(status?.ready)} close={() => setCaseDetail(undefined)} run={() => {
-        setRunCatalog(caseDetail.catalog);
-        setSelection({ suite: caseDetail.suite, caseId: caseDetail.item.caseId, title: caseTitle(caseDetail.item) });
-        setCaseDetail(undefined);
-      }} />}
+    </div>}
     {dialog === 'scan' && <ScanDialog project={project} scans={scans} close={() => setDialog(null)} submitted={() => { refresh(); setDialog(null); setTab('scans'); toast.success('仓库扫描已排队。'); }} />}
     {dialog === 'delete' && <DeleteProjectDialog project={project} close={() => setDialog(null)} deleted={() => { setDialog(null); changed(); toast.success('项目已删除。'); }} />}
     {dialog === 'scenario' && <ScenarioBuilder catalog={scenarioCatalog} close={() => setDialog(null)} />}
     {selection && runCatalog && <RunDialog key={`${runCatalog.catalogId}:${selection.caseId ?? selection.suite}`} project={project} catalog={runCatalog} selection={selection} ready={Boolean(status?.ready)} close={() => setSelection(null)} submitted={id => { setSelection(null); reloadRequests(); toast.success(`任务已提交：${id}`); setTab('runs'); }} />}
   </section>;
+}
+
+const settingsSections = [
+  { value: 'config', label: '仓库与运行配置' },
+  { value: 'workers', label: '绑定 Worker' },
+  { value: 'files', label: '安全文件', adminOnly: true },
+  { value: 'auto', label: 'Push 自动运行' },
+  { value: 'readiness', label: '项目就绪检查' },
+  { value: 'delete', label: '删除项目', adminOnly: true },
+];
+const settingsEditorTitles = { config: '编辑项目', workers: '选择 Worker', auto: '配置自动运行' } as const;
+type SettingsEditor = keyof typeof settingsEditorTitles;
+
+function ProjectSettings({ project, editable, status, statusAlert, reloadStatus, suites, changed, saved, onDelete }: {
+  project: Project;
+  editable: boolean;
+  status?: ProjectStatus;
+  statusAlert: ReactNode;
+  reloadStatus: () => void;
+  suites: string[];
+  changed: () => void;
+  saved: () => void;
+  onDelete: () => void;
+}) {
+  const workers = useProjectWorkers(project.id);
+  const [editor, setEditor] = useState<SettingsEditor>();
+  const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const open = (next: SettingsEditor, button: HTMLButtonElement) => {
+    trigger.current = button;
+    setEditor(next);
+  };
+  const close = () => setEditor(undefined);
+  useLayoutEffect(() => {
+    if (!editor && trigger.current) {
+      trigger.current.focus({ preventScroll: true });
+      trigger.current = null;
+    }
+  }, [editor]);
+  const title = editor && settingsEditorTitles[editor];
+  const panel = editable && title && <div key={editor} className="flex min-h-0 flex-1 flex-col" onKeyDown={event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !busy) {
+      event.preventDefault();
+      close();
+    }
+  }}>
+    <WorkspacePanelHeader title={title} closeLabel="关闭编辑面板" busy={busy} onClose={close}
+      description={editor === 'config' ? `${project.name} · 保存后将更新配置版本，请重新扫描测试目录。` : project.name} />
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      {editor === 'config' && <ProjectEditor project={project} creating={false} saved={() => { saved(); close(); }} cancel={close} busyChanged={setBusy} />}
+      {editor === 'workers' && <ProjectWorkerEditor workers={workers.data ?? []} saveBindings={workers.save} close={close} busy={busy} busyChanged={setBusy} />}
+      {editor === 'auto' && <div className="p-4"><AutoRunSettings project={project} suites={suites} changed={changed} busyChanged={setBusy} /></div>}
+    </div>
+    {editor === 'auto' && <div className="flex shrink-0 justify-end border-t bg-card px-4 py-3"><Button variant="outline" disabled={busy} onClick={close}>完成</Button></div>}
+  </div>;
+  return <WorkspaceSplit secondary={panel} secondaryLabel={title}>
+    {statusAlert}
+    <Tabs defaultValue="config" orientation="vertical" onValueChange={() => {
+      trigger.current = null;
+      close();
+    }} className="grid min-w-0 grid-cols-[minmax(5.5rem,22%)_minmax(0,1fr)] items-start gap-2 @lg:grid-cols-[10rem_minmax(0,1fr)] @lg:gap-4">
+      <TabsList aria-label="项目设置分区" className="sticky top-0 h-auto flex-col items-stretch gap-1 bg-transparent p-0">
+        {settingsSections.filter(section => editable || !section.adminOnly).map(section => (
+          <TabsTrigger key={section.value} value={section.value} disabled={busy}
+            className="h-auto min-h-8 justify-start whitespace-normal px-2 py-1.5 text-left data-[state=active]:bg-muted">
+            {section.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+      <TabsContent value="config" className="@container mt-0 min-w-0">
+        <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>仓库与运行配置</h3>{editable && <Button variant="outline" size="sm" disabled={busy} onClick={event => open('config', event.currentTarget)}>编辑配置</Button>}</div><dl className="grid gap-x-3 gap-y-1 @xs:gap-y-3 @xs:grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>仓库</dt><dd><code>{repoPath(project.repository)}</code></dd><dt>默认分支</dt><dd>{project.defaultBranch}</dd><dt>配置版本</dt><dd>{project.configRevision}</dd><dt>Flutter 目录</dt><dd><code>{project.projectPath}</code></dd><dt>入口文件</dt><dd><code>{project.entry}</code></dd><dt>测试套件</dt><dd>{project.suiteMode === 'directories' ? `按测试目录自动分组${Object.keys(project.suites).length ? `（显式：${Object.keys(project.suites).join('、')}）` : ''}` : Object.keys(project.suites).join('、') || '未配置'}</dd><dt>运行超时</dt><dd>{project.timeoutMs / 60000} 分钟</dd></dl></section></Card>
+      </TabsContent>
+      <TabsContent value="workers" className="@container mt-0 min-w-0">
+        <ProjectWorkers workers={workers} busy={busy} onEdit={editable ? trigger => open('workers', trigger) : undefined} />
+      </TabsContent>
+      {editable && <TabsContent value="files" className="@container mt-0 min-w-0">
+        <ProjectSecureFiles projectId={project.id} />
+      </TabsContent>}
+      <TabsContent value="auto" className="@container mt-0 min-w-0">
+        <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>Push 自动运行</h3>{editable && <Button variant="outline" size="sm" disabled={busy} onClick={event => open('auto', event.currentTarget)}>配置自动运行</Button>}</div><dl className="grid gap-x-3 gap-y-1 @xs:gap-y-3 @xs:grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>当前策略</dt><dd>{project.autoRun.enabled ? '已启用' : '未启用'}</dd><dt>触发分支</dt><dd>{project.autoRun.branch}</dd><dt>运行组合</dt><dd>{project.autoRun.selections.length} 个</dd><dt>Webhook</dt><dd>{project.webhookStatus === 'configured' ? '已配置' : project.webhookStatus === 'disabled' ? '未启用' : project.webhookStatus}</dd></dl></section></Card>
+      </TabsContent>
+      <TabsContent value="readiness" className="@container mt-0 min-w-0">
+        <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>项目就绪检查</h3><Badge variant="secondary">{status ? status.ready ? '已就绪' : '待处理' : '加载中'}</Badge></div>{status?.blockers.length ? <ul className="list-disc pl-4 space-y-2 text-muted-foreground">{status.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul> : null}{editable && status && !status.ready && <Button className="mt-3" variant="outline" onClick={async () => { try { await api(`/api/projects/${project.id}/ready`, 'POST', {}); reloadStatus(); toast.success('项目已确认就绪。'); } catch (error) { toast.error((error as Error).message); } }}>重新检查并确认就绪</Button>}</section></Card>
+      </TabsContent>
+      {editable && <TabsContent value="delete" className="@container mt-0 min-w-0">
+        <Card asChild><section className="overflow-hidden p-4"><h3>删除项目</h3><p className="text-xs leading-[1.45] text-muted-foreground mt-2 mb-3">移除项目配置。此操作无法撤销。</p><Button variant="outline" className="text-destructive" disabled={busy} onClick={onDelete}><Trash2 className="size-3.5" />删除项目</Button></section></Card>
+      </TabsContent>}
+    </Tabs>
+  </WorkspaceSplit>;
 }
 
 function ScanDialog({ project, scans, close, submitted }: { project: Project; scans?: CatalogScan[]; close: () => void; submitted: () => void }) {

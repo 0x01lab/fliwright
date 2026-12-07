@@ -52,8 +52,8 @@ export class WorkerNativeOwnership {
     try { await work; } finally { if (this.preparation === work) this.preparation = undefined; }
   }
 
-  /** Called only after the supervisor confirmed executor termination. */
-  async reset(action: () => Promise<void>): Promise<void> {
+  /** Finish native cleanup after executor termination, optionally resetting the device before release. */
+  async reset(action?: () => Promise<void>): Promise<void> {
     if (this.resetting) throw new Error('Worker native reset is already running.');
     this.resetting = true;
     this.lifetime.abort(new Error('Worker supervisor is resetting native ownership.'));
@@ -70,7 +70,7 @@ export class WorkerNativeOwnership {
         timer = setTimeout(() => reject(new Error('Worker native preparation did not stop before reset.')), 15000);
       })]);
       if (this.unusable) throw new Error('Worker native acquisition cleanup is unconfirmed; explicit recovery is required.');
-      await action(); cleanupConfirmed = true;
+      await action?.(); cleanupConfirmed = true;
     } catch (error) { errors.push(error); }
     finally { clearTimeout(timer); }
     const owner = this.owner;

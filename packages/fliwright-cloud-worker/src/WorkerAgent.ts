@@ -22,6 +22,8 @@ export interface ExecutionResult {
   bundleDir?: string;
   infrastructure?: Outcome['infrastructure'];
   error?: string;
+  deviceReset?: 'succeeded' | 'failed';
+  appCleanupFailed?: true;
 }
 export interface WorkerDependencies {
   claim(signal?: AbortSignal): Promise<ExecutionLease | null>;
@@ -37,8 +39,10 @@ export interface WorkerDependencies {
     signal: AbortSignal,
     onStage: (stage: string) => void,
     timeline: WorkerTimelineRecorder,
+    resetBefore: boolean,
   ): Promise<ExecutionResult>;
   stopOwned(directory: string): Promise<void>;
+  releaseNative?(): Promise<void>;
   reset(timeline?: WorkerTimelineRecorder, parentSpanId?: string): Promise<void>;
   publish(lease: ExecutionLease, directory: string, timeline?: WorkerTimelineChannel, parentSpanId?: string): Promise<string>;
   finish(lease: ExecutionLease, outcome: Outcome, timeline?: WorkerTimelineFinish): Promise<unknown>;
@@ -56,6 +60,7 @@ export interface WorkerAgentOptions {
   root: string;
   heartbeatMs?: number;
   spoolRetention?: Partial<SpoolRetention>;
+  reusePlanSimulator?: boolean;
 }
 interface Journal {
   pid: number;
@@ -84,6 +89,8 @@ export function writeJournal(path: string, value: unknown) {
 
 /** Runs one slot. A retained lock always requires explicit local recovery. */
 export class WorkerAgent {
+  private preparedPlan?: { groupId: string; generation: number };
+
   constructor(
     readonly options: WorkerAgentOptions,
     private readonly deps: WorkerDependencies,
@@ -119,6 +126,11 @@ export class WorkerAgent {
       lease.deviceId !== this.options.deviceId
     )
       throw new Error('Claim does not match local slot/device configuration');
+    const releaseNative = this.deps.releaseNative?.bind(this.deps);
+    const groupId = this.options.reusePlanSimulator && releaseNative ? lease.request.planExecution?.groupId : undefined;
+    const reuseSimulator = groupId !== undefined && this.preparedPlan?.groupId === groupId
+      && this.preparedPlan.generation + 1 === lease.generation;
+    this.preparedPlan = undefined;
     const directory = join(this.options.root, 'spool', lease.attemptId);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     journal = { ...journal, lease, directory, stage: 'assigned' };
@@ -202,6 +214,7 @@ export class WorkerAgent {
         controller.signal,
         recordStage,
         recording,
+        !reuseSimulator,
       );
     } catch {
       result = {
@@ -209,6 +222,8 @@ export class WorkerAgent {
         infrastructure: 'permanent',
         error:
           'Execution interrupted or preparation failed; inspect local execution diagnostics',
+        ...(journal.stage === 'reset_before' ? { deviceReset: 'failed' } : {}),
+        ...(['launch', 'running', 'export'].includes(journal.stage) ? { appCleanupFailed: true } : {}),
       };
     }
     clearTimeout(timer);
@@ -255,8 +270,13 @@ export class WorkerAgent {
     let cleanup: Outcome['cleanup'] = 'failed';
     if (!stopError)
       try {
-        await recording.channel.run('device.reset.after', spanId => this.deps.reset(recording, spanId));
-        cleanup = 'clean';
+        if (groupId && releaseNative) {
+          await releaseNative();
+          if (result.deviceReset !== 'failed' && !result.appCleanupFailed) cleanup = 'clean';
+        } else {
+          await recording.channel.run('device.reset.after', spanId => this.deps.reset(recording, spanId));
+          cleanup = 'clean';
+        }
       } catch {
         /* quarantine */
       }
@@ -291,10 +311,13 @@ export class WorkerAgent {
     await compactSpoolAttempt(directory, publication === 'published', Boolean(result.bundleDir));
     await pruneSpool(this.options.root, this.options.spoolRetention, directory => this.deps.stopOwned(directory));
     rmSync(lock, { force: true });
+    if (groupId && (reuseSimulator || result.deviceReset === 'succeeded')) {
+      this.preparedPlan = { groupId, generation: lease.generation };
+    }
     return true;
     } finally { recording.close(); }
   }
-  async recover() {
+  async recover({ reportToCloud = true }: { reportToCloud?: boolean } = {}) {
     const lock = join(this.options.root, 'slot.lock');
     if (!existsSync(lock)) {
       // Fence idle executors/retry-uploads before recovery starts touching the device or spool.
@@ -314,7 +337,9 @@ export class WorkerAgent {
         if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
       }
     }
+    writeJournal(lock, { ...journal, pid: process.pid, stage: 'recovering' });
     if (journal.directory) await this.deps.stopOwned(journal.directory);
+    this.preparedPlan = undefined;
     await this.deps.reset();
     if (journal.lease && journal.outcome)
       try {
@@ -322,10 +347,10 @@ export class WorkerAgent {
       } catch {
         /* Lost leases are recovered through the fenced slot API. */
       }
-    await this.deps.recover(
+    await pruneSpool(this.options.root, this.options.spoolRetention, directory => this.deps.stopOwned(directory));
+    if (reportToCloud) await this.deps.recover(
       'Local supervisor confirmed owned process groups terminated and dedicated device reset',
     );
-    await pruneSpool(this.options.root, this.options.spoolRetention, directory => this.deps.stopOwned(directory));
     rmSync(lock, { force: true });
   }
 }

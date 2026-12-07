@@ -151,8 +151,11 @@
       ],
       "sourceFiles": [
         "packages/fliwright-cloud/src/CloudStore.ts",
+        "packages/fliwright-cloud/src/GitLabPlanImport.ts",
+        "packages/fliwright-cloud/src/PlanScope.ts",
         "packages/fliwright-cloud/src/ProjectSecureFiles.ts",
         "packages/fliwright-cloud/src/ReportStore.ts",
+        "packages/fliwright-cloud/src/TestPlanStore.ts",
         "packages/fliwright-cloud/src/WorkerDiagnosticsStore.ts",
         "packages/fliwright-cloud/src/WorkerTimelineStore.ts",
         "packages/fliwright-cloud/src/catalog-scan-status.ts",
@@ -164,7 +167,14 @@
         "packages/fliwright-cloud/src/project-setup.ts",
         "packages/fliwright-cloud/src/request-board.ts",
         "packages/fliwright-cloud/src/server.ts",
+        "packages/fliwright-cloud/src/test-plan-configurations.ts",
+        "packages/fliwright-cloud/src/test-plan-contracts.ts",
+        "packages/fliwright-cloud/src/test-plan-migration.ts",
+        "packages/fliwright-cloud/src/test-plan-routes.ts",
+        "packages/fliwright-cloud/src/web/BranchCatalogCases.tsx",
         "packages/fliwright-cloud/src/web/Devices.tsx",
+        "packages/fliwright-cloud/src/web/ListCard.tsx",
+        "packages/fliwright-cloud/src/web/PageBreadcrumb.tsx",
         "packages/fliwright-cloud/src/web/ProjectNavigation.tsx",
         "packages/fliwright-cloud/src/web/ProjectSecureFiles.tsx",
         "packages/fliwright-cloud/src/web/ProjectWorkers.tsx",
@@ -174,19 +184,27 @@
         "packages/fliwright-cloud/src/web/RequestSubmission.tsx",
         "packages/fliwright-cloud/src/web/ScenarioBuilder.tsx",
         "packages/fliwright-cloud/src/web/TestBoard.tsx",
+        "packages/fliwright-cloud/src/web/TestPlanEditor.tsx",
+        "packages/fliwright-cloud/src/web/TestPlans.tsx",
         "packages/fliwright-cloud/src/web/TimeTimeline.tsx",
         "packages/fliwright-cloud/src/web/WorkerDiagnostics.tsx",
         "packages/fliwright-cloud/src/web/WorkerExecutionTimeline.tsx",
+        "packages/fliwright-cloud/src/web/WorkerHostCharts.tsx",
         "packages/fliwright-cloud/src/web/WorkerHostDetails.tsx",
         "packages/fliwright-cloud/src/web/WorkerPairing.tsx",
+        "packages/fliwright-cloud/src/web/WorkspaceAlerts.tsx",
         "packages/fliwright-cloud/src/web/WorkspaceHeader.tsx",
+        "packages/fliwright-cloud/src/web/WorkspaceSplit.tsx",
         "packages/fliwright-cloud/src/web/app.tsx",
         "packages/fliwright-cloud/src/web/components/ui/alert.tsx",
         "packages/fliwright-cloud/src/web/components/ui/badge.tsx",
+        "packages/fliwright-cloud/src/web/components/ui/breadcrumb.tsx",
         "packages/fliwright-cloud/src/web/components/ui/button.tsx",
         "packages/fliwright-cloud/src/web/components/ui/card.tsx",
+        "packages/fliwright-cloud/src/web/components/ui/chart.tsx",
         "packages/fliwright-cloud/src/web/components/ui/checkbox.tsx",
         "packages/fliwright-cloud/src/web/components/ui/dialog.tsx",
+        "packages/fliwright-cloud/src/web/components/ui/drawer.tsx",
         "packages/fliwright-cloud/src/web/components/ui/empty.tsx",
         "packages/fliwright-cloud/src/web/components/ui/input.tsx",
         "packages/fliwright-cloud/src/web/components/ui/label.tsx",
@@ -211,11 +229,14 @@
         "CloudServerOptions",
         "CloudStore",
         "createCloudServer",
+        "CycleSummary",
         "initializeCloud",
         "loadServerConfig",
+        "PlanReport",
         "ReportStore",
         "ReportView",
         "Role",
+        "TestPlanStore",
         "WorkerDiagnosticsStore",
         "WorkerTimelineStore"
       ],
@@ -225,7 +246,7 @@
       "binaryEntrypoints": [
         "fliwright-cloud"
       ],
-      "sourceFingerprint": "dd8eb509e57d3be4631f6d4726a6a79bedfe99466998e1aacb9cbb32660be955"
+      "sourceFingerprint": "c4a7509fd7171bfa9625dd5527fc31907e6be2d4c7238cd20d9ffb7be2b99e3c"
     },
     {
       "name": "@fliwright/cloud-protocol",
@@ -267,7 +288,7 @@
         "./secure-files"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "8cc134d2ae46f4fdcfd535320102edf846891586d39003354678779b3c6044ee"
+      "sourceFingerprint": "d1b147df0313c947ccbbb1fa386e8b23f227d23c3c561d26e3c674d1091dc3e9"
     },
     {
       "name": "@fliwright/cloud-worker",
@@ -355,7 +376,7 @@
       "binaryEntrypoints": [
         "fliwright-worker"
       ],
-      "sourceFingerprint": "0743132126edb84f3c837312f686827da4b9014bb0a2952f1dba61ffa9dd8aee"
+      "sourceFingerprint": "01a05beaade1421e65fba910a27f5ba55606206afdc654804d6a77c1e60146fb"
     },
     {
       "name": "@fliwright/core",

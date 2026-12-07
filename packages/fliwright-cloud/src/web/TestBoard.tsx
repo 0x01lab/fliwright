@@ -45,7 +45,11 @@ function ExecutionCard({ request, projectName, position, lane, targetId }: { req
   return <Link className="execution-card" data-ui="test-card" to="/requests/$id" params={{ id: request.id }} search={{ targetId }} aria-label={`查看测试 ${title}，${request.id}，${status}`}>
     <div className="ticket-heading">
       <h4 title={title}>{title}</h4>
-      {lane === 'passed' || lane === 'failed' ? <ResultIcon status={lane} className="size-4 [&_svg]:size-2.5" /> : <StageIcon className="ticket-stage-icon" aria-hidden="true" />}
+      {lane === 'passed' || lane === 'failed' ? (
+        <ResultIcon status={lane} className="size-4 [&_svg]:size-2.5" />
+      ) : (
+        <StageIcon className={lane === 'running' ? 'ticket-stage-icon motion-safe:animate-spin' : 'ticket-stage-icon'} aria-hidden="true" />
+      )}
     </div>
     <div className="ticket-context">
       <div className="ticket-tags">

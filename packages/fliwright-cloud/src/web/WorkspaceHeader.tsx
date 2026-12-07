@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
-import { Columns3, Cpu, Ellipsis, Files, Folders, Gauge, ListChecks, Moon, Search, Smartphone, Sun } from 'lucide-react';
+import { Columns3, Cpu, Ellipsis, Files, ClipboardList, Folders, Gauge, ListChecks, Moon, Search, Smartphone, Sun } from 'lucide-react';
 import type { Project } from '@fliwright/cloud-protocol';
 import type { BoardDepth } from '../request-board.js';
 import { Button } from './components/ui/button.js';
 import { Input } from './components/ui/input.js';
 import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger } from './components/ui/navigation-menu.js';
-import { boardDestination, ProjectSwitcher, projectViewDestination, reportsDestination, useWorkspaceProjectId, type WorkspacePage } from './ProjectNavigation.js';
+import { boardDestination, ProjectSwitcher, plansDestination, projectViewDestination, reportsDestination, useWorkspaceProjectId, type WorkspacePage } from './ProjectNavigation.js';
 import { RequestSubmission } from './RequestSubmission.js';
 import { useData } from './data.js';
 
@@ -102,6 +102,7 @@ export function WorkspaceHeader({ directory, user, shared, page, theme, toggleTh
   const links = [
     { title: '执行看板', Icon: Columns3, active: activeBoard, destination: boardDestination(selectedId) },
     { title: '测试用例', Icon: ListChecks, active: casesPage, destination: casesDestination },
+    { title: '测试计划', Icon: ClipboardList, active: page === 'plans', destination: plansDestination(selectedId) },
     { title: '测试报告', Icon: Files, active: page === 'reports', destination: reportsDestination(selectedId) },
   ] as const;
   const activeTool = tools.find(({ to }) => path === to || path.startsWith(`${to}/`))?.to;

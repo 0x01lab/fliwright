@@ -235,6 +235,7 @@ export async function executeJob(
   };
   let result: CliRunResult | undefined;
   let finalizationFailed = false;
+  let deviceReset: ExecutionResult['deviceReset'];
   let outcome: ExecutionResult = { verdict: 'unknown' };
   try {
     const project = await phase('project.local', async () => {
@@ -254,18 +255,18 @@ export async function executeJob(
       nativeDelegation = nativeRun?.delegation;
       installedControl = nativeRun?.managedAppControl;
     }
-    if (job.resetCommands.length) await phase('device.reset.before', async parentSpanId => {
-    for (const [commandIndex, cmd] of job.resetCommands.entries())
-      await timeline.run('device.reset.before', () => runCommandProcess(
-        {
-          ...cmd,
-          args: cmd.args.map((a) => a.replaceAll('{deviceId}', lease.deviceId)),
-        },
-        directory,
-        log,
-        signal,
-      ), { parentSpanId, operation: 'command', commandIndex, signal });
-    });
+    if (job.resetCommands.length) {
+      deviceReset = 'failed';
+      await phase('device.reset.before', async parentSpanId => {
+        for (const [commandIndex, cmd] of job.resetCommands.entries()) {
+          await timeline.run('device.reset.before', () => runCommandProcess(
+            { ...cmd, args: cmd.args.map(arg => arg.replaceAll('{deviceId}', lease.deviceId)) },
+            directory, log, signal,
+          ), { parentSpanId, operation: 'command', commandIndex, signal });
+        }
+      });
+      deviceReset = 'succeeded';
+    }
     let launchSpanId: string | undefined;
     const createDaemon = () => new FlutterDaemonController(
       new OwnedFlutterTransport(job.flutterBin, project, log, signal, message => {
@@ -381,22 +382,33 @@ export async function executeJob(
         throw e;
       }
     }
-    await timeline.finishSpan(testsSpan, result.runnerErrors?.length || finalizationFailed ? 'failed' : 'succeeded', {
-      testVerdict: result.status === 'running' ? 'unknown' : result.status ?? (result.passed ? 'passed' : 'failed'),
-      runId: result.artifacts?.runId,
-      ...(result.runnerErrors?.length || finalizationFailed ? { error: { code: 'runner_failed' as const, message: 'Test runner failed' } } : {}),
-    });
-    await releaseEndpoint();
     outcome.verdict =
       result.status === 'running'
         ? 'unknown'
         : (result.status ?? (result.passed ? 'passed' : 'failed'));
+    if (lease.request.planExecution && outcome.verdict !== 'interrupted') {
+      const test = result.results?.length === 1 ? result.results[0] : undefined;
+      if (!test || !test.status || test.status === 'running') {
+        outcome.verdict = 'unknown';
+        outcome.infrastructure = 'permanent';
+        outcome.error = 'The planned check did not return exactly one terminal test result';
+      } else {
+        outcome.verdict = test.status;
+      }
+    }
     if (result.runnerErrors?.length) {
       outcome.infrastructure = 'permanent';
       outcome.error = 'Test runner reported infrastructure errors';
     }
     if (finalizationFailed)
       outcome.error = 'Artifact finalization failed; original verdict retained';
+    const testPhaseFailed = outcome.infrastructure || finalizationFailed;
+    await timeline.finishSpan(testsSpan, testPhaseFailed ? 'failed' : 'succeeded', {
+      testVerdict: outcome.verdict,
+      runId: result.artifacts?.runId,
+      ...(testPhaseFailed ? { error: { code: 'runner_failed' as const, message: 'Test runner failed' } } : {}),
+    });
+    await releaseEndpoint();
     const runId =
       result.artifacts?.runId ??
       readdirSync(runsRoot, { withFileTypes: true }).find((d) =>
@@ -438,11 +450,15 @@ export async function executeJob(
       }
       cleanupConfirmed = true;
     }
-    catch { outcome.error ??= 'Flutter process disposal failed; supervisor termination required'; }
+    catch {
+      outcome.appCleanupFailed = true;
+      outcome.error ??= 'Flutter process disposal failed; supervisor termination required';
+    }
     finally {
       try { await nativeRun?.dispose({ cleanupConfirmed }); }
       catch { outcome.infrastructure = 'permanent'; outcome.error ??= 'Native device cleanup failed; explicit recovery required'; }
       telemetry.dispose();
+      if (deviceReset) outcome.deviceReset = deviceReset;
       writeJournal(join(directory, 'result.json'), outcome);
     }
   }

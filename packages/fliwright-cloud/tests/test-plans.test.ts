@@ -1,0 +1,264 @@
+import { afterEach, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { CloudStore, digest } from '../src/CloudStore.js';
+import { createCloudServer } from '../src/server.js';
+
+const clean: Array<() => void | Promise<unknown>> = [];
+afterEach(async () => { for (const dispose of clean.splice(0).reverse()) await dispose(); });
+
+const commit = 'a'.repeat(40);
+const catalogCase = { file: 'order.test.ts', titlePath: ['order', 'coupon'], duplicateIndex: 0 };
+const caseId = digest(JSON.stringify([catalogCase.file, catalogCase.titlePath, 0]));
+
+function setup() {
+  const root = mkdtempSync(join(tmpdir(), 'cloud-test-plans-'));
+  const store = new CloudStore(join(root, 'db'));
+  clean.push(() => rmSync(root, { recursive: true, force: true }), () => store.close());
+  store.configure([{ id: 'app', name: 'App', repository: '/private', suites: { order: '*.test.ts' } }], [
+    { id: 'mac', slots: [{ id: 'ios', deviceId: 'phone', targets: ['app'] }, { id: 'ios-alt', deviceId: 'phone-alt', targets: ['app'] }, { id: 'android', deviceId: 'android', targets: ['app'] }] },
+  ]);
+  store.recordDeviceInventory('mac', { scannedAt: new Date().toISOString(), devices: [
+    { id: 'phone', name: 'Phone', platform: 'ios', kind: 'physical', state: 'online' },
+    { id: 'phone-alt', name: 'Alternate phone', platform: 'ios', kind: 'physical', state: 'online' },
+    { id: 'android', name: 'Android', platform: 'android', kind: 'physical', state: 'online' },
+  ], diagnostics: [] });
+  const scan = store.createCatalogScan('app', commit);
+  const lease = store.claimCatalogScan('mac')!;
+  store.finishCatalogScan('mac', scan.scanId, lease.token, {
+    catalogId: scan.scanId, projectId: 'app', commit, configRevision: 1, status: 'ready', createdAt: 1,
+    scenarios: [], suites: [{ id: 'order', pattern: '*.test.ts', files: [catalogCase.file], cases: [{ caseId, ...catalogCase }] }],
+    scannerVersion: 'test', fliwrightVersion: 'test',
+  });
+  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { qa: 'member' }, ciTokens: [{ name: 'nightly', hash: digest('nightly') }, { name: 'other', hash: digest('other') }], workerTokens: [], minFreeBytes: 0 });
+  clean.push(() => server.close());
+  async function call(method: 'GET' | 'POST' | 'PUT', path: string, payload?: object, key?: string) {
+    const response = await server.inject({ method, url: `/api/projects/app/${path}`, payload, headers: {
+      origin: 'https://cloud.test', 'x-cloud-proxy-secret': 'proxy', 'x-cloud-user': 'qa', ...(key ? { 'idempotency-key': key } : {}),
+    } });
+    expect(response.statusCode, response.body).toBeLessThan(300);
+    return response.json();
+  }
+  return { store, server, call, catalogId: scan.scanId };
+}
+
+it('counts a shared regression case once and reports planned manual work with no execution', async () => {
+  const { call, catalogId, store } = setup();
+  const automated = { caseKey: 'coupon', title: 'Apply coupon', module: 'Order', binding: { caseId }, configurations: ['ios'] };
+  const set = await call('POST', 'regression-sets', { name: 'Order regression', cases: [automated] });
+  const plan = await call('POST', 'test-plans', {
+    name: 'Sprint 24', kind: 'sprint', configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    sources: [{ id: 'story', kind: 'requirement', title: 'Coupon story', criteria: [{ id: 'discount', text: 'Apply discount' }] }],
+    cases: [{ ...automated, criteria: [{ sourceId: 'story', criterionId: 'discount' }] }, { caseKey: 'manual', title: 'Check accessibility', configurations: ['ios'], method: 'manual' }],
+    regressionSets: [{ id: set.id, revision: 1 }],
+  });
+  const base = `test-plans/${plan.id}/cycles`;
+  const cycle = await call('POST', base, { revision: 1, name: 'RC1', candidates: [{ configurationId: 'ios', catalogId, build: 'RC1' }] }, 'rc1');
+  const path = `${base}/${cycle.id}`;
+  const first = await call('GET', path);
+  expect(first.counts).toMatchObject({ total: 2, pending: 2 });
+  expect(first.items[0].check.sources).toHaveLength(2);
+  const itemId = first.items[0].check.id;
+  const submit = await call('POST', `${path}/execute`, { checkIds: [itemId] }, 'submit');
+  expect(await call('POST', `${path}/execute`, { checkIds: [itemId] }, 'submit')).toEqual(submit);
+  expect(store.claim('mac', 'android', 'android')).toBeNull();
+  const attempt = store.claim('mac', 'ios', 'phone')!;
+  expect(attempt.request.selection).toMatchObject({ mode: 'case', caseId });
+  store.finish(attempt, { verdict: 'passed', cleanup: 'clean', publication: 'unavailable' });
+  expect((await call('GET', path)).counts).toMatchObject({ passed: 1, pending: 1 });
+  await call('POST', `${path}/manual`, { checkId: first.items[1].check.id, status: 'passed', build: 'RC1', note: 'VoiceOver verified' }, 'manual');
+  const frozen = await call('POST', `${path}/reports`, {}, 'report');
+  expect(await call('POST', `${path}/reports`, {}, 'report')).toEqual(frozen);
+  expect(frozen).toMatchObject({ summary: { conclusion: 'passed', counts: { total: 2, passed: 2 } } });
+  await call('POST', `${path}/execute`, { checkIds: [itemId] }, 'rerun');
+  expect((await call('GET', path)).counts).toMatchObject({ running: 1, passed: 1 });
+  expect(await call('GET', `plan-reports/${frozen.id}`)).toMatchObject({ summary: { counts: { passed: 2 } } });
+  const next = await call('POST', base, { revision: 1, name: 'RC2', candidates: [{ configurationId: 'ios', catalogId, build: 'RC2' }] }, 'rc2');
+  expect((await call('GET', `${base}/${next.id}`)).counts).toMatchObject({ pending: 2 });
+});
+
+it('reserves the slot for one plan submission and keeps individual check results', async () => {
+  const { call, catalogId, store } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'Grouped checks', kind: 'sprint',
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    cases: ['first', 'second'].map(caseKey => ({ caseKey, title: caseKey, binding: { caseId } })),
+  });
+  const base = `test-plans/${plan.id}/cycles`;
+  const cycle = await call('POST', base, {
+    revision: 1, name: 'RC1', candidates: [{ configurationId: 'ios', catalogId, build: 'RC1' }],
+  }, 'create');
+  const execute = `${base}/${cycle.id}/execute`;
+  const group = await call('POST', execute, {}, 'group');
+  const first = store.claim('mac', 'ios', 'phone')!;
+  expect(first.request.id).toBe(group.requests[0].requestId);
+  expect(first.request.planExecution?.groupId).toEqual(expect.any(String));
+  const clean = { verdict: 'failed', cleanup: 'clean', publication: 'unavailable' } as const;
+  const anotherCycle = await call('POST', base, { revision: 1, name: 'RC2',
+    candidates: [{ configurationId: 'ios', catalogId, build: 'RC2' }] }, 'create-next');
+  const rerun = await call('POST', `${base}/${anotherCycle.id}/execute`, { checkIds: [cycle.resolution[0].id] }, 'rerun');
+  store.finish(first, clean);
+  expect(store.claim('mac', 'ios-alt', 'phone-alt')).toBeNull();
+  const second = store.claim('mac', 'ios', 'phone')!;
+  expect(second.request.id).toBe(group.requests[1].requestId);
+  expect(second.request.planExecution?.groupId).toBe(first.request.planExecution?.groupId);
+  store.finish(second, { ...clean, verdict: 'passed' });
+  expect(await call('GET', `${base}/${cycle.id}`)).toMatchObject({ counts: { failed: 1, passed: 1 } });
+  const later = store.claim('mac', 'ios-alt', 'phone-alt')!;
+  expect(later.request.id).toBe(rerun.requests[0].requestId);
+  expect(later.request.planExecution?.groupId).not.toBe(first.request.planExecution?.groupId);
+});
+
+it('keeps uncovered criteria and old results visible across plan edits and out-of-order completions', async () => {
+  const { call, store, catalogId, server } = setup();
+  const definition = {
+    name: 'Sprint 25', kind: 'sprint', configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    sources: [{ id: 'story', title: 'Checkout', kind: 'requirement', criteria: [{ id: 'missing', text: 'Check refund' }] }],
+    cases: [{ caseKey: 'coupon', title: 'Apply coupon', binding: { caseId } }],
+  };
+  const plan = await call('POST', 'test-plans', definition);
+  const base = `test-plans/${plan.id}/cycles`;
+  const candidates = [{ configurationId: 'ios', catalogId, build: 'RC1' }];
+  const cycle = await call('POST', base, { revision: 1, name: 'RC1', candidates }, 'start');
+  const path = `${base}/${cycle.id}`;
+  const first = await call('GET', path);
+  expect(first.coverage).toMatchObject([{ status: 'uncovered', required: true }]);
+  const { check } = first.items[0];
+  const earlier = await call('POST', `${path}/execute`, { checkIds: [check.id] }, 'earlier');
+  const late = store.claim('mac', 'ios', 'phone')!;
+  const newer = await call('POST', `${path}/execute`, { checkIds: [check.id] }, 'newer');
+  store.finish(late, { verdict: 'failed', cleanup: 'clean', publication: 'unavailable' });
+  expect(await call('GET', path)).toMatchObject({ items: [{ result: { status: 'running', requestId: newer.requests[0].requestId }, history: [
+    { status: 'failed', requestId: earlier.requests[0].requestId }, { status: 'running' },
+  ] }] });
+  const next = store.claim('mac', 'ios', 'phone')!;
+  store.finish(next, { verdict: 'passed', cleanup: 'clean', publication: 'unavailable' });
+  expect((await call('GET', path)).conclusion).toBe('incomplete');
+  const snapshot = await call('POST', `${path}/reports`, { note: 'Pending refund' }, 'snapshot');
+  const response = await server.inject({ method: 'POST', url: `/api/plan-reports/${snapshot.id}/reviews`, payload: { decision: 'deferred', note: 'Await refund check' }, headers: {
+    origin: 'https://cloud.test', 'x-cloud-proxy-secret': 'proxy', 'x-cloud-user': 'qa', 'idempotency-key': 'review',
+  } });
+  expect(response.statusCode).toBe(201);
+  expect(await call('GET', `plan-reports/${snapshot.id}`)).toMatchObject({ summary: { conclusion: 'incomplete' }, reviews: [{ decision: 'deferred' }] });
+  await call('PUT', `test-plans/${plan.id}?revision=1`, { ...definition, sources: [], cases: [...definition.cases,
+    { caseKey: 'refund', title: 'Refund', method: 'manual' },
+  ] });
+  const expanded = await call('POST', base, { revision: 2, name: 'Expanded scope', candidates, carryFrom: cycle.id }, 'expanded');
+  expect(await call('GET', `${base}/${expanded.id}`)).toMatchObject({ counts: { total: 2, pending: 1, passed: 1 }, items: [
+    { result: { kind: 'carried', carriedFrom: cycle.id } }, { result: { status: 'pending' } },
+  ] });
+  expect(await call('GET', path)).toMatchObject({ counts: { total: 1 }, coverage: [{ status: 'uncovered' }] });
+});
+
+it('lets CI trigger and publish its own continuous regression cycle using the same report model', async () => {
+  const { call, store, catalogId, server } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'Nightly', kind: 'regression', configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    cases: [{ caseKey: 'coupon', title: 'Coupon', binding: { caseId } }],
+  });
+  const cycles = `/api/projects/app/test-plans/${plan.id}/cycles`;
+  const ci = (method: 'GET' | 'POST', url: string, payload?: object, token = 'nightly') => server.inject({ method, url, payload,
+    headers: { authorization: `Bearer ${token}`, 'idempotency-key': 'nightly-rc1' },
+  });
+  const scan = await ci('POST', `/api/projects/app/test-plans/${plan.id}/candidate-scans`, { commit });
+  expect(scan.json()).toMatchObject({ scanId: catalogId, status: 'ready' });
+  const created = await ci('POST', cycles, { name: 'Nightly RC1', revision: 1, execute: true, candidates: [{ configurationId: 'ios', catalogId, build: 'nightly-1' }] });
+  expect(created.statusCode, created.body).toBe(201);
+  const path = `${cycles}/${created.json().id}`;
+  expect((await ci('GET', path, undefined, 'other')).statusCode).toBe(403);
+  expect((await ci('POST', `${path}/reports`, {})).statusCode).toBe(409);
+  const attempt = store.claim('mac', 'ios', 'phone')!;
+  store.finish(attempt, { verdict: 'unknown', infrastructure: 'permanent', cleanup: 'clean', publication: 'unavailable', error: 'Device preparation failed' });
+  const published = await ci('POST', `${path}/reports`, {});
+  expect(published.statusCode, published.body).toBe(201);
+  expect(published.json()).toMatchObject({ summary: { conclusion: 'incomplete', counts: { blocked: 1 }, items: [{ result: { status: 'blocked', note: 'Device preparation failed' } }] } });
+});
+
+it('imports GitLab acceptance criteria and binds portable file/title cases against the candidate catalog', async () => {
+  const { call, catalogId } = setup();
+  const imported = await call('POST', 'test-plans/import-gitlab', { schemaVersion: 2, items: [{
+    source: {
+      id: 'gid://gitlab/WorkItem/120', title: 'Coupon acceptance', type: 'Task', url: 'https://git.example.test/team/app/-/work_items/120',
+      updatedAt: '2026-11-30T00:00:00Z', description: 'Verify the coupon total', comments: [],
+    },
+    acceptanceCriteria: [{ id: 'AC1', text: 'Verify the coupon total', source: { kind: 'description', quote: 'coupon total' } }],
+    openQuestions: [],
+    cases: [{ id: '120-1', title: 'Coupon total', preconditions: [], expectedResult: 'Total shows discount', acceptanceCriteria: ['AC1'],
+      steps: [{ action: 'Apply coupon', expectedResult: 'Total shows discount' }], automation: { status: 'complete' },
+      binding: { file: catalogCase.file, name: catalogCase.titlePath.join(' ') },
+    }],
+  }] });
+  expect(imported.sources).toMatchObject([{ revision: '2026-11-30T00:00:00Z', criteria: [{ quote: 'coupon total' }] }]);
+  const plan = await call('POST', 'test-plans', {
+    ...imported, name: 'Coupon sprint', kind: 'sprint', configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+  });
+  const path = `test-plans/${plan.id}/cycles`;
+  const cycle = await call('POST', path, { name: 'RC1', revision: 1, candidates: [{ configurationId: 'ios', catalogId, build: '1' }] }, 'create');
+  expect(cycle.resolution).toMatchObject([{ selection: { caseId, suite: 'order' } }]);
+  expect(await call('GET', `${path}/${cycle.id}`)).toMatchObject({ coverage: [{ status: 'pending', required: true }], conclusion: 'incomplete' });
+});
+
+it('creates a manual candidate without scanning that commit while keeping automation pinned to a catalog', async () => {
+  const { call, server, catalogId } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'Mixed validation', kind: 'sprint', configurations: [
+      { id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' },
+      { id: 'android', name: 'Android', platform: 'android', environment: 'staging' },
+    ],
+    cases: [
+      { caseKey: 'accessibility', title: 'Check accessibility', method: 'manual', configurations: ['ios'] },
+      { caseKey: 'coupon', title: 'Coupon', binding: { caseId }, configurations: ['android'] },
+    ],
+  });
+  const path = `test-plans/${plan.id}/cycles`;
+  const unscanned = 'b'.repeat(40);
+  const manualCandidate = { configurationId: 'ios', commit: unscanned, build: 'ios-rc1' };
+  const cycle = await call('POST', path, { name: 'RC1', revision: 1, candidates: [manualCandidate,
+    { configurationId: 'android', catalogId, build: 'android-rc1' },
+  ] }, 'mixed');
+  expect(cycle.candidates[0]).toMatchObject(manualCandidate);
+  expect(cycle.candidates[0]).not.toHaveProperty('catalogId');
+  const summary = await call('GET', `${path}/${cycle.id}`);
+  expect(summary.counts).toMatchObject({ pending: 2, blocked: 0 });
+  await call('POST', `${path}/${cycle.id}/manual`, {
+    checkId: summary.items[0].check.id, status: 'passed', build: 'ios-rc1', note: 'Verified on iOS',
+  }, 'manual');
+  const missingCatalog = await server.inject({ method: 'POST', url: `/api/projects/app/${path}`, payload: {
+    name: 'Missing automation catalog', revision: 1, candidates: [manualCandidate, { configurationId: 'android', commit: unscanned, build: 'android-rc1' }],
+  }, headers: { origin: 'https://cloud.test', 'x-cloud-proxy-secret': 'proxy', 'x-cloud-user': 'qa', 'idempotency-key': 'missing-catalog' } });
+  expect(missingCatalog.statusCode).toBe(409);
+});
+
+it('queues automation with candidates for the configurations covered by the plan', async () => {
+  const { call, catalogId, store } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'iOS verification', kind: 'sprint', configurations: [
+      { id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' },
+      { id: 'android', name: 'Android', platform: 'android', environment: 'staging' },
+    ],
+    cases: [{ caseKey: 'coupon', title: 'Coupon', binding: { caseId }, configurations: ['ios'] }],
+  });
+  const path = `test-plans/${plan.id}/cycles`;
+  const cycle = await call('POST', path, { revision: 1, name: 'Test cycle', execute: true,
+    candidates: [{ configurationId: 'ios', catalogId, build: 'ios-aaaaaaaaaaaa' }],
+  }, 'run-ios');
+  expect(await call('GET', `${path}/${cycle.id}`)).toMatchObject({ counts: { total: 1, running: 1 } });
+  expect(store.claim('mac', 'android', 'android')).toBeFalsy();
+  expect(store.claim('mac', 'ios', 'phone')?.request).toMatchObject({ catalogId, planExecution: { cycleId: cycle.id, platform: 'ios' } });
+});
+
+it('keeps the plan branch binding across revisions and lists it', async () => {
+  const { call } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'Sprint 24', kind: 'sprint', branch: 'feature/sprint-24',
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+  });
+  expect((await call('GET', `test-plans/${plan.id}`)).branch).toBe('feature/sprint-24');
+  expect(await call('GET', 'test-plans')).toMatchObject([{ id: plan.id, branch: 'feature/sprint-24' }]);
+  const updated = await call('PUT', `test-plans/${plan.id}?revision=1`, {
+    name: 'Sprint 24', kind: 'sprint', branch: 'feature/sprint-24-fix',
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+  });
+  expect(updated).toMatchObject({ revision: 2, branch: 'feature/sprint-24-fix' });
+});
