@@ -31,6 +31,9 @@ only the one linked level-1 document that matches the work; do not preload
   and colored group underlines. Use spacing, subtle fills, text and icons for
   hierarchy, status and selection; reserve rings for keyboard focus. See
   `docs/fliwright-theme.md` for the Cloud visual rules.
+- When adding a Cloud feature, review the [existing WebMCP tools](./packages/fliwright-cloud/src/webmcp-contracts.ts)
+  and assess whether the feature requires updating an existing tool or adding
+  a new one.
 - `docs/features/` is generated implementation reference. Do not edit it by hand;
   regenerate it with `/document-features` after significant stable source changes.
 - Do not add, remove, or upgrade a framework/dependency outside

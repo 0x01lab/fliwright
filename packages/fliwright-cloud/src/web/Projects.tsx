@@ -15,6 +15,7 @@ import { ProjectSecureFiles } from './ProjectSecureFiles.js';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { projectRepositoryDetails, projectSetupDefaults } from '../project-setup.js';
 import { api, useData } from './data.js';
+import { useCloudPageDetails } from './webmcp-page-context.js';
 import { Input } from './components/ui/input.js';
 import { Button } from './components/ui/button.js';
 import { NativeSelect } from './components/ui/native-select.js';
@@ -251,6 +252,15 @@ function CaseDetailsPanel({ detail, project, recent, runsLoaded, runsError, retr
   run: () => void;
 }) {
   const { catalog, item, suite } = detail;
+  useCloudPageDetails({
+    pageType: 'test_case_detail', projectId: project.id, catalogId: catalog.catalogId, commit: catalog.commit,
+    caseId: item.caseId, suite, title: caseTitle(item).slice(0, 200), requestId: recent?.id, runStatus: recent?.status,
+    contextStatus: recent ? 'ready' : runsError ? 'unavailable' : runsLoaded ? 'no_run' : 'loading',
+    message: recent ? 'This is the latest direct run shown for the selected case and scanned version.'
+      : runsError ? 'The run history could not be loaded.'
+      : runsLoaded ? 'This case has no direct run for the selected scanned version.' : 'The run history is loading.',
+    nextTool: recent ? { name: 'cloud_get_failure_evidence', arguments: { projectId: project.id, requestId: recent.id } } : undefined,
+  });
   const links = gitLabCaseLinks(project.repository, catalog.commit, project.projectPath, item.file);
   return <>
       <WorkspacePanelHeader title={caseTitle(item)} description={`${project.name} · ${repoPath(project.repository)}`} onClose={close} closeLabel="关闭用例详情" />

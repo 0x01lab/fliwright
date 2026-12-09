@@ -502,6 +502,37 @@ export class ReportStore {
       return undefined;
     }
   }
+  failureEvidence(id: string, limit: number, selection?: { testId: string; testAttemptId: string }) {
+    const publication = this.published(id);
+    const root = join(this.root, 'bundles', id);
+    const manifest = runManifestSchema.parse(this.json(publication, root, 'run.json'));
+    let partial = manifest.evidenceStatus !== 'complete';
+    const read = (path: string) => {
+      try { return record(this.json(publication, root, path)); }
+      catch { partial = true; return {}; }
+    };
+    const tests = selection ? manifest.tests.filter(test => test.testId === selection.testId) : manifest.tests;
+    if (selection && !tests.some(test => test.attempts.some(attempt => attempt.attemptId === selection.testAttemptId)))
+      throw new CloudError(404, 'Test attempt not found in report');
+    const failures = [];
+    let selectedTest;
+    for (const test of tests) {
+      const attempt = selection ? test.attempts.find(item => item.attemptId === selection.testAttemptId) : test.attempts.at(-1);
+      if (!attempt) continue;
+      const result = read(attempt.resultPath);
+      const attemptOutcome = result.attemptOutcome ?? result.status ?? result.testOutcome;
+      if (selection) selectedTest = { testId: test.testId, testAttemptId: attempt.attemptId, testName: result.testName,
+        attemptOutcome, testOutcome: result.testOutcome };
+      if ((selection ? attemptOutcome : result.testOutcome ?? result.status) !== 'failed') continue;
+      const timeline = read(`${posix.dirname(attempt.resultPath)}/timeline.json`);
+      const failedSteps = (Array.isArray(timeline.nodes) ? timeline.nodes : [])
+        .map(record).filter(node => node.status === 'failed').slice(-3)
+        .map(node => ({ kind: node.kind, title: node.title, message: record(node.error).message }));
+      failures.push({ testId: test.testId, testAttemptId: attempt.attemptId, testName: result.testName, failedSteps });
+      if (failures.length >= limit) break;
+    }
+    return { partial, failures, selectedTest, runnerErrors: manifest.runnerErrors?.slice(0, 3) ?? [] };
+  }
   view(id: string, sensitive: boolean, includeExecutionAttempt = false): ReportView {
     const p = this.published(id),
       root = join(this.root, 'bundles', id);

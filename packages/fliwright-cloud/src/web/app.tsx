@@ -18,6 +18,7 @@ import {
   useLocation,
   useMatches,
   useNavigate,
+  useRouter,
   useSearch,
   type AnyRouter,
   type RouterHistory,
@@ -66,6 +67,9 @@ import { WorkspaceAlerts, WorkspaceWarning } from './WorkspaceAlerts.js';
 import { PageBreadcrumb } from './PageBreadcrumb.js';
 import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
 import { cn } from './lib/utils.js';
+import { WebMcpConfirmationPage } from './WebMcpConfirmation.js';
+import type { ModelContext } from './webmcp.js';
+import { CloudPageSelection, currentCloudPage, useCloudPageDetails, type CloudPageSnapshot } from './webmcp-page-context.js';
 
 const TeamContext = createContext<{
   user?: CloudUser;
@@ -200,7 +204,7 @@ function Layout({
   children: ReactNode;
   shared?: boolean;
 }) {
-  const { data: me } = useData<CloudUser>(
+  const { data: me } = useData<CloudUser & { kind?: string }>(
     '/api/me',
     0,
     !shared,
@@ -225,6 +229,19 @@ function Layout({
     `px-4 max-sm:px-3 ${isReportPage ? 'gap-2 pt-2' : 'gap-3 pt-4 max-sm:pt-3'}`;
   const showWorkerAlert = !shared && path !== '/workers' && !workers.error &&
     workers.data?.some(worker => worker.health === 'healthy') === false;
+  const webMcpUser = !shared && me?.kind === 'browser' ? me.name : undefined;
+  const router = useRouter();
+  const pageSelection = useRef<CloudPageSnapshot>();
+  useEffect(() => {
+    const context = (document as Document & { modelContext?: ModelContext }).modelContext;
+    if (!webMcpUser || typeof context?.registerTool !== 'function') return;
+    const registration = new AbortController();
+    void import('./webmcp.js').then(({ registerCloudTools }) => {
+      if (!registration.signal.aborted) return registerCloudTools(context, registration.signal,
+        () => currentCloudPage(router.state, pageSelection.current));
+    }).catch(() => console.warn('Fliwright Cloud WebMCP initialization failed.'));
+    return () => registration.abort();
+  }, [router, webMcpUser]);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -245,7 +262,7 @@ function Layout({
       )}>
         <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
           <TeamContext.Provider value={{ user: me, directory, workers }}>
-            {children}
+            <CloudPageSelection.Provider value={pageSelection}>{children}</CloudPageSelection.Provider>
           </TeamContext.Provider>
         </main>
       </WorkspaceAlerts>
@@ -445,6 +462,13 @@ function RequestDetail({ id }: { id: string }) {
   const targetId = useWorkspaceProjectId();
   const { data: r, error, reload } = useData<Detail>(`/api/requests/${id}`, 2000);
   const latest = r?.attempts[r.attempts.length - 1];
+  const projectId = r?.input.targetId;
+  useCloudPageDetails({ pageType: 'test_run_detail', contextStatus: projectId ? 'ready' : error ? 'unavailable' : 'loading',
+    projectId, requestId: id, executionAttemptId: latest?.attemptId, runStatus: r?.state,
+    caseId: r?.selection?.caseId, title: r?.selection?.titlePath?.join(' › ').slice(0, 200),
+    nextTool: projectId ? { name: 'cloud_get_failure_evidence', arguments: { projectId, requestId: id, executionAttemptId: latest?.attemptId } } : undefined,
+    message: error ? 'The Cloud run could not be loaded.' : undefined,
+  });
   const report = r?.reports.filter((p) => p.state === 'published').at(-1);
   const reportId =
     r && report && (terminal(r.state) || report.attemptId === latest?.attemptId)
@@ -909,6 +933,28 @@ function ReportContent({
     ? r?.tests.find((item) => item.testId === testId && item.attemptId === attemptId)
     : r?.tests[0];
   const missingAttempt = hasSelection && !attempt;
+  const projectId = request?.input.targetId;
+  const attemptOutcome = attempt?.result.attemptOutcome ?? attempt?.result.status ?? attempt?.result.testOutcome;
+  const testOutcome = attempt?.result.testOutcome;
+  const replayTest = attempt && { testId: attempt.testId, testAttemptId: attempt.attemptId,
+    title: typeof attempt.result.testName === 'string' ? attempt.result.testName.slice(0, 200) : undefined,
+    attemptOutcome: typeof attemptOutcome === 'string' ? attemptOutcome.slice(0, 32) : undefined,
+    testOutcome: typeof testOutcome === 'string' ? testOutcome.slice(0, 32) : undefined,
+  };
+  const evidenceArguments = projectId && r && executionAttemptId && replayTest ? {
+    projectId, requestId: r.requestId, executionAttemptId,
+    testId: replayTest.testId, testAttemptId: replayTest.testAttemptId,
+  } : undefined;
+  useCloudPageDetails(shared ? undefined : {
+    pageType: 'test_replay', projectId, reportId: id, requestId: r?.requestId, runId: r?.manifest.runId, runStatus: r?.manifest.status,
+    executionAttemptId, test: replayTest,
+    contextStatus: evidenceArguments ? 'ready' : error || requestError || (r && missingAttempt) ? 'unavailable'
+      : r && !replayTest ? 'no_case_selected' : r && request ? 'unavailable' : 'loading',
+    message: error || requestError ? 'The replay or its Cloud run could not be loaded.'
+      : r && missingAttempt ? 'The test attempt selected in the URL is unavailable.'
+      : r && !replayTest ? 'This replay contains no selected test attempt.' : undefined,
+    nextTool: evidenceArguments ? { name: 'cloud_get_failure_evidence', arguments: evidenceArguments } : undefined,
+  });
   return (
     <>
       {!shared && <PageBreadcrumb
@@ -1382,8 +1428,13 @@ const planReportRoute = createRoute({ getParentRoute: () => rootRoute, path: '/p
   const { reportId } = planReportRoute.useParams();
   return <PlanReportPage key={reportId} id={reportId} />;
 } });
+const webMcpConfirmationRoute = createRoute({ getParentRoute: () => rootRoute, path: '/webmcp/confirm/$draftId', component: () => {
+  const { draftId } = webMcpConfirmationRoute.useParams();
+  return <WebMcpConfirmationPage key={draftId} draftId={draftId} />;
+} });
 const routeTree = rootRoute.addChildren([
   planReportRoute,
+  webMcpConfirmationRoute,
   createRoute({ getParentRoute: () => rootRoute, path: '/execution-reports', staticData: { workspacePage: 'reports' }, component: ExecutionReports }),
   createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans' }, component: () => {
     const { directory } = useContext(TeamContext)!;

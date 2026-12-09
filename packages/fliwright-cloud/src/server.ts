@@ -11,6 +11,7 @@ import { CloudStore, digest } from './CloudStore.js';
 import { ReportStore } from './ReportStore.js';
 import { TestPlanStore } from './TestPlanStore.js';
 import { registerTestPlanRoutes } from './test-plan-routes.js';
+import { registerWebMcpRoutes } from './webmcp-routes.js';
 import { ProjectSecureFiles } from './ProjectSecureFiles.js';
 import { attachWorkerControl } from './worker-control.js';
 import type { WorkerStatusResponse } from './catalog-scan-status.js';
@@ -408,7 +409,13 @@ export function createCloudServer(options: CloudServerOptions) {
     team(req, 'admin');
     return store.targets();
   });
-  registerTestPlanRoutes(app, new TestPlanStore(store, reports), team);
+  const plans = new TestPlanStore(store, reports);
+  registerTestPlanRoutes(app, plans, team);
+  registerWebMcpRoutes(app, { store, reports, plans, secrets, authenticate: req => {
+    const who = team(req);
+    if (who.kind !== 'browser') throw new CloudError(403, 'Team browser access required');
+    return who.name;
+  } });
   app.get('/api/reports', (req) => {
     if (team(req).kind === 'ci') throw new CloudError(403, 'Team access required');
     const { offset, targetId } = z.object({
@@ -648,17 +655,7 @@ export function createCloudServer(options: CloudServerOptions) {
   });
   app.get('/api/projects/:id/status', (req) => {
     team(req);
-    const id = param(req, 'id'), project = store.project(id), catalogs = store.catalogs(id);
-    const current = catalogs.find(catalog => catalog.configRevision === project.configRevision && catalog.status === 'ready');
-    const blockers = [];
-    if (project.suiteMode === 'patterns' && !Object.keys(project.suites).length) blockers.push('尚未配置测试套件');
-    if (!current) blockers.push('当前配置尚无成功扫描');
-    else {
-      if (!current.suites.some(suite => suite.cases.length)) blockers.push('未发现测试用例');
-    }
-    const approved = store.db.prepare('SELECT config_revision FROM project_approvals WHERE project_id=?').get(id);
-    if (Number(approved?.config_revision) !== project.configRevision) blockers.push('等待管理员确认项目就绪');
-    return { ready: blockers.length === 0, blockers, head: store.branchHead(id, project.autoRun.branch), latestScan: store.listCatalogScans(id)[0] ?? null };
+    return store.projectStatus(param(req, 'id'));
   });
   app.post('/api/projects/:id/ready', (req) => {
     const who = team(req, 'admin'), id = param(req, 'id'), project = store.project(id);

@@ -602,6 +602,25 @@ export class CloudStore {
     if (!row) throw new CloudError(404, 'Catalog not found');
     return catalogSchema.parse(JSON.parse(String(row.data)));
   }
+  findReadyCatalog(projectId: string, ref: { branch: string } | { commit: string }): TestCatalog | undefined {
+    const row = this.db.prepare(`SELECT data FROM catalogs WHERE project_id=? AND status='ready'
+      AND (? IS NULL OR commit_sha=?) AND (? IS NULL OR json_extract(data,'$.branch')=?)
+      ORDER BY created_at DESC, rowid DESC LIMIT 1`).get(
+      projectId, ...('commit' in ref ? [ref.commit, ref.commit, null, null] : [null, null, ref.branch, ref.branch]),
+    );
+    return row && catalogSchema.parse(JSON.parse(String(row.data)));
+  }
+  projectStatus(id: string) {
+    const project = this.project(id);
+    const current = this.catalogs(id).find(catalog => catalog.configRevision === project.configRevision && catalog.status === 'ready');
+    const blockers = [];
+    if (project.suiteMode === 'patterns' && !Object.keys(project.suites).length) blockers.push('尚未配置测试套件');
+    if (!current) blockers.push('当前配置尚无成功扫描');
+    else if (!current.suites.some(suite => suite.cases.length)) blockers.push('未发现测试用例');
+    const approved = this.db.prepare('SELECT config_revision FROM project_approvals WHERE project_id=?').get(id);
+    if (Number(approved?.config_revision) !== project.configRevision) blockers.push('等待管理员确认项目就绪');
+    return { ready: blockers.length === 0, blockers, head: this.branchHead(id, project.autoRun.branch), latestScan: this.listCatalogScans(id)[0] ?? null };
+  }
   private readyCatalogId(projectId: string, commit: string, configRevision: number): string | undefined {
     const row = this.db.prepare(`
       SELECT catalogs.catalog_id FROM catalogs JOIN catalog_scans ON catalog_scans.scan_id=catalogs.catalog_id
@@ -611,15 +630,7 @@ export class CloudStore {
     `).get(projectId, commit, configRevision);
     return row && String(row.catalog_id);
   }
-  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution']): TestRequest {
-    const input = projectSubmissionSchema.parse(value);
-    if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required (max 200 characters)');
-    const fingerprint = digest(JSON.stringify(planExecution ? { input, planExecution } : input));
-    const old = this.db.prepare('SELECT fingerprint,data FROM requests WHERE actor=? AND idem=?').get(actor, key) as Row | undefined;
-    if (old) {
-      if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
-      return JSON.parse(String(old.data));
-    }
+  resolveProjectSubmission(input: ProjectSubmission) {
     const project = this.project(input.projectId);
     const catalogId = input.catalogId ?? this.readyCatalogId(project.id, input.commit, project.configRevision);
     const directoryMode = project.suiteMode === 'directories';
@@ -636,6 +647,18 @@ export class CloudStore {
       selectedCase = input.mode === 'case' ? selectedSuite?.cases.find((candidate) => candidate.caseId === input.caseId) : undefined;
       if (input.mode === 'case' && !selectedCase) throw new CloudError(400, 'Unknown catalog case');
     }
+    return { project, catalogId, selectedSuite, selectedCase };
+  }
+  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution']): TestRequest {
+    const input = projectSubmissionSchema.parse(value);
+    if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required (max 200 characters)');
+    const fingerprint = digest(JSON.stringify(planExecution ? { input, planExecution } : input));
+    const old = this.db.prepare('SELECT fingerprint,data FROM requests WHERE actor=? AND idem=?').get(actor, key) as Row | undefined;
+    if (old) {
+      if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
+      return JSON.parse(String(old.data));
+    }
+    const { project, catalogId, selectedSuite, selectedCase } = this.resolveProjectSubmission(input);
     const branch = catalogId ? this.catalogScan(project.id, catalogId).branch : input.source.branch;
     const source = { ...input.source, branch };
     const snapshot: Submission = { targetId: project.id, commit: input.commit, suite: input.suite, ...(input.scenario ? { scenario: input.scenario } : {}), source };
@@ -825,6 +848,8 @@ export class CloudStore {
       projectId?: string;
       targetId?: string;
       search?: string;
+      verdict?: TestRequest['verdict'];
+      selectionQuery?: string;
       offset?: number;
       limit?: number;
     } = {},
@@ -846,6 +871,17 @@ export class CloudStore {
     if (options.search) {
       clauses.push('data LIKE ?');
       args.push(`%${options.search.slice(0, 200)}%`);
+    }
+    if (options.verdict) {
+      clauses.push("json_extract(data,'$.verdict')=?");
+      args.push(options.verdict);
+    }
+    if (options.selectionQuery) {
+      clauses.push(`(instr(lower(id),?) OR instr(lower(json_extract(data,'$.input.commit')),?)
+        OR instr(lower(json_extract(data,'$.input.suite')),?) OR instr(lower(json_extract(data,'$.source.branch')),?)
+        OR instr(lower(json_extract(data,'$.selection.titlePath')),?))`);
+      const term = options.selectionQuery.toLowerCase();
+      args.push(term, term, term, term, term);
     }
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const total = Number(
