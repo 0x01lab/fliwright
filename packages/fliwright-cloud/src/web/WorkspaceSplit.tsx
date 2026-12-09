@@ -19,7 +19,7 @@ export function WorkspaceSplit({ children, secondary, secondaryLabel = '副视�
         {children}
       </div>
     </ResizablePanel>
-    {secondary && <ResizableHandle aria-label="调整左右栏宽度" withHandle className="cursor-col-resize max-md:hidden" />}
+    {secondary && <ResizableHandle aria-label="调整左右栏宽度" className="cursor-col-resize max-md:hidden" />}
     {secondary && <ResizablePanel order={2} defaultSize={defaultSize} minSize={minSize} maxSize={maxSize}
       tagName="section" aria-label={secondaryLabel} className="bg-card/40 max-md:flex-1!">
       <div className="@container flex h-full min-w-0 flex-col">{secondary}</div>

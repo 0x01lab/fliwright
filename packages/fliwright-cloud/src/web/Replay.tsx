@@ -604,7 +604,7 @@ export function Replay({
                 })}
             </div>
           </ResizablePanel>
-          <ResizableHandle withHandle aria-label="调整步骤列表与回放区域大小" />
+          <ResizableHandle aria-label="调整步骤列表与回放区域大小" />
           <ResizablePanel
             id="replay-content"
             tagName="section"
@@ -696,7 +696,7 @@ export function Replay({
                     }}
                   />
                 </ResizablePanel>
-                <ResizableHandle withHandle aria-label="调整时间轴高度" />
+                <ResizableHandle aria-label="调整时间轴高度" />
                 <ResizablePanel id="replay-evidence-panel">
                   <ResizablePanelGroup
                     direction={stacked ? 'vertical' : 'horizontal'}
@@ -765,7 +765,7 @@ export function Replay({
                         </div>
                       </div>
                     </ResizablePanel>
-                    <ResizableHandle withHandle aria-label="调整回放画面与信息面板大小" />
+                    <ResizableHandle aria-label="调整回放画面与信息面板大小" />
                     <ResizablePanel
                       id="replay-inspector"
                       defaultSize={stacked ? 45 : 61}
