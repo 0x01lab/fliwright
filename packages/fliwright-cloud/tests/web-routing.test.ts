@@ -24,6 +24,7 @@ let projectReady = false;
 let workers: WorkerStatusResponse[] = [];
 let workerStatusError = false;
 let submissionError = '';
+let clearBoardError = '';
 let reportAttempts: ReportView['tests'] = [];
 let reports: Array<{ id: string; targetId: string; title: string }>;
 const requestOverrides: Record<string, Record<string, unknown>> = {};
@@ -50,6 +51,7 @@ beforeEach(() => {
   workers = [];
   workerStatusError = false;
   submissionError = '';
+  clearBoardError = '';
   reportAttempts = [];
   reports = [];
   for (const key of Object.keys(requestOverrides)) delete requestOverrides[key];
@@ -124,6 +126,13 @@ beforeEach(() => {
         const lanes = boardColumns.map(lane => matching.filter(r => testColumn(r)===lane));
         const totals = Object.fromEntries(boardColumns.map((id, i) => [id, lanes[i].length]));
         data = path.endsWith('/totals') ? totals : {items: lanes.flatMap((items,i) => items.slice(0,Number(url.searchParams.get(boardColumns[i]) ?? boardBatch))),totals,queue:boardItems.filter(r=>r.state==='queued').map(r=>r.id).reverse()};
+      }
+      else if (path.startsWith('/api/board/columns/') && options?.method === 'DELETE') {
+        if (clearBoardError) return { ok: false, json: async () => ({ error: clearBoardError }) };
+        const count = boardItems.length;
+        boardItems = boardItems.filter(item => testColumn(item) !== path.split('/').pop() ||
+          item.input.targetId !== url.searchParams.get('targetId') || !item.id.includes(url.searchParams.get('search') ?? ''));
+        data = { deleted: count - boardItems.length };
       }
       else if (path === '/api/operations')
         data = { storage: { freeBytes: 0, reservedBytes: 0 } };
@@ -582,6 +591,7 @@ it('keeps lifecycle columns on the board and published reports in their own dire
   expect(document.querySelector('main [data-slot="card"] [role="status"]')?.textContent).toBe('暂无已发布的计划报告');
   await click('nav a[href="/queue"]');
   expect(boardHeadings()).toEqual(['待测试', '测试中', '已成功', '已失败']);
+  expect(document.querySelector('[data-slot="dropdown-menu-trigger"]')).toBeNull();
 });
 
 function boardRequest(id: string, state: BoardRequest['state'], verdict: BoardRequest['verdict'] = 'unknown'): BoardRequest {
@@ -590,6 +600,44 @@ function boardRequest(id: string, state: BoardRequest['state'], verdict: BoardRe
     input: { targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: `scenario-${id}` },
   };
 }
+
+it('opens result menus on the scoped Kanban and refreshes the board and header after confirmed deletion', async () => {
+  role = 'operator';
+  clearBoardError = '暂时无法清空';
+  boardItems = [boardRequest('matching-passed', 'completed', 'passed'), boardRequest('hidden-passed', 'completed', 'passed'),
+    boardRequest('matching-failed', 'completed', 'failed'), boardRequest('matching-cancelled', 'cancelled')];
+  await mount('/projects/app/kanban?search=matching');
+  expect(Array.from(document.querySelectorAll('[data-slot="dropdown-menu-trigger"]'),
+    trigger => trigger.getAttribute('aria-label'))).toEqual(['已成功列表菜单', '已失败列表菜单', '其他结果列表菜单']);
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="已成功列表菜单"]')!;
+  const open = async () => {
+    await act(async () => trigger.click());
+    const item = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+    expect(item.textContent).toBe('清空列表');
+    await act(async () => item.click());
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toBe('清空「已成功」列表');
+    expect(document.querySelector('[role="dialog"] p')?.textContent).toContain('当前项目中该列符合当前搜索条件');
+  };
+  const press = async (label: string) => {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(item => item.textContent === label)!;
+    await act(async () => button.click());
+  };
+  const clearCalls = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === 'DELETE');
+  await open();
+  await press('取消');
+  expect(clearCalls()).toHaveLength(0);
+  await open();
+  await press('确认清空');
+  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toBe('暂时无法清空');
+  expect(document.querySelector('[data-lane=passed] a')).not.toBeNull();
+  clearBoardError = '';
+  await press('确认清空');
+  expect(clearCalls()[1][0]).toBe('/api/board/columns/passed?targetId=app&search=matching');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[data-lane=passed] a')).toBeNull();
+  expect(document.querySelector('[data-lane=failed] a')).not.toBeNull();
+  expect(boardHeaderFacts()).toMatchObject({ '任务总数': '3', '通过率': '50%' });
+});
 
 it.each([
   ['case with scenario', { mode: 'case', suite: 'smoke', titlePath: ['账户', '显示余额'] }, 'clean', '账户 › 显示余额'],

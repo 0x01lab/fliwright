@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CloudStore, digest } from '../src/CloudStore.js';
@@ -74,7 +74,7 @@ function setup(project: Record<string, unknown> = {}) {
     'x-cloud-user': user,
     origin,
   });
-  return { server, store, browser };
+  return { server, store, browser, root };
 }
 it('serves independently sized board columns with full filtered counts and global queue ranks', async () => {
   const { server, store, browser } = setup();
@@ -105,6 +105,62 @@ it('serves independently sized board columns with full filtered counts and globa
   expect((await server.inject({ url: '/api/board/totals?targetId=other', headers: browser() })).json())
     .toEqual({ pending: 0, running: 0, passed: 0, failed: 0, other: 0 });
   expect((await server.inject({ url: '/api/board/totals', headers: { authorization: 'Bearer ci-token' } })).statusCode).toBe(403);
+});
+
+it('persistently clears every matching result beyond the board page and deletes execution evidence', async () => {
+  const { server, store, browser, root } = setup();
+  const seed = (id: string, state: string, verdict: string, targetId = 'app') => {
+    const request = store.submit({ targetId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', id);
+    store.db.prepare('UPDATE requests SET state=?,data=? WHERE id=?').run(state,
+      JSON.stringify({ ...request, state, verdict, input: { ...request.input, targetId },
+        selection: { titlePath: ['Checkout', id] } }), request.id);
+    return request.id;
+  };
+  const passed = Array.from({ length: 18 }, (_, index) => seed(`matching-${index}`, 'completed', 'passed'));
+  const survivors = [seed('unmatched', 'completed', 'passed'), seed('matching-foreign', 'completed', 'passed', 'foreign'),
+    seed('matching-queued', 'queued', 'unknown'), seed('matching-active', 'finalizing', 'passed')];
+  const failed = [seed('failed', 'completed', 'failed'), seed('infrastructure', 'infrastructure_failed', 'passed')];
+  const other = [seed('cancelled', 'cancelled', 'passed'), seed('skipped', 'completed', 'skipped')];
+  const requestId = passed[0];
+  store.db.prepare('INSERT INTO attempts VALUES(?,?,?)').run('attempt', requestId, '{}');
+  store.db.prepare('INSERT INTO worker_timeline_events VALUES(?,?,?,?)').run('attempt', 1, 1, '{}');
+  store.db.prepare('INSERT INTO publications VALUES(?,?,?,?,?,?,?)').run('bundle', 'attempt', requestId, 'published', 1, store.now() + 60000, '{}');
+  store.db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?)').run('share', 'bundle', 'digest', store.now() + 60000, 0, 0);
+  store.db.prepare('INSERT INTO share_sessions VALUES(?,?,?)').run('session', 'share', store.now() + 60000);
+  const bundle = join(root, 'reports', 'bundles', 'bundle');
+  const staging = join(root, 'reports', 'staging', 'bundle');
+  mkdirSync(bundle);
+  mkdirSync(staging);
+
+  const clear = (column: string, scope = '', headers = browser('ops')) => server.inject({
+    method: 'DELETE', url: `/api/board/columns/${column}${scope}`, headers,
+  });
+  const scope = '?targetId=app&search=Checkout%20%E2%80%BA%20matching';
+  expect((await server.inject({ url: `/api/board${scope}`, headers: browser() })).json().totals.passed).toBe(18);
+  expect((await clear('passed', scope, browser())).statusCode).toBe(403);
+  expect((await clear('passed', scope, browser('ops', 'https://other.test'))).statusCode).toBe(403);
+  expect((await clear('running')).statusCode).toBe(400);
+  const result = await clear('passed', scope);
+  expect(result.statusCode, result.body).toBe(200);
+  expect(result.json()).toEqual({ deleted: 18 });
+  expect((await clear('passed', scope)).json()).toEqual({ deleted: 0 });
+  expect((await clear('failed')).json()).toEqual({ deleted: 2 });
+  expect((await clear('other')).json()).toEqual({ deleted: 2 });
+  for (const id of [...passed, ...failed, ...other]) expect(() => store.getRequest(id)).toThrow(/not found/i);
+  for (const id of survivors) expect(store.getRequest(id).id).toBe(id);
+  expect(store.attempts(requestId)).toEqual([]);
+  expect(store.events(requestId, 0)).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM worker_timeline_events').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM publications').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM shares').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM share_sessions').all()).toEqual([]);
+  expect(existsSync(bundle)).toBe(false);
+  expect(existsSync(staging)).toBe(false);
+  expect((await server.inject({ url: `/api/requests/${requestId}`, headers: browser() })).statusCode).toBe(404);
+  const reopened = new CloudStore(join(root, 'db'));
+  try {
+    expect(reopened.requestBoardTotals('app')).toEqual({ pending: 1, running: 1, passed: 1, failed: 0, other: 0 });
+  } finally { reopened.close(); }
 });
 
 it('lists published, unexpired reports and applies the project filter before pagination', async () => {

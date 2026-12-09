@@ -1,12 +1,8 @@
 import type { TestRequest } from '@fliwright/cloud-protocol';
 
-export const boardColumns = [
-  'pending',
-  'running',
-  'passed',
-  'failed',
-  'other',
-] as const;
+export const resultColumns = ['passed', 'failed', 'other'] as const;
+export type ResultColumn = (typeof resultColumns)[number];
+export const boardColumns = ['pending', 'running', ...resultColumns] as const;
 export type TestColumn = (typeof boardColumns)[number];
 export const boardBatch = 16;
 export type BoardDepth = Record<TestColumn, number>;

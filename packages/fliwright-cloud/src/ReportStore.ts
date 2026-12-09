@@ -688,7 +688,24 @@ export class ReportStore {
         }
       }
   }
+  /** Remove cleared report files, keeping failed deletions queued for the next sweep. */
+  purgeClearedReports() {
+    const pending = this.store.db.prepare('SELECT id FROM report_deletions').all();
+    const remove = this.store.db.prepare('DELETE FROM report_deletions WHERE id=?');
+    for (const row of pending) {
+      const id = String(row.id);
+      try {
+        for (const dir of ['bundles', 'staging']) {
+          rmSync(join(this.root, dir, id), { recursive: true, force: true });
+        }
+      } catch {
+        continue;
+      }
+      remove.run(id);
+    }
+  }
   sweep() {
+    this.purgeClearedReports();
     const now = this.store.now();
     const rows = this.store.db
       .prepare(

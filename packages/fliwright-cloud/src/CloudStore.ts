@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { displayRepositoryPath } from './project-setup.js';
-import { boardColumns, type BoardDepth, type BoardSnapshot, type TestColumn } from './request-board.js';
+import { boardColumns, type BoardDepth, type BoardSnapshot, type ResultColumn, type TestColumn } from './request-board.js';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -62,6 +62,19 @@ const requestLane = `CASE WHEN state='queued' THEN 'pending'
   WHEN state='infrastructure_failed' OR (state='completed' AND json_extract(data,'$.verdict')='failed') THEN 'failed'
   WHEN state='completed' AND json_extract(data,'$.verdict')='passed' THEN 'passed'
   ELSE 'other' END`;
+const boardMatches = `WITH filters(target_id, term) AS (VALUES (?, lower(?))), classified AS (
+  SELECT rowid AS rid, id, state, created_at, queued_at, ${requestLane} AS lane,
+    json_extract(data,'$.input.targetId') AS target,
+    json_extract(data,'$.input.suite') AS suite,
+    json_extract(data,'$.selection.titlePath') AS title_path,
+    json_extract(data,'$.input.commit') AS sha,
+    coalesce(json_extract(data,'$.input.source.branch'),json_extract(data,'$.source.branch'),'') AS branch
+  FROM requests
+), matching AS (
+  SELECT classified.* FROM classified, filters WHERE (target_id='' OR target=target_id) AND
+    (term='' OR instr(lower(id),term) OR instr(lower(sha),term) OR instr(lower(branch),term)
+     OR instr(lower(suite),term) OR instr(lower((SELECT group_concat(value,' › ') FROM json_each(title_path))),term))
+)`;
 export const digest = (value: string | Buffer) =>
   createHash('sha256').update(value).digest('hex');
 export const identifier = () => randomUUID();
@@ -102,7 +115,7 @@ export class CloudStore {
       const version = Number(
         (this.db.prepare('PRAGMA user_version').get() as Row).user_version,
       );
-      if (version > 11) throw new Error('Unsupported cloud database version');
+      if (version > 12) throw new Error('Unsupported cloud database version');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS targets(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS workers(id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0, catalog_projects TEXT NOT NULL DEFAULT '[]');
@@ -185,6 +198,11 @@ export class CloudStore {
         ALTER TABLE slots ADD COLUMN plan_group_id TEXT;
         CREATE UNIQUE INDEX slots_plan_group ON slots(plan_group_id) WHERE plan_group_id IS NOT NULL;
         PRAGMA user_version=11;
+      `);
+      if (version < 12) this.db.exec(`
+        ALTER TABLE slots ADD COLUMN quarantined_catalog_id TEXT;
+        CREATE TABLE IF NOT EXISTS report_deletions(id TEXT PRIMARY KEY);
+        PRAGMA user_version=12;
       `);
     });
     this.workerTimelines = new WorkerTimelineStore(this);
@@ -543,6 +561,7 @@ export class CloudStore {
     this.db.prepare(`DELETE FROM catalogs WHERE project_id=?
       AND catalog_id NOT IN (SELECT catalog_id FROM catalogs WHERE project_id=? ORDER BY created_at DESC LIMIT 20)
       AND catalog_id NOT IN (SELECT json_extract(data,'$.catalogId') FROM requests WHERE json_extract(data,'$.catalogId') IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM slots WHERE quarantined_catalog_id=catalogs.catalog_id)
       AND NOT EXISTS (SELECT 1 FROM test_cycles, json_each(test_cycles.data,'$.candidates') AS candidate
         WHERE json_extract(candidate.value,'$.catalogId')=catalogs.catalog_id)`).run(projectId, projectId);
   }
@@ -939,24 +958,13 @@ export class CloudStore {
   requestBoard(depth: BoardDepth, search: string, targetId: string): BoardSnapshot {
     // Rank before limiting. Queue ranks are global even when a filter hides earlier requests.
     const rows = this.db.prepare(`
-      WITH filters(target_id, term) AS (VALUES (?, lower(?))), classified AS (
-        SELECT rowid AS rid, id, state, created_at, queued_at,
-          ${requestLane} AS lane,
-          json_extract(data,'$.input.targetId') AS target,
-          json_extract(data,'$.input.suite') AS suite,
-          json_extract(data,'$.selection.titlePath') AS title_path,
-          json_extract(data,'$.input.commit') AS sha,
-          coalesce(json_extract(data,'$.input.source.branch'),json_extract(data,'$.source.branch'),'') AS branch
-        FROM requests
-      ), ranked AS (
+      ${boardMatches}, ranked AS (
         SELECT rid,lane,count(*) OVER (PARTITION BY lane) AS total,
           row_number() OVER (PARTITION BY lane ORDER BY
             CASE WHEN lane='pending' THEN queued_at END,
             CASE WHEN lane='pending' THEN created_at END,
             CASE WHEN lane='pending' THEN rid END, created_at DESC,rid DESC) AS pos
-        FROM classified, filters WHERE (target_id='' OR target=target_id) AND
-          (term='' OR instr(lower(id),term) OR instr(lower(sha),term) OR instr(lower(branch),term)
-           OR instr(lower(suite),term) OR instr(lower((SELECT group_concat(value,' › ') FROM json_each(title_path))),term))
+        FROM matching
       ) SELECT lane,total,r.data FROM ranked JOIN requests r ON r.rowid=ranked.rid
         WHERE pos <= CASE lane ${boardColumns.map(id => `WHEN '${id}' THEN ?`).join(' ')} END ORDER BY lane,pos
     `).all(targetId, search, ...boardColumns.map(id => depth[id]));
@@ -968,6 +976,39 @@ export class CloudStore {
     });
     const queue = this.db.prepare("SELECT id FROM requests WHERE state='queued' ORDER BY queued_at,created_at,rowid").all().map(row => String(row.id));
     return { items, totals, queue };
+  }
+  /** Delete a terminal board column and its execution evidence within the current board scope. */
+  clearBoardColumn(column: ResultColumn, scope: { search: string; targetId?: string }, actor: string,
+    preservePlanResults: (requestIds: string[]) => void): number {
+    return this.transaction(() => {
+      const rows = this.db.prepare(`${boardMatches}
+        SELECT id FROM matching WHERE lane=? AND state IN (${terminalStates.map(() => '?').join(',')})
+      `).all(scope.targetId ?? '', scope.search, column, ...terminalStates);
+      if (!rows.length) return 0;
+      const ids = rows.map(row => String(row.id));
+      preservePlanResults(ids);
+      const requestIds = JSON.stringify(ids);
+      const requests = 'SELECT value FROM json_each(?)';
+      const publications = `SELECT id FROM publications WHERE request_id IN (${requests})`;
+      const attempts = `SELECT id FROM attempts WHERE request_id IN (${requests})`;
+      this.db.prepare(`INSERT OR IGNORE INTO report_deletions(id) ${publications}`).run(requestIds);
+      this.db.prepare(`DELETE FROM share_sessions WHERE share_id IN
+        (SELECT id FROM shares WHERE bundle_id IN (${publications}))`).run(requestIds);
+      this.db.prepare(`DELETE FROM shares WHERE bundle_id IN (${publications})`).run(requestIds);
+      this.db.prepare(`DELETE FROM publications WHERE request_id IN (${requests})`).run(requestIds);
+      // A fenced checkout still needs verified recovery even after its run history is cleared.
+      this.db.prepare(`UPDATE slots SET attempt_id=NULL, quarantined_catalog_id=(
+        SELECT json_extract(r.data,'$.catalogId') FROM attempts a JOIN requests r ON r.id=a.request_id
+        WHERE a.id=slots.attempt_id
+      ) WHERE state='quarantined' AND attempt_id IN (${attempts})`).run(requestIds);
+      this.db.prepare(`DELETE FROM worker_timeline_events WHERE attempt_id IN (${attempts})`).run(requestIds);
+      this.db.prepare(`DELETE FROM attempts WHERE request_id IN (${requests})`).run(requestIds);
+      this.db.prepare(`DELETE FROM events WHERE request_id IN (${requests})`).run(requestIds);
+      const { changes } = this.db.prepare(`DELETE FROM requests WHERE id IN (${requests})`).run(requestIds);
+      const deleted = Number(changes);
+      this.event(null, 'board-column-cleared', { actor, column, targetId: scope.targetId, deleted });
+      return deleted;
+    });
   }
   queue(): TestRequest[] {
     return (
@@ -1324,7 +1365,9 @@ export class CloudStore {
         SELECT json_extract(requests.data,'$.catalogId') AS id
         FROM slots JOIN attempts ON attempts.id=slots.attempt_id JOIN requests ON requests.id=attempts.request_id
         WHERE slots.worker_id=? AND slots.state IN ('busy','quarantined')
-      `).all(workerId).map(row => row.id));
+        UNION SELECT quarantined_catalog_id FROM slots WHERE worker_id=? AND state='quarantined'
+          AND quarantined_catalog_id IS NOT NULL
+      `).all(workerId, workerId).map(row => row.id));
       const scanOwner = this.db.prepare("SELECT json_extract(data,'$.workerId') AS worker_id FROM catalog_scans WHERE scan_id=? AND status='ready'");
       const queue = this.queue();
       const pendingGroups = new Map(queue.flatMap(request => request.planExecution?.groupId ? [[request.planExecution.groupId, request] as const] : []));
@@ -1577,7 +1620,7 @@ export class CloudStore {
         throw new CloudError(400, 'Recovery evidence required');
       this.db
         .prepare(
-          "UPDATE slots SET state='idle',generation=generation+1,attempt_id=NULL,plan_group_id=NULL WHERE worker_id=? AND id=?",
+          "UPDATE slots SET state='idle',generation=generation+1,attempt_id=NULL,plan_group_id=NULL,quarantined_catalog_id=NULL WHERE worker_id=? AND id=?",
         )
         .run(workerId, slotId);
       this.event(null, 'slot-recovered', {

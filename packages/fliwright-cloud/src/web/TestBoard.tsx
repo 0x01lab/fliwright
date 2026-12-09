@@ -1,11 +1,13 @@
 import React from 'react';
 import { Link } from '@tanstack/react-router';
 import type { TestRequest } from '@fliwright/cloud-protocol';
-import { CircleDashed, Clock3, GitBranch, GitCommitHorizontal, LoaderCircle, UserRound } from 'lucide-react';
+import { CircleDashed, Clock3, Ellipsis, GitBranch, GitCommitHorizontal, LoaderCircle, Trash2, UserRound } from 'lucide-react';
 import { ResultIcon } from './ui.js';
-import type { BoardDepth, BoardItem, TestColumn } from '../request-board.js';
+import type { BoardDepth, BoardItem, ResultColumn, TestColumn } from '../request-board.js';
 import { repoPath } from './project-identity.js';
 import { useWorkspaceProjectId } from './ProjectNavigation.js';
+import { Button } from './components/ui/button.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './components/ui/dropdown-menu.js';
 
 export type BoardRequest = BoardItem;
 export type { TestColumn } from '../request-board.js';
@@ -72,7 +74,7 @@ function ExecutionCard({ request, projectName, position, lane, targetId }: { req
   </Link>;
 }
 
-export function TestBoard({ items, queue, targets, totals, loading = false, unavailable = false, filtered = false }: {
+export function TestBoard({ items, queue, targets, totals, loading = false, unavailable = false, filtered = false, onClear }: {
   totals?: BoardDepth;
   items: BoardRequest[];
   queue: string[];
@@ -80,6 +82,7 @@ export function TestBoard({ items, queue, targets, totals, loading = false, unav
   loading?: boolean;
   unavailable?: boolean;
   filtered?: boolean;
+  onClear?: (column: ResultColumn, title: string, trigger: HTMLElement | null) => void;
 }) {
   const targetId = useWorkspaceProjectId();
   const grouped = new Map<TestColumn, BoardRequest[]>(columns.map((column) => [column.id, []]));
@@ -102,6 +105,18 @@ export function TestBoard({ items, queue, targets, totals, loading = false, unav
                 <i className="lane-dot" aria-hidden="true" />
                 <h3 id={`column-${column.id}`}>{column.title}</h3>
                 <span className="lane-count" data-ui="test-column-count">{loading || unavailable ? '—' : count}</span>
+                {onClear && column.id !== 'pending' && column.id !== 'running' && <DropdownMenu modal={false}>
+                  <DropdownMenuTrigger
+                    id={`column-menu-${column.id}`}
+                    aria-label={`${column.title}列表菜单`}
+                    render={<Button variant="ghost" size="icon-sm" className="ml-auto text-muted-foreground" />}
+                  ><Ellipsis aria-hidden="true" /></DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem variant="destructive" disabled={!count || loading || unavailable} onClick={() => {
+                      onClear(column.id, column.title, document.getElementById(`column-menu-${column.id}`));
+                    }}><Trash2 aria-hidden="true" />清空列表</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>}
               </div>
               <ul data-lane={column.id} className="lane-cards" tabIndex={0} aria-label={`${column.title}测试列表`} data-ui="test-column-cards">
                 {requests.map(request => <li key={request.id}><ExecutionCard request={request} lane={column.id} targetId={targetId} position={positions.get(request.id)} projectName={request.projectName ?? targets.find(target => target.id === request.input.targetId)?.name ?? request.input.targetId} /></li>)}

@@ -15,6 +15,8 @@ it('migrates existing scanner and device grants to project bindings once', () =>
     DROP TABLE project_workers;
     DROP INDEX slots_plan_group;
     ALTER TABLE slots DROP COLUMN plan_group_id;
+    ALTER TABLE slots DROP COLUMN quarantined_catalog_id;
+    DROP TABLE report_deletions;
     ALTER TABLE workers ADD COLUMN catalog_projects TEXT NOT NULL DEFAULT '[]';
     UPDATE workers SET catalog_projects='["scan-app","missing"]' WHERE id='mac';
     PRAGMA user_version=8;
@@ -62,7 +64,7 @@ it('upgrades version-one databases and persists inventory independently of worke
       inventory: { ...inventory, receivedAt: 1000, stale: true },
     });
     expect(store.db.prepare('PRAGMA user_version').get()).toMatchObject({
-      user_version: 11,
+      user_version: 12,
     });
   } finally {
     store.close();

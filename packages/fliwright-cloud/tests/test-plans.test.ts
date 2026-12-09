@@ -31,7 +31,7 @@ function setup() {
     scenarios: [], suites: [{ id: 'order', pattern: '*.test.ts', files: [catalogCase.file], cases: [{ caseId, ...catalogCase }] }],
     scannerVersion: 'test', fliwrightVersion: 'test',
   });
-  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { qa: 'member' }, ciTokens: [{ name: 'nightly', hash: digest('nightly') }, { name: 'other', hash: digest('other') }], workerTokens: [], minFreeBytes: 0 });
+  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { qa: 'member', ops: 'operator' }, ciTokens: [{ name: 'nightly', hash: digest('nightly') }, { name: 'other', hash: digest('other') }], workerTokens: [], minFreeBytes: 0 });
   clean.push(() => server.close());
   async function call(method: 'GET' | 'POST' | 'PUT', path: string, payload?: object, key?: string) {
     const response = await server.inject({ method, url: `/api/projects/app/${path}`, payload, headers: {
@@ -108,6 +108,41 @@ it('reserves the slot for one plan submission and keeps individual check results
   const later = store.claim('mac', 'ios-alt', 'phone-alt')!;
   expect(later.request.id).toBe(rerun.requests[0].requestId);
   expect(later.request.planExecution?.groupId).not.toBe(first.request.planExecution?.groupId);
+});
+
+it('keeps plan conclusions and worker quarantine after clearing a finished run', async () => {
+  const { call, catalogId, store, server } = setup();
+  const plan = await call('POST', 'test-plans', {
+    name: 'Board cleanup', kind: 'sprint',
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    cases: [{ caseKey: 'coupon', title: 'Apply coupon', binding: { caseId } }],
+  });
+  const base = `test-plans/${plan.id}/cycles`;
+  const cycle = await call('POST', base, {
+    revision: 1, name: 'RC1', candidates: [{ configurationId: 'ios', catalogId, build: 'RC1' }],
+  }, 'create');
+  const path = `${base}/${cycle.id}`;
+  await call('POST', `${path}/execute`, {}, 'first');
+  const first = store.claim('mac', 'ios', 'phone')!;
+  store.finish(first, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
+  const frozen = await call('POST', `${path}/reports`, {}, 'report');
+  await call('POST', `${path}/execute`, {}, 'second');
+  const clear = await server.inject({ method: 'DELETE', url: '/api/board/columns/failed?targetId=app', headers: {
+    origin: 'https://cloud.test', 'x-cloud-proxy-secret': 'proxy', 'x-cloud-user': 'ops',
+  } });
+  expect(clear.statusCode, clear.body).toBe(200);
+  expect(clear.json()).toEqual({ deleted: 1 });
+  const live = await call('GET', path);
+  expect(live.items[0].history[0]).toMatchObject({ status: 'failed' });
+  expect(live.items[0].history[0]).not.toHaveProperty('requestId');
+  const published = await call('GET', `plan-reports/${frozen.id}`);
+  expect(published.summary.conclusion).toBe('failed');
+  expect(published.summary.items[0].result).not.toHaveProperty('executionAttemptId');
+  expect(published.summary.items[0].result).not.toHaveProperty('requestId');
+  expect(store.slot('mac', 'ios')).toMatchObject({ state: 'quarantined', attemptId: null });
+  expect(store.claim('mac', 'ios-alt', 'phone-alt')).toBeNull();
+  store.recoverSlot('mac', 'ios', 'Verified clean checkout');
+  expect(store.claim('mac', 'ios-alt', 'phone-alt')).not.toBeNull();
 });
 
 it('keeps uncovered criteria and old results visible across plan edits and out-of-order completions', async () => {

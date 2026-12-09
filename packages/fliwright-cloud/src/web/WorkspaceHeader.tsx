@@ -76,8 +76,8 @@ function WorkspaceSearch({ scope, targetId }: { scope: 'board' | 'cases' | 'dire
   </form>;
 }
 
-export function WorkspaceHeader({ directory, user, shared, page, theme, toggleTheme }: {
-  directory: ProjectDirectory; user?: CloudUser; shared: boolean; page: WorkspacePage; theme: string; toggleTheme: () => void;
+export function WorkspaceHeader({ directory, user, shared, page, theme, boardRevision, toggleTheme }: {
+  directory: ProjectDirectory; user?: CloudUser; shared: boolean; page: WorkspacePage; theme: string; boardRevision: number; toggleTheme: () => void;
 }) {
   const path = useLocation({ select: location => location.pathname });
   const search = useSearch({ strict: false });
@@ -115,7 +115,7 @@ export function WorkspaceHeader({ directory, user, shared, page, theme, toggleTh
       {shared ? <><span className="share-label">只读报告分享</span><Button variant="ghost" size="icon" title={themeLabel} aria-label={themeLabel} onClick={toggleTheme}><ThemeIcon /></Button></> : <>
         <ProjectSwitcher projects={directory.data} error={directory.error} retry={directory.reload} selectedId={selectedId} page={page} canCreate={user?.role === 'admin'} />
         <WorkspaceSearch key={`${path}:${scope}`} scope={scope} targetId={selectedId} />
-        <ProjectFacts key={selectedId ?? ''} targetId={selectedId} project={project} suiteCount={suiteCount} />
+        <ProjectFacts key={`${selectedId ?? ''}:${boardRevision}`} targetId={selectedId} project={project} suiteCount={suiteCount} />
         <nav className="workspace-nav" aria-label="主导航">
           {links.map(({ title, Icon, destination, active }) => <Link key={title} {...destination} activeOptions={{ exact: true }} aria-current={active ? 'page' : undefined} data-selected={active} aria-label={title} title={title}><Icon /><span>{title}</span></Link>)}
         </nav>

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { isIP } from 'node:net';
 import { z, ZodError } from 'zod';
 import { projectRepositoryDetails, projectSetupDefaults, displayRepositoryPath } from './project-setup.js';
-import { boardBatch } from './request-board.js';
+import { boardBatch, resultColumns } from './request-board.js';
 import { CloudStore, digest } from './CloudStore.js';
 import { ReportStore } from './ReportStore.js';
 import { TestPlanStore } from './TestPlanStore.js';
@@ -435,6 +435,15 @@ export function createCloudServer(options: CloudServerOptions) {
     const options = z.object({ pending: size, running: size, passed: size, failed: size, other: size,
       search: z.string().max(200).default(''), targetId: idSchema.optional() }).parse(query(req));
     return store.requestBoard(options, options.search.trim(), options.targetId ?? '');
+  });
+  app.delete('/api/board/columns/:column', (req) => {
+    const who = team(req, 'operator');
+    const { column } = z.object({ column: z.enum(resultColumns) }).parse(req.params);
+    const { targetId, search } = z.object({ targetId: idSchema.optional(), search: z.string().trim().max(200).default('') })
+      .strict().parse(query(req));
+    const deleted = store.clearBoardColumn(column, { targetId, search }, who.name, ids => plans.preserveClearedRunResults(ids));
+    reports.purgeClearedReports();
+    return { deleted };
   });
   app.get('/api/requests', (req) => {
     const who = team(req),

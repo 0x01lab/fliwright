@@ -75,6 +75,7 @@ const TeamContext = createContext<{
   user?: CloudUser;
   directory: ProjectDirectory;
   workers: ReturnType<typeof useData<WorkerStatusResponse[]>>;
+  refreshBoardTotals: () => void;
 } | null>(null);
 type Detail = Omit<TestRequest, 'target' | 'attempts'> & {
   attempts: ExecutionAttempt[];
@@ -211,6 +212,7 @@ function Layout({
   );
   const directory = useData<Project[]>('/api/projects', 10000, !shared);
   const workers = useData<WorkerStatusResponse[]>('/api/workers', 3000, !shared);
+  const [boardRevision, setBoardRevision] = useState(0);
   const targetId = useWorkspaceProjectId();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -254,14 +256,14 @@ function Layout({
       <a className="absolute -top-16 left-3 z-50 rounded-md bg-card px-4 py-2 shadow-lg transition-all focus:top-3" href="#content" data-ui="skip">
         跳至内容
       </a>
-      <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} theme={theme} boardRevision={boardRevision} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <WorkspaceAlerts theme={theme} workerWarning={showWorkerAlert && (
         <WorkspaceWarning name="worker-connection-alert" action={
           <Link to="/workers" search={{ targetId }}>{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
         }>暂无正常连接的 Worker</WorkspaceWarning>
       )}>
         <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
-          <TeamContext.Provider value={{ user: me, directory, workers }}>
+          <TeamContext.Provider value={{ user: me, directory, workers, refreshBoardTotals: () => setBoardRevision(version => version + 1) }}>
             <CloudPageSelection.Provider value={pageSelection}>{children}</CloudPageSelection.Provider>
           </TeamContext.Provider>
         </main>
@@ -1412,6 +1414,10 @@ function reportListSearch(search: Record<string, unknown>) {
 function redirectScopedBoard({ search }: { search: { targetId?: string; search?: string } }) {
   if (search.targetId) throw redirect({ ...boardDestination(search.targetId, search.search), replace: true });
 }
+function QueueBoardPage() {
+  const { user, refreshBoardTotals } = useContext(TeamContext)!;
+  return <QueueBoard onCleared={user?.role === 'operator' || user?.role === 'admin' ? refreshBoardTotals : undefined} />;
+}
 const planListRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
   const { projectId } = planListRoute.useParams();
   return <TestPlans key={projectId} projectId={projectId} />;
@@ -1445,7 +1451,7 @@ const routeTree = rootRoute.addChildren([
     path: '/',
     staticData: { workspacePage: 'board' },
     beforeLoad: redirectScopedBoard,
-    component: QueueBoard,
+    component: QueueBoardPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1457,14 +1463,14 @@ const routeTree = rootRoute.addChildren([
     path: '/runs',
     staticData: { workspacePage: 'board' },
     beforeLoad: redirectScopedBoard,
-    component: QueueBoard,
+    component: QueueBoardPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/queue',
     staticData: { workspacePage: 'board' },
     beforeLoad: redirectScopedBoard,
-    component: QueueBoard,
+    component: QueueBoardPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1509,7 +1515,7 @@ const routeTree = rootRoute.addChildren([
         },
         component: ProjectsPage,
       }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'kanban', staticData: { workspacePage: 'board' }, component: QueueBoard }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'kanban', staticData: { workspacePage: 'board' }, component: QueueBoardPage }),
       createRoute({ getParentRoute: () => projectRoute, path: 'reports', staticData: { workspacePage: 'reports' }, validateSearch: reportListSearch, component: Reports }),
       createRoute({ getParentRoute: () => projectRoute, path: 'testcases', staticData: { workspacePage: 'cases', splitWorkspace: true }, component: () => <ProjectsPage view="tests" /> }),
     ]),

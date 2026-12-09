@@ -4,15 +4,18 @@ import {
   useSearch,
 } from '@tanstack/react-router';
 import { Clock3 } from 'lucide-react';
+import { toast } from 'sonner';
 import {
   boardBatch,
   type BoardSnapshot,
+  type ResultColumn,
   type TestColumn,
 } from '../request-board.js';
 import { TestBoard } from './TestBoard.js';
 import { useWorkspaceProjectId } from './ProjectNavigation.js';
-import { useData } from './data.js';
+import { api, useData } from './data.js';
 import { Button } from './components/ui/button.js';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/ui/dialog.js';
 
 type Depths = Partial<Record<TestColumn, number>>;
 type BoardPosition = {
@@ -26,10 +29,12 @@ function QueueLanes({
   search,
   targetId,
   locationKey,
+  onCleared,
 }: {
   search: string;
   targetId: string;
   locationKey: string;
+  onCleared?: () => void;
 }) {
   const [position] = useState<BoardPosition>(
     () => positions.get(locationKey) ?? { depths: {}, left: 0, tops: {} },
@@ -50,6 +55,27 @@ function QueueLanes({
   const host = useRef<HTMLDivElement>(null);
   const restored = useRef(false);
   const snapshot = data ?? retained.current;
+  const [clearColumn, setClearColumn] = useState<{ id: ResultColumn; title: string }>();
+  const clearTrigger = useRef<HTMLElement | null>(null);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState('');
+  async function confirmClear() {
+    if (!clearColumn || clearing) return;
+    setClearing(true);
+    setClearError('');
+    const scope = new URLSearchParams({ ...(targetId && { targetId }), ...(search && { search }) });
+    try {
+      const { deleted } = await api<{ deleted: number }>(`/api/board/columns/${clearColumn.id}?${scope}`, 'DELETE');
+      setClearColumn(undefined);
+      reload();
+      onCleared?.();
+      toast.success(deleted ? `已清空 ${deleted} 条测试任务记录` : '列表已为空');
+    } catch (error) {
+      setClearError(error instanceof Error ? error.message : '清空列表失败');
+    } finally {
+      setClearing(false);
+    }
+  }
   useLayoutEffect(() => {
     if (!data) return;
     retained.current = data;
@@ -127,7 +153,31 @@ function QueueLanes({
         loading={!snapshot && !error}
         unavailable={!snapshot && !!error}
         filtered={!!(search || targetId)}
+        onClear={onCleared && ((id, title, trigger) => {
+          clearTrigger.current = trigger;
+          setClearError('');
+          setClearColumn({ id, title });
+        })}
       />
+      <Dialog open={!!clearColumn} onOpenChange={open => { if (!open && !clearing) setClearColumn(undefined); }}>
+        {clearColumn && <DialogContent onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (clearTrigger.current?.isConnected) clearTrigger.current.focus();
+          else host.current?.querySelector<HTMLElement>('[data-ui=test-board-scroll]')?.focus();
+        }}>
+          <DialogHeader>
+            <DialogTitle>清空「{clearColumn.title}」列表</DialogTitle>
+            <DialogDescription>
+              将永久删除{targetId ? '当前项目' : '所有项目'}中该列{search.trim() ? '符合当前搜索条件的' : '的全部'}任务记录及其回放证据。此操作无法撤销。
+            </DialogDescription>
+          </DialogHeader>
+          {clearError && <p role="alert" className="text-destructive">{clearError}</p>}
+          <DialogFooter>
+            <Button variant="outline" disabled={clearing} onClick={() => setClearColumn(undefined)}>取消</Button>
+            <Button variant="destructive" disabled={clearing} onClick={() => void confirmClear()}>{clearing ? '清空中…' : '确认清空'}</Button>
+          </DialogFooter>
+        </DialogContent>}
+      </Dialog>
       <footer className="board-status" aria-label="看板状态">
         <span className="sync-state" data-state={error ? 'error' : updatedAt ? 'ready' : 'loading'}>
           <i aria-hidden="true" />{error ? '刷新失败' : updatedAt ? '自动刷新' : '同步中…'}
@@ -138,7 +188,7 @@ function QueueLanes({
   );
 }
 
-export function QueueBoard() {
+export function QueueBoard({ onCleared }: { onCleared?: () => void }) {
   const search = useSearch({ strict: false });
   const path = useLocation({ select: (l) => l.pathname });
   const query = search.search ?? '';
@@ -152,6 +202,7 @@ export function QueueBoard() {
         locationKey={key}
         search={query}
         targetId={targetId}
+        onCleared={onCleared}
       />
     </section>
   );

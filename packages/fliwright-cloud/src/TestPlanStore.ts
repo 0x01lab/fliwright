@@ -232,7 +232,7 @@ export class TestPlanStore {
       const id = String(row.check_id);
       const saved = read<PlanResult | SubmissionResult>(row);
       const entries = history.get(id) ?? [];
-      entries.push(saved.kind === 'request' ? this.automatedResult(saved) : saved);
+      entries.push(this.refreshEvidence(saved.kind === 'request' ? this.automatedResult(saved) : saved));
       history.set(id, entries);
     }
     const counts = { total: plan.checks.length, pending: 0, running: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, interrupted: 0 };
@@ -343,6 +343,18 @@ export class TestPlanStore {
     return { requests };
   }
 
+  /** Freeze the verdict of any plan check whose execution is about to be deleted. */
+  preserveClearedRunResults(requestIds: string[]): void {
+    const rows = this.store.db.prepare(`SELECT seq,data FROM test_cycle_results
+      WHERE json_extract(data,'$.kind')='request' AND json_extract(data,'$.requestId') IN (SELECT value FROM json_each(?))
+    `).all(JSON.stringify(requestIds));
+    const update = this.store.db.prepare('UPDATE test_cycle_results SET data=? WHERE seq=?');
+    for (const row of rows) {
+      const result = this.automatedResult(read<SubmissionResult>(row));
+      update.run(JSON.stringify({ ...result, requestId: undefined, executionAttemptId: undefined }), row.seq!);
+    }
+  }
+
   private automatedResult(saved: SubmissionResult): PlanResult {
     const request = this.store.getRequest(saved.requestId);
     const attempt = this.store.attempts(request.id).at(-1);
@@ -356,12 +368,15 @@ export class TestPlanStore {
       : statusByVerdict[request.verdict] ?? 'blocked';
     const note = outcome?.error ?? (request.state === 'cancelled' ? 'Execution cancelled'
       : request.state === 'infrastructure_failed' ? 'Execution infrastructure failed' : undefined);
-    return this.refreshEvidence({ kind: 'automated', author: saved.author, at: attempt?.finishedAt ?? saved.at,
+    return { kind: 'automated', author: saved.author, at: attempt?.finishedAt ?? saved.at,
       status, requestId: request.id, executionAttemptId: attempt?.attemptId, note,
-      retried: request.attempts > 1 });
+      retried: request.attempts > 1 };
   }
 
   private refreshEvidence(result: PlanResult): PlanResult {
+    if (result.requestId && !this.store.db.prepare('SELECT 1 FROM requests WHERE id=?').get(result.requestId)) {
+      return { ...result, requestId: undefined, executionAttemptId: undefined, replay: undefined };
+    }
     if (!result.executionAttemptId) return result;
     const attempt = this.store.attempt(result.executionAttemptId);
     const replay = attempt.bundleId ? this.reports.singleCaseReplay(attempt.bundleId) : undefined;
