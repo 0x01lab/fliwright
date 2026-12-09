@@ -12,8 +12,6 @@ import {
   Link,
   Outlet,
   redirect,
-  retainSearchParams,
-  stripSearchParams,
   RouterProvider,
   useLocation,
   useMatches,
@@ -43,7 +41,7 @@ import React, {
   useContext,
   type ReactNode,
 } from 'react';
-import type { ReportView } from '../ReportStore.js';
+import type { ReportView } from './api-contracts.js';
 import type {
   ExecutionAttempt,
   ExecutionWorker,
@@ -52,7 +50,8 @@ import type {
 } from '@fliwright/cloud-protocol';
 import { Icon, stageLabel } from './ui.js';
 import { Replay } from './Replay.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { CloudProviders, queryKeyForPath, useCoalescedRefetch, useResource } from './query.js';
 import { Devices, DeviceDetail, deviceFilters } from './Devices.js';
 import { Projects } from './Projects.js';
 import { TestPlans, TestPlanDetail, TestCyclePage, PlanReports, PlanReportPage, ProjectPlanPicker } from './TestPlans.js';
@@ -74,7 +73,7 @@ import { CloudPageSelection, currentCloudPage, useCloudPageDetails, type CloudPa
 const TeamContext = createContext<{
   user?: CloudUser;
   directory: ProjectDirectory;
-  workers: ReturnType<typeof useData<WorkerStatusResponse[]>>;
+  workers: ReturnType<typeof useResource<WorkerStatusResponse[]>>;
   refreshBoardTotals: () => void;
 } | null>(null);
 type Detail = Omit<TestRequest, 'target' | 'attempts'> & {
@@ -205,15 +204,15 @@ function Layout({
   children: ReactNode;
   shared?: boolean;
 }) {
-  const { data: me } = useData<CloudUser & { kind?: string }>(
+  const { data: me } = useResource<CloudUser & { kind?: string }>(
     '/api/me',
     0,
     !shared,
   );
-  const directory = useData<Project[]>('/api/projects', 10000, !shared);
-  const workers = useData<WorkerStatusResponse[]>('/api/workers', 3000, !shared);
+  const directory = useResource<Project[]>('/api/projects', 10000, !shared);
+  const workers = useResource<WorkerStatusResponse[]>('/api/workers', 3000, !shared);
   const [boardRevision, setBoardRevision] = useState(0);
-  const targetId = useWorkspaceProjectId();
+  const projectId = useWorkspaceProjectId();
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       return localStorage.getItem('cloud-theme') === 'light' ? 'light' : 'dark';
@@ -223,10 +222,8 @@ function Layout({
   });
   const path = useLocation({ select: (location) => location.pathname });
   const page = useMatches<AnyRouter, WorkspacePage>({ select: matches => matches.at(-1)?.staticData.workspacePage ?? 'other' });
-  const settingsView = useSearch({ strict: false, select: search => search.view === 'settings' });
-  const splitRoute = useMatches<AnyRouter, boolean>({ select: matches => matches.at(-1)?.staticData.splitWorkspace ?? false });
-  const splitWorkspace = splitRoute || (page === 'project' && settingsView);
-  const isReportPage = /^\/(shared\/)?reports\/[^/]/.test(path);
+  const splitWorkspace = useMatches<AnyRouter, boolean>({ select: matches => matches.at(-1)?.staticData.splitWorkspace ?? false });
+  const isReportPage = /^\/(shared\/)?(reports|run-reports)\/[^/]/.test(path);
   const contentSpacing = page === 'reports' && !isReportPage ? '' :
     `px-4 max-sm:px-3 ${isReportPage ? 'gap-2 pt-2' : 'gap-3 pt-4 max-sm:pt-3'}`;
   const showWorkerAlert = !shared && path !== '/workers' && !workers.error &&
@@ -256,10 +253,10 @@ function Layout({
       <a className="absolute -top-16 left-3 z-50 rounded-md bg-card px-4 py-2 shadow-lg transition-all focus:top-3" href="#content" data-ui="skip">
         跳至内容
       </a>
-      <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} theme={theme} boardRevision={boardRevision} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} projectId={projectId} theme={theme} boardRevision={boardRevision} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <WorkspaceAlerts theme={theme} workerWarning={showWorkerAlert && (
         <WorkspaceWarning name="worker-connection-alert" action={
-          <Link to="/workers" search={{ targetId }}>{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
+          <Link to="/workers">{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
         }>暂无正常连接的 Worker</WorkspaceWarning>
       )}>
         <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
@@ -273,8 +270,8 @@ function Layout({
 }
 
 function Overview() {
-  const {data,error}=useData<{items: BoardRequest[];total:number;queue:string[]}>('/api/requests?limit=8',3000);
-  const {data:targets}=useData<Array<Pick<Project, 'id' | 'name'>>>('/api/targets');
+  const {data,error}=useResource<{items: BoardRequest[];total:number;queue:string[]}>('/api/requests?limit=8',3000);
+  const {data:targets}=useResource<Array<Pick<Project, 'id' | 'name'>>>('/api/projects');
   const workers = useContext(TeamContext)!.workers.data;
   return <><PageTitle title="运行概览" eyebrow="TEAM OVERVIEW"/>
       <div className="grid grid-cols-4 gap-3 max-[900px]:grid-cols-2 max-sm:gap-2.5 [&>div>span]:text-xs [&>div>span]:text-muted-foreground [&_strong]:text-2xl [&_strong]:font-semibold [&_strong]:tabular-nums" data-ui="stats">
@@ -311,23 +308,23 @@ function Overview() {
       <OverviewActivity workers={workers} /><h2>最近运行</h2><ErrorBox error={error}/><TestBoard items={data?.items ?? []} queue={data?.queue ?? []} targets={targets ?? []} loading={!data && !error}/></>;
 }
 function Reports() {
-  const targetId = useWorkspaceProjectId();
+  const projectId = useWorkspaceProjectId();
   const { planId } = useSearch({ strict: false });
-  return <PlanReports key={`${targetId ?? ''}/${planId ?? ''}`} projectId={targetId} planId={planId} />;
+  return <PlanReports key={`${projectId ?? ''}/${planId ?? ''}`} projectId={projectId} planId={planId} />;
 }
 
 function ExecutionReports() {
-  const targetId = useWorkspaceProjectId();
-  return <ReportList key={targetId ?? ''} targetId={targetId} />;
+  const projectId = useWorkspaceProjectId();
+  return <ReportList key={projectId ?? ''} projectId={projectId} />;
 }
 
-function ReportList({ targetId }: { targetId?: string }) {
+function ReportList({ projectId }: { projectId?: string }) {
   const [offset, setOffset] = useState(0);
-  const params = new URLSearchParams({ offset: String(offset), ...(targetId && { targetId }) });
-  const { data, error, reload } = useData<{
+  const params = new URLSearchParams({ offset: String(offset), ...(projectId && { projectId }) });
+  const { data, error, reload } = useResource<{
     items: Array<{ id: string; title: string; sha: string; projectName: string; createdAt: number }>;
     hasMore: boolean;
-  }>(`/api/reports?${params}`, 5000);
+  }>(`/api/run-reports?${params}`, 5000);
   return <section className="project-directory min-w-0" aria-labelledby="report-list-heading" data-ui="report-list">
     <ListCard
       heading={<div className="flex items-center gap-2">
@@ -357,7 +354,7 @@ function ReportList({ targetId }: { targetId?: string }) {
           <TableBody>
             {data.items.map(report => <TableRow key={report.id} className="relative">
               <TableCell>
-                <Link to="/reports/$id" params={{ id: report.id }} search={{ targetId }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+                <Link to="/run-reports/$id" params={{ id: report.id }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                   <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
                   {report.title}
                 </Link>
@@ -461,10 +458,9 @@ function RequestAction({
 }
 function RequestDetail({ id }: { id: string }) {
   const navigate = useNavigate();
-  const targetId = useWorkspaceProjectId();
-  const { data: r, error, reload } = useData<Detail>(`/api/requests/${id}`, 2000);
+  const { data: r, error, reload } = useResource<Detail>(`/api/requests/${id}`);
   const latest = r?.attempts[r.attempts.length - 1];
-  const projectId = r?.input.targetId;
+  const projectId = r?.input.projectId;
   useCloudPageDetails({ pageType: 'test_run_detail', contextStatus: projectId ? 'ready' : error ? 'unavailable' : 'loading',
     projectId, requestId: id, executionAttemptId: latest?.attemptId, runStatus: r?.state,
     caseId: r?.selection?.caseId, title: r?.selection?.titlePath?.join(' › ').slice(0, 200),
@@ -479,7 +475,7 @@ function RequestDetail({ id }: { id: string }) {
   useEffect(() => {
     if (reportId)
       void navigate({
-        to: '/reports/$id',
+        to: '/run-reports/$id',
         params: { id: reportId },
         replace: true,
       });
@@ -487,7 +483,7 @@ function RequestDetail({ id }: { id: string }) {
   if (reportId) return <Empty>正在打开测试报告…</Empty>;
   return (
     <>
-      <PageBreadcrumb parents={[{ label: '执行看板', destination: boardDestination(targetId) }]}
+      <PageBreadcrumb parents={[{ label: '执行看板', destination: boardDestination(projectId) }]}
         current={<code title={id}>{id.slice(0, 12)}</code>} />
       <ErrorBox error={error} />
       {!r && !error && <Empty>正在加载任务状态…</Empty>}
@@ -504,7 +500,7 @@ function RequestDetail({ id }: { id: string }) {
                     </span>
                   </h1>
                   <p className="text-xs text-muted-foreground" data-ui="sub">
-                    {r.input.targetId} · {r.input.suite}
+                    {r.input.projectId} · {r.input.suite}
                   </p>
                 </div>
                 <div className="ml-auto flex flex-wrap items-center gap-2 max-[900px]:ml-0 max-[900px]:w-full" data-ui="sum-acts">
@@ -588,6 +584,7 @@ function RequestDiagnostics({
   panel?: 'run' | 'attempts' | 'events';
 }) {
   const id = r.id;
+  const refetch = useCoalescedRefetch();
   const latest = r.attempts[r.attempts.length - 1];
   const published = r.reports.filter((p) => p.state === 'published');
   const [events, setEvents] = useState<
@@ -606,6 +603,8 @@ function RequestDiagnostics({
     stream.onopen = () => setStreamState('已连接');
     stream.onerror = () => setStreamState('连接中断，正在重连');
     stream.onmessage = (e) => {
+      // Request events are the authoritative refresh signal for this run.
+      refetch({ queryKey: queryKeyForPath(`/api/requests/${id}`) });
       try {
         const value = JSON.parse(e.data);
         setEvents((old) =>
@@ -616,7 +615,7 @@ function RequestDiagnostics({
       } catch {}
     };
     return () => stream.close();
-  }, [id, panel]);
+  }, [id, panel, refetch]);
   return (
     <>
       {(!panel || panel === 'run') && (
@@ -631,7 +630,7 @@ function RequestDiagnostics({
               {published.map((report) => (
                 <Link
                   key={report.id}
-                  to="/reports/$id"
+                  to="/run-reports/$id"
                   params={{ id: report.id }}
                   aria-current={
                     report.id === currentReportId ? 'page' : undefined
@@ -652,7 +651,7 @@ function RequestDiagnostics({
               ['自动策略版本', String(r.autoPolicyRevision ?? '—')],
               ['替代任务', r.supersededBy ?? '—'],
               ['场景', r.input.scenario ?? '直接运行'],
-              ['应用 / 套件', `${r.input.targetId} / ${r.input.suite}`],
+              ['应用 / 套件', `${r.input.projectId} / ${r.input.suite}`],
               ['分支', r.input.source?.branch ?? '—'],
               ['Commit', r.input.commit],
               ['发起人', r.actor],
@@ -882,7 +881,7 @@ function ReportAttemptPicker({
               return (
                 <li key={JSON.stringify([testId, attemptId])} className="min-w-0">
                   <Link
-                    to={shared ? '/shared/reports/$id' : '/reports/$id'}
+                    to={shared ? '/shared/run-reports/$id' : '/run-reports/$id'}
                     params={{ id }}
                     search={({ planReportId }: { planReportId?: string }) => ({ testId, attemptId, planReportId })}
                     activeOptions={{ exact: true }}
@@ -919,12 +918,11 @@ function ReportContent({
   selection: ReturnType<typeof reportAttemptSearch>;
   shared?: boolean;
 }) {
-  const targetId = useWorkspaceProjectId();
   const [reportView, setReportView] = useState('tests');
   useEffect(() => setReportView('tests'), [testId, attemptId]);
-  const prefix = shared ? '/api/shared/reports' : '/api/reports';
-  const { data: r, error } = useData<ReportView>(`${prefix}/${id}`);
-  const { data: request, error: requestError, reload } = useData<Detail>(
+  const prefix = shared ? '/api/shared/run-reports' : '/api/run-reports';
+  const { data: r, error } = useResource<ReportView>(`${prefix}/${id}`);
+  const { data: request, error: requestError, reload } = useResource<Detail>(
     `/api/requests/${r?.requestId}`,
     2000,
     !shared && !!r,
@@ -935,7 +933,7 @@ function ReportContent({
     ? r?.tests.find((item) => item.testId === testId && item.attemptId === attemptId)
     : r?.tests[0];
   const missingAttempt = hasSelection && !attempt;
-  const projectId = request?.input.targetId;
+  const projectId = request?.input.projectId;
   const attemptOutcome = attempt?.result.attemptOutcome ?? attempt?.result.status ?? attempt?.result.testOutcome;
   const testOutcome = attempt?.result.testOutcome;
   const replayTest = attempt && { testId: attempt.testId, testAttemptId: attempt.attemptId,
@@ -961,9 +959,9 @@ function ReportContent({
     <>
       {!shared && <PageBreadcrumb
         parents={planReportId ? [
-          { label: '测试报告', destination: reportsDestination(targetId) },
-          { label: '计划报告', destination: { to: '/plan-reports/$reportId', params: { reportId: planReportId }, search: { targetId } } },
-        ] : [{ label: '执行看板', destination: boardDestination(targetId) }]}
+          { label: '测试报告', destination: reportsDestination(projectId) },
+          { label: '计划报告', destination: { to: '/plan-reports/$reportId', params: { reportId: planReportId } } },
+        ] : [{ label: '执行看板', destination: boardDestination(projectId) }]}
         current={r?.manifest.runId ?? id}
       />}
       <header className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5" data-ui="report-header">
@@ -1088,9 +1086,9 @@ function Shares({ id }: { id: string }) {
     data: shares,
     error: loadError,
     reload,
-  } = useData<
+  } = useResource<
     Array<{ id: string; expiresAt: number; revoked: number; sensitive: number }>
-  >(`/api/reports/${id}/shares`);
+  >(`/api/run-reports/${id}/shares`);
   const [url, setUrl] = useState(''),
     [error, setError] = useState(''),
     [sensitive, setSensitive] = useState(false),
@@ -1098,7 +1096,7 @@ function Shares({ id }: { id: string }) {
   async function create() {
     try {
       const share = await api<{ url: string }>(
-        `/api/reports/${id}/shares`,
+        `/api/run-reports/${id}/shares`,
         'POST',
         { ttlMs: days * 86400000, sensitive },
       );
@@ -1343,25 +1341,59 @@ function Shell() {
 
 const rootRoute = createRootRoute({
   component: Shell,
-  search: { middlewares: [retainSearchParams(['targetId'])] },
-  validateSearch: (search: Record<string, unknown>): { search?: string; createProject?: boolean; view?: string; v?: string; q?: string; state?: string; targetId?: string } => ({
-    view: typeof search.view === 'string' ? search.view : undefined,
-    v: typeof search.v === 'string' ? search.v : undefined,
-    q: typeof search.q === 'string' ? search.q.slice(0,200) : undefined,
-    state: typeof search.state === 'string' ? search.state : undefined,
-    targetId: typeof search.targetId === 'string' ? search.targetId : undefined,
-    createProject: search.createProject === true ? true : undefined,
-    search:
-      typeof search.search === 'string'
-        ? search.search.slice(0, 200)
-        : undefined,
-  }),
   notFoundComponent: () => (
     <Empty>
       页面不存在。<Link to="/">返回看板</Link>
     </Empty>
   ),
 });
+
+function boardSearch(search: Record<string, unknown>) {
+  return { search: typeof search.search === 'string' ? search.search.slice(0, 200) : undefined };
+}
+function legacyBoardSearch(search: Record<string, unknown>) {
+  return {
+    ...boardSearch(search),
+    targetId: typeof search.targetId === 'string' ? search.targetId : undefined,
+  };
+}
+function directorySearch(search: Record<string, unknown>) {
+  return {
+    q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined,
+    createProject: search.createProject === true ? true : undefined,
+  };
+}
+function projectSearch(search: Record<string, unknown>) {
+  return {
+    v: typeof search.v === 'string' ? search.v : undefined,
+    q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined,
+    state: typeof search.state === 'string' ? search.state : undefined,
+    createProject: search.createProject === true ? true : undefined,
+  };
+}
+function legacyProjectViewSearch(search: Record<string, unknown>) {
+  return {
+    ...projectSearch(search),
+    view: typeof search.view === 'string' ? search.view : undefined,
+  };
+}
+function planReportSearch(search: Record<string, unknown>) {
+  return { planId: typeof search.planId === 'string' ? search.planId : undefined };
+}
+function legacyReportListSearch(search: Record<string, unknown>) {
+  return {
+    ...planReportSearch(search),
+    targetId: typeof search.targetId === 'string' ? search.targetId : undefined,
+  };
+}
+function redirectScopedBoard({ search }: { search: { targetId?: string; search?: string } }) {
+  if (search.targetId) throw redirect({ ...boardDestination(search.targetId, search.search), replace: true });
+}
+function redirectLegacyBoard({ search }: { search: { targetId?: string; search?: string } }) {
+  redirectScopedBoard({ search });
+  throw redirect({ to: '/runs', search: { search: search.search }, replace: true });
+}
+
 const requestRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/requests/$id',
@@ -1370,25 +1402,41 @@ const requestRoute = createRoute({
     return <RequestDetail key={id} id={id} />;
   },
 });
-const reportRoute = createRoute({
+const runReportRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/reports/$id',
+  path: '/run-reports/$id',
   staticData: { workspacePage: 'reports' },
   validateSearch: reportAttemptSearch,
-  component: function ReportPage() {
-    const { id } = reportRoute.useParams();
-    const selection = reportRoute.useSearch();
+  component: function RunReportPage() {
+    const { id } = runReportRoute.useParams();
+    const selection = runReportRoute.useSearch();
     return <ReportContent key={id} id={id} selection={selection} />;
   },
 });
-const sharedReportRoute = createRoute({
+const legacyRunReportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reports/$id',
+  validateSearch: reportAttemptSearch,
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: '/run-reports/$id', params, search, replace: true });
+  },
+});
+const sharedRunReportRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/shared/run-reports/$id',
+  validateSearch: reportAttemptSearch,
+  component: function SharedRunReportPage() {
+    const { id } = sharedRunReportRoute.useParams();
+    const selection = sharedRunReportRoute.useSearch();
+    return <ReportContent key={id} id={id} selection={selection} shared />;
+  },
+});
+const legacySharedReportRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/shared/reports/$id',
   validateSearch: reportAttemptSearch,
-  component: function SharedReportPage() {
-    const { id } = sharedReportRoute.useParams();
-    const selection = sharedReportRoute.useSearch();
-    return <ReportContent key={id} id={id} selection={selection} shared />;
+  beforeLoad: ({ params, search }) => {
+    throw redirect({ to: '/shared/run-reports/$id', params, search, replace: true });
   },
 });
 function ProjectsPage({ view }: { view?: ProjectView } = {}) {
@@ -1402,21 +1450,19 @@ function ProjectsPage({ view }: { view?: ProjectView } = {}) {
 const projectsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects',
+  validateSearch: directorySearch,
 });
 const projectRoute = createRoute({
   getParentRoute: () => projectsRoute,
   path: '$projectId',
-  search: { middlewares: [stripSearchParams<{ targetId?: string }>(['targetId'])] },
+  validateSearch: projectSearch,
 });
-function reportListSearch(search: Record<string, unknown>) {
-  return { planId: typeof search.planId === 'string' ? search.planId : undefined };
-}
-function redirectScopedBoard({ search }: { search: { targetId?: string; search?: string } }) {
-  if (search.targetId) throw redirect({ ...boardDestination(search.targetId, search.search), replace: true });
-}
 function QueueBoardPage() {
   const { user, refreshBoardTotals } = useContext(TeamContext)!;
   return <QueueBoard onCleared={user?.role === 'operator' || user?.role === 'admin' ? refreshBoardTotals : undefined} />;
+}
+function ProjectSectionPage({ view }: { view: ProjectView }) {
+  return <ProjectsPage view={view} />;
 }
 const planListRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
   const { projectId } = planListRoute.useParams();
@@ -1430,18 +1476,50 @@ const planCycleRoute = createRoute({ getParentRoute: () => projectRoute, path: '
   const { projectId, planId, cycleId } = planCycleRoute.useParams();
   return <TestCyclePage key={cycleId} projectId={projectId} planId={planId} cycleId={cycleId} />;
 } });
+const planReportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/plan-reports',
+  validateSearch: planReportSearch,
+  staticData: { workspacePage: 'reports' },
+  component: Reports,
+});
 const planReportRoute = createRoute({ getParentRoute: () => rootRoute, path: '/plan-reports/$reportId', staticData: { workspacePage: 'reports' }, component: () => {
   const { reportId } = planReportRoute.useParams();
   return <PlanReportPage key={reportId} id={reportId} />;
 } });
+const legacyPlanReportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reports',
+  validateSearch: legacyReportListSearch,
+  beforeLoad: ({ search }) => {
+    if (search.targetId) throw redirect({ ...reportsDestination(search.targetId), search: { planId: search.planId }, replace: true });
+    throw redirect({ to: '/plan-reports', search: { planId: search.planId }, replace: true });
+  },
+});
+const runReportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/run-reports',
+  staticData: { workspacePage: 'reports' },
+  component: ExecutionReports,
+});
+const legacyExecutionReportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/execution-reports',
+  beforeLoad: () => {
+    throw redirect({ to: '/run-reports', replace: true });
+  },
+});
 const webMcpConfirmationRoute = createRoute({ getParentRoute: () => rootRoute, path: '/webmcp/confirm/$draftId', component: () => {
   const { draftId } = webMcpConfirmationRoute.useParams();
   return <WebMcpConfirmationPage key={draftId} draftId={draftId} />;
 } });
 const routeTree = rootRoute.addChildren([
+  planReportsRoute,
   planReportRoute,
+  legacyPlanReportsRoute,
   webMcpConfirmationRoute,
-  createRoute({ getParentRoute: () => rootRoute, path: '/execution-reports', staticData: { workspacePage: 'reports' }, component: ExecutionReports }),
+  runReportsRoute,
+  legacyExecutionReportsRoute,
   createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans' }, component: () => {
     const { directory } = useContext(TeamContext)!;
     return <ProjectPlanPicker projects={directory.data} error={directory.error} />;
@@ -1449,9 +1527,8 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',
-    staticData: { workspacePage: 'board' },
-    beforeLoad: redirectScopedBoard,
-    component: QueueBoardPage,
+    validateSearch: legacyBoardSearch,
+    beforeLoad: redirectLegacyBoard,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1462,25 +1539,15 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: '/runs',
     staticData: { workspacePage: 'board' },
+    validateSearch: legacyBoardSearch,
     beforeLoad: redirectScopedBoard,
     component: QueueBoardPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/queue',
-    staticData: { workspacePage: 'board' },
-    beforeLoad: redirectScopedBoard,
-    component: QueueBoardPage,
-  }),
-  createRoute({
-    getParentRoute: () => rootRoute,
-    path: '/reports',
-    validateSearch: reportListSearch,
-    staticData: { workspacePage: 'reports' },
-    beforeLoad: ({ search }) => {
-      if (search.targetId) throw redirect({ ...reportsDestination(search.targetId), search: { planId: search.planId }, replace: true });
-    },
-    component: Reports,
+    validateSearch: legacyBoardSearch,
+    beforeLoad: redirectLegacyBoard,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1506,25 +1573,41 @@ const routeTree = rootRoute.addChildren([
       createRoute({
         getParentRoute: () => projectRoute,
         path: '/',
+        validateSearch: legacyProjectViewSearch,
         staticData: { workspacePage: 'project' },
         beforeLoad: ({ params, search }) => {
-          if (activeProjectView(search.view) === 'tests') {
-            const { v, q, createProject } = search;
-            throw redirect({ to: '/projects/$projectId/testcases', params, search: { v, q, createProject }, replace: true });
-          }
+          const view = activeProjectView(search.view);
+          const { v, q, state, createProject } = search;
+          const to = view === 'tests' ? '/projects/$projectId/testcases'
+            : view === 'scenarios' ? '/projects/$projectId/scenarios'
+              : view === 'runs' ? '/projects/$projectId/runs'
+                : view === 'scans' ? '/projects/$projectId/scans'
+                  : '/projects/$projectId/settings';
+          throw redirect({ to, params, search: { v, q, state, createProject }, replace: true });
         },
-        component: ProjectsPage,
       }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'kanban', staticData: { workspacePage: 'board' }, component: QueueBoardPage }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'reports', staticData: { workspacePage: 'reports' }, validateSearch: reportListSearch, component: Reports }),
-      createRoute({ getParentRoute: () => projectRoute, path: 'testcases', staticData: { workspacePage: 'cases', splitWorkspace: true }, component: () => <ProjectsPage view="tests" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'kanban', staticData: { workspacePage: 'board' }, validateSearch: boardSearch, component: QueueBoardPage }),
+      createRoute({
+        getParentRoute: () => projectRoute, path: 'reports', validateSearch: planReportSearch,
+        beforeLoad: ({ params, search }) => {
+          throw redirect({ to: '/projects/$projectId/plan-reports', params, search, replace: true });
+        },
+      }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'plan-reports', staticData: { workspacePage: 'reports' }, validateSearch: planReportSearch, component: Reports }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'testcases', staticData: { workspacePage: 'cases', splitWorkspace: true, projectView: 'tests' }, component: () => <ProjectSectionPage view="tests" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'scenarios', staticData: { workspacePage: 'project', projectView: 'scenarios' }, component: () => <ProjectSectionPage view="scenarios" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'runs', staticData: { workspacePage: 'project', projectView: 'runs' }, component: () => <ProjectSectionPage view="runs" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'scans', staticData: { workspacePage: 'project', projectView: 'scans' }, component: () => <ProjectSectionPage view="scans" /> }),
+      createRoute({ getParentRoute: () => projectRoute, path: 'settings', staticData: { workspacePage: 'project', splitWorkspace: true, projectView: 'settings' }, component: () => <ProjectSectionPage view="settings" /> }),
     ]),
   ]),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/targets',
-    staticData: { workspacePage: 'directory' },
-    component: ProjectsPage,
+    validateSearch: directorySearch,
+    beforeLoad: ({ search }) => {
+      throw redirect({ to: '/projects', search, replace: true });
+    },
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -1532,8 +1615,10 @@ const routeTree = rootRoute.addChildren([
     component: ShareExchange,
   }),
   requestRoute,
-  reportRoute,
-  sharedReportRoute,
+  runReportRoute,
+  legacyRunReportRoute,
+  sharedRunReportRoute,
+  legacySharedReportRoute,
 ]);
 
 export function createCloudRouter(
@@ -1546,6 +1631,7 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     workspacePage?: WorkspacePage;
     splitWorkspace?: boolean;
+    projectView?: ProjectView;
   }
   interface Register {
     router: ReturnType<typeof createCloudRouter>;
@@ -1554,5 +1640,9 @@ declare module '@tanstack/react-router' {
 
 export function App() {
   const [router] = useState(createCloudRouter);
-  return <RouterProvider router={router} />;
+  return (
+    <CloudProviders>
+      <RouterProvider router={router} />
+    </CloudProviders>
+  );
 }

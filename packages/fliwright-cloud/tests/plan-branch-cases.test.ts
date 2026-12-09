@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TestPlanEditor } from '../src/web/TestPlanEditor.js';
+import { CloudProviders } from '../src/web/query.js';
 import type { PlanRevision } from '../src/PlanScope.js';
 import type { TestPlanDefinition } from '../src/test-plan-contracts.js';
 
@@ -32,7 +33,7 @@ beforeEach(() => {
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
-const mount = () => act(async () => root.render(React.createElement(TestPlanEditor, { projectId: 'app', plan, done: vi.fn(), cancel: vi.fn() })));
+const mount = () => act(async () => root.render(React.createElement(CloudProviders, null, React.createElement(TestPlanEditor, { projectId: 'app', plan, done: vi.fn(), cancel: vi.fn() }))));
 const button = (text: string) => [...container.querySelectorAll('button')].find(el => el.textContent?.includes(text));
 const checkbox = (text: string) => [...container.querySelectorAll('label')].find(el => el.textContent?.includes(text))?.querySelector<HTMLInputElement>('input[type=checkbox]');
 const click = (el: HTMLElement | null | undefined) => act(async () => { expect(el).toBeTruthy(); el!.click(); });

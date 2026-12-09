@@ -3,18 +3,19 @@ import { Alert } from './components/ui/alert.js';
 import { Card } from './components/ui/card.js';
 import { ListCard } from './ListCard.js';
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { activeProjectView, matchesProject, ProjectNavigation, projectViewDestination, projectViews, type ProjectView } from './ProjectNavigation.js';
+import { matchesProject, ProjectNavigation, projectViewDestination, projectViews, type ProjectView } from './ProjectNavigation.js';
 import type { ProjectDirectory } from './WorkspaceHeader.js';
 import { gitLabCaseLinks, repoPath } from './project-identity.js';
 import { FolderGit2, GitBranch, GitCommitHorizontal, Plus, Play, ScanLine, ChevronRight, ArrowUpRight, Check, X, Clock3, LoaderCircle, CircleHelp, Trash2 } from 'lucide-react';
 import type { CatalogScan, Project, TestCatalog, TestRequest } from '@fliwright/cloud-protocol';
 import type { CatalogScanQueueReason, CatalogScanRecord } from '../catalog-scan-status.js';
-import type { CloudStore } from '../CloudStore.js';
+import type { CaseRuns } from './api-contracts.js';
 import { ProjectWorkerEditor, ProjectWorkers, useProjectWorkers } from './ProjectWorkers.js';
 import { ProjectSecureFiles } from './ProjectSecureFiles.js';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { projectRepositoryDetails, projectSetupDefaults } from '../project-setup.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { useCloudPageDetails } from './webmcp-page-context.js';
 import { Input } from './components/ui/input.js';
 import { Button } from './components/ui/button.js';
@@ -198,10 +199,10 @@ export function Projects({ directory, role, view, createRequested = false, creat
   return <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
     {error && <Alert asChild variant="destructive"><p role="alert">{error}<Button variant="ghost" onClick={reload}>重试</Button></p></Alert>}
     {!projects && !error && <p role="status" className="p-6 text-muted-foreground">正在加载项目…</p>}
-    {projects && (selected ? <ProjectDetail key={selected.id} project={selected} role={role ?? 'member'} tab={view ?? activeProjectView(search.view)} changed={() => void refreshProjects()} /> : <section className="project-directory" aria-labelledby="project-directory-heading">
+    {projects && (selected ? <ProjectDetail key={selected.id} project={selected} role={role ?? 'member'} tab={view ?? 'tests'} changed={() => void refreshProjects()} /> : <section className="project-directory" aria-labelledby="project-directory-heading">
       <ListCard
         pageHeading
-        heading={<h1 id="project-directory-heading" className="text-sm">{search.view === 'tests' && !projectId ? '测试用例' : '项目目录'} <span className="lane-count">{matching.length}</span></h1>}
+        heading={<h1 id="project-directory-heading" className="text-sm">项目目录 <span className="lane-count">{matching.length}</span></h1>}
         controls={role === 'admin' && <Button variant="outline" aria-label="创建项目" onClick={() => setCreating(true)}><Plus />创建项目</Button>}
       >
         {projectId ? <EmptyState title="项目不存在" action={<Link to="/projects" search={{}}>所有项目</Link>} /> : !projects.length ? <EmptyState title="暂无项目">{role !== 'admin' && '请联系管理员创建项目。'}</EmptyState> : matching.length ? (
@@ -225,7 +226,6 @@ export function Projects({ directory, role, view, createRequested = false, creat
 }
 
 type RunSelection = { suite: string; caseId?: string; title: string };
-type CaseRuns = ReturnType<CloudStore['latestCaseRuns']>;
 type CatalogCase = TestCatalog['suites'][number]['cases'][number];
 type CaseDetail = { catalog: TestCatalog; suite: string; item: CatalogCase };
 type ProjectDialog = 'scan' | 'delete' | 'scenario' | null;
@@ -292,7 +292,7 @@ function CaseDetailsPanel({ detail, project, recent, runsLoaded, runsError, retr
         </section>
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-card px-4 py-3 max-sm:pb-[max(.75rem,env(safe-area-inset-bottom))] [&_button]:max-sm:min-h-9 [&_a]:max-sm:min-h-9">
-        {recent && <Button variant="outline" asChild><Link to="/requests/$id" params={{ id: recent.id }} search={{ targetId: project.id }}>查看运行详情</Link></Button>}
+        {recent && <Button variant="outline" asChild><Link to="/requests/$id" params={{ id: recent.id }}>查看运行详情</Link></Button>}
         <Button disabled={!canRun} onClick={run}><Play />运行用例</Button>
       </footer>
   </>;
@@ -318,19 +318,19 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   const [dialog, setDialog] = useState<ProjectDialog>(null);
   const [selection, setSelection] = useState<RunSelection | null>(null);
   const [scenarioCatalog, setScenarioCatalog] = useState<TestCatalog>();
-  const { data: status, error: statusError, reload: reloadStatus } = useData<ProjectStatus>(`/api/projects/${project.id}/status`, 5000);
-  const { data: scans, error: scansError, reload: reloadScans } = useData<CatalogScanRecord[]>(`/api/projects/${project.id}/scans`, 5000);
-  const { data: catalogs, error: catalogsError, reload: reloadCatalogs } = useData<TestCatalog[]>(`/api/projects/${project.id}/catalogs`, 5000);
-  const { data: requests, error: historyError, reload: reloadRequests } = useData<{ items: TestRequest[] }>(`/api/requests?projectId=${encodeURIComponent(project.id)}&limit=100`, 5000);
+  const { data: status, error: statusError, reload: reloadStatus } = useResource<ProjectStatus>(`/api/projects/${project.id}/status`, 5000);
+  const { data: scans, error: scansError, reload: reloadScans } = useResource<CatalogScanRecord[]>(`/api/projects/${project.id}/scans`, 5000);
+  const { data: catalogs, error: catalogsError, reload: reloadCatalogs } = useResource<TestCatalog[]>(`/api/projects/${project.id}/catalogs`, 5000);
+  const { data: requests, error: historyError, reload: reloadRequests } = useResource<{ items: TestRequest[] }>(`/api/requests?projectId=${encodeURIComponent(project.id)}&limit=100`, 5000);
   const history = [...(requests?.items.filter(request => request.projectId === project.id) ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const readyCatalogs = [...(catalogs?.filter(item => item.configRevision === project.configRevision && item.status === 'ready') ?? [])].sort((a, b) => b.createdAt - a.createdAt);
   const current = readyCatalogs.find(item => item.catalogId === catalogId) ?? readyCatalogs[0];
-  const { data: caseRuns, error: caseRunError, reload: reloadCaseRuns } = useData<CaseRuns>(
+  const { data: caseRuns, error: caseRunError, reload: reloadCaseRuns } = useResource<CaseRuns>(
     `/api/projects/${project.id}/catalogs/${current?.catalogId}/case-runs`, 5000, Boolean(tab === 'tests' && current),
   );
   const detailCatalogId = caseDetail?.catalog.catalogId;
   const detailUsesDifferentCatalog = Boolean(detailCatalogId && detailCatalogId !== current?.catalogId);
-  const { data: otherCaseRuns, error: otherCaseRunError, reload: reloadOtherCaseRuns } = useData<CaseRuns>(
+  const { data: otherCaseRuns, error: otherCaseRunError, reload: reloadOtherCaseRuns } = useResource<CaseRuns>(
     `/api/projects/${project.id}/catalogs/${detailCatalogId}/case-runs`, 5000, detailUsesDifferentCatalog,
   );
   const detailRuns = detailUsesDifferentCatalog ? otherCaseRuns : caseRuns;
@@ -684,16 +684,16 @@ function RunHistory({ history, error, loading, retry }: { history: TestRequest[]
           <TableBody>
             {filtered.slice(0, limit).map(request => <TableRow key={request.id}>
               <TableCell className="wrap-anywhere">
-                <Link className="font-medium" to="/requests/$id" params={{ id: request.id }} search={{ targetId: request.input.targetId }}>{request.selection?.titlePath?.join(' › ') || request.input.suite}</Link>
+                <Link className="font-medium" to="/requests/$id" params={{ id: request.id }}>{request.selection?.titlePath?.join(' › ') || request.input.suite}</Link>
                 <p className="text-xs leading-[1.45] text-muted-foreground">{request.input.scenario ?? '直接运行'} · {request.source?.kind === 'push' ? 'GitLab Push' : '手动运行'}</p>
-                {request.supersededBy && <Link to="/requests/$id" params={{ id: request.supersededBy }} search={{ targetId: request.input.targetId }}>查看替代任务</Link>}
+                {request.supersededBy && <Link to="/requests/$id" params={{ id: request.supersededBy }}>查看替代任务</Link>}
               </TableCell>
               <TableCell><code title={request.input.commit}>{request.input.commit.slice(0, 10)}</code></TableCell>
               <TableCell><StatusBadge value={request.state === 'completed' ? request.verdict : request.state} /></TableCell>
               <TableCell className="whitespace-nowrap text-muted-foreground">{dateTime(request.createdAt)}</TableCell>
               <TableCell className="text-right">
                 <Button asChild size="icon" variant="ghost">
-                  <Link to="/requests/$id" params={{ id: request.id }} search={{ targetId: request.input.targetId }} aria-label={`查看任务 ${request.id}`}><ArrowUpRight className="size-4" /></Link>
+                  <Link to="/requests/$id" params={{ id: request.id }} aria-label={`查看任务 ${request.id}`}><ArrowUpRight className="size-4" /></Link>
                 </Button>
               </TableCell>
             </TableRow>)}

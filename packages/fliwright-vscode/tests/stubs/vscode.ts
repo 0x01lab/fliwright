@@ -196,8 +196,10 @@ export const workspace = {
     createDirectory(uri: Uri) {
       return fs.mkdir(uri.fsPath, { recursive: true });
     },
-    stat(uri: Uri) {
-      return fs.stat(uri.fsPath);
+    async stat(uri: Uri) {
+      const info = await fs.stat(uri.fsPath);
+      return { type: info.isFile() ? FileType.File : info.isDirectory() ? FileType.Directory : FileType.Unknown,
+        ctime: info.birthtimeMs, mtime: info.mtimeMs, size: info.size };
     },
     async readDirectory(uri: Uri) {
       const entries = await fs.readdir(uri.fsPath, { withFileTypes: true });

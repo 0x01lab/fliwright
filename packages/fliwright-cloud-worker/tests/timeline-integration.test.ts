@@ -19,7 +19,7 @@ it.skipIf(process.platform === 'win32')('records a real executor failure and res
   const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'http://localhost', proxySecret: 'proxy', publicationSecret: 'publication', users: {}, ciTokens: [], workerTokens: [{ workerId: 'mac', hash: createHash('sha256').update(token).digest('hex') }], minFreeBytes: 0 });
   const url = await server.listen({ host: '127.0.0.1', port: 0 });
   const client = new WorkerControlClient(url, token);
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'synthetic', 'timeline-integration');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'synthetic', 'timeline-integration');
   try {
     writeFileSync(join(root, 'package.json'), '{"type":"module"}');
     symlinkSync(fileURLToPath(new URL('../node_modules', import.meta.url)), join(root, 'node_modules'));

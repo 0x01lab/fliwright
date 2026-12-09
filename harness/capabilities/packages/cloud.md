@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "e278a44f94ea33dbcd59fd6f844b7ea8cdf24d69b927d497b6d0fd2839d310cb"
+source_fingerprint: "a363f691f6b009e08db21ea291a4b6d533b003206ec5be878c263c0bf1fa444c"
 generated: true
 ---
 
@@ -69,6 +69,20 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/config.ts`
 - `packages/fliwright-cloud/src/deployment.ts`
 - `packages/fliwright-cloud/src/device-events.ts`
+- `packages/fliwright-cloud/src/http/context.ts`
+- `packages/fliwright-cloud/src/http/dto.ts`
+- `packages/fliwright-cloud/src/http/guards.ts`
+- `packages/fliwright-cloud/src/http/request.ts`
+- `packages/fliwright-cloud/src/http/routes/devices.ts`
+- `packages/fliwright-cloud/src/http/routes/legacy.ts`
+- `packages/fliwright-cloud/src/http/routes/projects.ts`
+- `packages/fliwright-cloud/src/http/routes/requests.ts`
+- `packages/fliwright-cloud/src/http/routes/run-reports.ts`
+- `packages/fliwright-cloud/src/http/routes/service.ts`
+- `packages/fliwright-cloud/src/http/routes/static.ts`
+- `packages/fliwright-cloud/src/http/routes/worker-channel.ts`
+- `packages/fliwright-cloud/src/http/routes/workers.ts`
+- `packages/fliwright-cloud/src/http/types.ts`
 - `packages/fliwright-cloud/src/index.ts`
 - `packages/fliwright-cloud/src/main.ts`
 - `packages/fliwright-cloud/src/project-setup.ts`
@@ -103,6 +117,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/WorkspaceAlerts.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceHeader.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceSplit.tsx`
+- `packages/fliwright-cloud/src/web/api-contracts.ts`
 - `packages/fliwright-cloud/src/web/app.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/alert.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/badge.tsx`
@@ -129,6 +144,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/lib/utils.ts`
 - `packages/fliwright-cloud/src/web/main.tsx`
 - `packages/fliwright-cloud/src/web/project-identity.ts`
+- `packages/fliwright-cloud/src/web/query.tsx`
 - `packages/fliwright-cloud/src/web/replay-model.ts`
 - `packages/fliwright-cloud/src/web/scenario-builder.ts`
 - `packages/fliwright-cloud/src/web/ui.tsx`

@@ -12,7 +12,7 @@ import type { PlanRevision } from '../src/PlanScope.js';
 
 let root: Root;
 let container: HTMLDivElement;
-const streams: Array<{ url: string; close: ReturnType<typeof vi.fn> }> = [];
+const streams: Array<{ url: string; onmessage: ((event: { data: string }) => void) | null; close: ReturnType<typeof vi.fn> }> = [];
 let boardItems: BoardRequest[] = [];
 let role = 'member';
 let projects: Project[] = [];
@@ -26,7 +26,7 @@ let workerStatusError = false;
 let submissionError = '';
 let clearBoardError = '';
 let reportAttempts: ReportView['tests'] = [];
-let reports: Array<{ id: string; targetId: string; title: string }>;
+let reports: Array<{ id: string; projectId: string; title: string }>;
 const requestOverrides: Record<string, Record<string, unknown>> = {};
 const target = {
   id: 'app',
@@ -58,6 +58,7 @@ beforeEach(() => {
   vi.stubGlobal(
     'EventSource',
     class {
+      onmessage: ((event: { data: string }) => void) | null = null;
       close = vi.fn();
       constructor(public url: string) {
         streams.push(this);
@@ -94,35 +95,35 @@ beforeEach(() => {
       else if (/^\/api\/projects\/[^/]+\/catalogs$/.test(path)) data = catalogs.filter(catalog => catalog.projectId === path.split('/')[3]);
       else if (path === '/api/targets') data = projects.length ? projects.map(p => ({ ...p, suites: Object.keys(p.suites) })) : [target];
       else if (path === '/api/plan-reports') {
-        const targetId = url.searchParams.get('targetId');
+        const projectId = url.searchParams.get('projectId');
         const offset = Number(url.searchParams.get('offset'));
-        const matching = reports.filter(report => !targetId || report.targetId === targetId);
-        data = { items: matching.slice(offset, offset + 25).map(report => ({ id: report.id, projectId: report.targetId,
+        const matching = reports.filter(report => !projectId || report.projectId === projectId);
+        data = { items: matching.slice(offset, offset + 25).map(report => ({ id: report.id, projectId: report.projectId,
           planName: report.title, cycleName: 'RC2', conclusion: 'passed', counts: { total: 1, passed: 1 }, createdAt: 1,
         })), hasMore: matching.length > offset + 25 };
       }
       else if (path.startsWith('/api/plan-reports/')) {
         const report = reports.find(entry => path.endsWith(`/${entry.id}`))!;
         data = { id: report.id, author: 'Alice', createdAt: 1, summary: {
-          plan: { id: 'sprint', projectId: report.targetId, name: report.title, revision: 1, configurations: [], sources: [] },
+          plan: { id: 'sprint', projectId: report.projectId, name: report.title, revision: 1, configurations: [], sources: [] },
           cycle: { id: 'rc2', name: 'RC2', candidates: [] },
           conclusion: 'passed', counts: { total: 0, pending: 0, running: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, interrupted: 0 },
           items: [], coverage: [],
         } };
       }
-      else if (path === '/api/reports') {
-        const targetId = url.searchParams.get('targetId');
+      else if (path === '/api/run-reports') {
+        const projectId = url.searchParams.get('projectId');
         const offset = Number(url.searchParams.get('offset'));
-        const matching = reports.filter(report => !targetId || report.targetId === targetId);
+        const matching = reports.filter(report => !projectId || report.projectId === projectId);
         data = {
           items: matching.slice(offset, offset + 25).map(report => ({
-            ...report, projectName: report.targetId, sha: 'a'.repeat(40), createdAt: 1,
+            ...report, projectName: report.projectId, sha: 'a'.repeat(40), createdAt: 1,
           })),
           hasMore: matching.length > offset + 25,
         };
       }
       else if (path === '/api/board' || path === '/api/board/totals') {
-        const matching = boardItems.filter(r => (!url.searchParams.get('targetId') || r.input.targetId===url.searchParams.get('targetId')) && (!url.searchParams.get('search') || r.id.includes(url.searchParams.get('search')!)));
+        const matching = boardItems.filter(r => (!url.searchParams.get('projectId') || r.input.projectId===url.searchParams.get('projectId')) && (!url.searchParams.get('search') || r.id.includes(url.searchParams.get('search')!)));
         const lanes = boardColumns.map(lane => matching.filter(r => testColumn(r)===lane));
         const totals = Object.fromEntries(boardColumns.map((id, i) => [id, lanes[i].length]));
         data = path.endsWith('/totals') ? totals : {items: lanes.flatMap((items,i) => items.slice(0,Number(url.searchParams.get(boardColumns[i]) ?? boardBatch))),totals,queue:boardItems.filter(r=>r.state==='queued').map(r=>r.id).reverse()};
@@ -131,14 +132,14 @@ beforeEach(() => {
         if (clearBoardError) return { ok: false, json: async () => ({ error: clearBoardError }) };
         const count = boardItems.length;
         boardItems = boardItems.filter(item => testColumn(item) !== path.split('/').pop() ||
-          item.input.targetId !== url.searchParams.get('targetId') || !item.id.includes(url.searchParams.get('search') ?? ''));
+          item.input.projectId !== url.searchParams.get('projectId') || !item.id.includes(url.searchParams.get('search') ?? ''));
         data = { deleted: count - boardItems.length };
       }
       else if (path === '/api/operations')
         data = { storage: { freeBytes: 0, reservedBytes: 0 } };
       else if (path === '/api/share/exchange') {
         expect(window.location.hash).toBe('');
-        data = { url: '/shared/reports/bundle' };
+        data = { url: '/shared/run-reports/bundle' };
       } else if (path === '/api/requests' && options?.method === 'POST') {
         if (submissionError) return { ok: false, json: async () => ({ error: submissionError }) };
         data = { id: 'created' };
@@ -147,7 +148,7 @@ beforeEach(() => {
       else if (path === '/api/requests') {
         const matches = boardItems.filter((item) =>
           (!url.searchParams.get('state') || item.state === url.searchParams.get('state')) &&
-          (!url.searchParams.get('targetId') || item.input.targetId === url.searchParams.get('targetId')) &&
+          (!url.searchParams.get('projectId') || item.input.projectId === url.searchParams.get('projectId')) &&
           (!url.searchParams.get('search') || JSON.stringify(item).includes(url.searchParams.get('search')!)));
         const offset = Number(url.searchParams.get('offset') ?? 0);
         const limit = Number(url.searchParams.get('limit') ?? 25);
@@ -163,7 +164,7 @@ beforeEach(() => {
         data = {
           id: path.split('/')[3],
           input: {
-            targetId: 'app',
+            projectId: 'app',
             commit: 'a'.repeat(40),
             suite: 'smoke',
             scenario: 'clean',
@@ -178,7 +179,7 @@ beforeEach(() => {
           ...requestOverrides[path.split('/')[3]],
         };
         }
-      } else if (/^\/api\/(shared\/)?reports\/[^/]+$/.test(path)) {
+      } else if (/^\/api\/(shared\/)?(?:run-)?reports\/[^/]+$/.test(path)) {
         data = {
           id: path.split('/').pop(),
           requestId: 'original',
@@ -328,8 +329,8 @@ it('floats independent project and Worker alerts over the split workspace', asyn
   projectReady = false;
   await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(await click(`${projectAlert} a`)).toBe(true);
-  expect(window.location.pathname).toBe('/projects/first');
-  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ v: 'catalog', view: 'settings' });
+  expect(window.location.pathname).toBe('/projects/first/settings');
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({ v: 'catalog' });
   expect(document.querySelector('main h1')?.textContent).toBe('first app · 项目设置');
   expect(group.classList.contains('fixed')).toBe(true);
   expect(group.querySelector(projectAlert)).toBeNull();
@@ -423,7 +424,7 @@ it('shows scan assignments, the current scan and occupied slots in the Worker pa
   const panel = document.querySelector('[aria-label="主机详情"]')!;
   const scanner = panel.querySelector('[aria-label="扫描服务"]')!;
   expect(scanner.textContent).toContain('绑定项目first app');
-  expect(scanner.querySelector('a')?.getAttribute('href')).toBe('/projects/first?view=scans');
+  expect(scanner.querySelector('a')?.getAttribute('href')).toBe('/projects/first/scans');
   expect(scanner.textContent).toContain('最近扫描心跳');
   expect(panel.querySelector('[aria-label="设备与槽位"]')?.textContent).toContain('当前执行 attempt-1');
 });
@@ -495,25 +496,25 @@ it('handles top navigation in the current document and preserves the shell', asy
   expect(
     vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/me'),
   ).toHaveLength(initialMeCalls);
-  expect(await click('nav a[href="/queue"]')).toBe(true);
+  expect(await click('nav a[href="/runs"]')).toBe(true);
   expect(document.body.querySelector('main h1')?.textContent).toBe('执行看板');
   expect(document.body.querySelectorAll('button[aria-label="提交测试"]')).toHaveLength(1);
   expect(shell?.querySelector('button[aria-label="提交测试"]')).not.toBeNull();
 });
 
 it('keeps board and cases in the single top navigation and opens configuration with keyboard dismissal', async () => {
-  await mount('/queue');
+  await mount('/runs');
   const header = document.body.querySelector("header[data-ui~=app-header]")!;
   const nav = header.querySelector('nav')!;
   expect(header.querySelector("[data-ui~=topbar]")?.contains(nav)).toBe(true);
   expect(Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href')))
-    .toEqual(['/queue', '/projects?view=tests', '/test-plans', '/reports']);
-  expect(nav.querySelector('a[href="/queue"]')?.getAttribute('aria-label')).toBe('执行看板');
-  expect(nav.querySelector('a[href="/projects?view=tests"]')?.getAttribute('aria-label')).toBe('测试用例');
-  expect(nav.querySelector('a[href="/queue"]')?.getAttribute('aria-current')).toBe('page');
+    .toEqual(['/runs', '/projects', '/test-plans', '/plan-reports']);
+  expect(nav.querySelector('a[href="/runs"]')?.getAttribute('aria-label')).toBe('执行看板');
+  expect(nav.querySelector('a[href="/projects"]')?.getAttribute('aria-label')).toBe('测试用例');
+  expect(nav.querySelector('a[href="/runs"]')?.getAttribute('aria-current')).toBe('page');
   expect(nav.textContent).not.toMatch(/运行记录|测试队列/);
   expect(nav.textContent).not.toContain('概览');
-  expect(header.querySelector("[data-ui~=brand]")?.getAttribute('href')).toBe('/');
+  expect(header.querySelector("[data-ui~=brand]")?.getAttribute('href')).toBe('/runs');
   const trigger = await openConfiguration();
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
   for (const url of ['/overview', '/devices', '/workers', '/projects']) {
@@ -524,24 +525,24 @@ it('keeps board and cases in the single top navigation and opens configuration w
   });
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(await click("header [data-ui~=brand]")).toBe(true);
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/runs');
 });
 
 it('preserves native modified-click behavior', async () => {
   await mount();
   expect(await click('nav a[href="/workers"]', { ctrlKey: true })).toBe(false);
   expect(await click('nav a[href="/workers"]', { metaKey: true })).toBe(false);
-  expect(window.location.pathname).toBe('/');
+  expect(window.location.pathname).toBe('/runs');
 });
 
 it('updates searches on the current route and restores them through browser history', async () => {
-  await mount('/queue?search=first');
+  await mount('/runs?search=first');
   const shell = document.body.querySelector("header[data-ui~=app-header]");
   expect(
     document.body.querySelector<HTMLInputElement>('[aria-label="搜索任务"]')?.value,
   ).toBe('first');
   await submitSearch('second search');
-  expect(window.location.pathname).toBe('/queue');
+  expect(window.location.pathname).toBe('/runs');
   expect(new URLSearchParams(window.location.search).get('search')).toBe(
     'second search',
   );
@@ -575,7 +576,7 @@ it.each([
   ['/overview', '运行概览', '/api/requests?'],
   ['/queue', '执行看板', '/api/board?'],
   ['/reports', '测试报告', '/api/plan-reports?'],
-  ['/execution-reports', '任务执行证据', '/api/reports?'],
+  ['/execution-reports', '任务执行证据', '/api/run-reports?'],
   ['/runs', '执行看板', '/api/board?'],
 ])('opens %s directly with its own collection', async (path, title, endpoint) => {
   await mount(path);
@@ -584,12 +585,12 @@ it.each([
 });
 
 it('keeps lifecycle columns on the board and published reports in their own directory', async () => {
-  await mount('/queue');
+  await mount('/runs');
   const boardHeadings = () => Array.from(document.body.querySelectorAll('[data-ui~=test-column] h3'), heading => heading.textContent);
-  await click('nav a[href="/reports"]');
+  await click('nav a[href="/plan-reports"]');
   expect(boardHeadings()).toEqual([]);
   expect(document.querySelector('main [data-slot="card"] [role="status"]')?.textContent).toBe('暂无已发布的计划报告');
-  await click('nav a[href="/queue"]');
+  await click('nav a[href="/runs"]');
   expect(boardHeadings()).toEqual(['待测试', '测试中', '已成功', '已失败']);
   expect(document.querySelector('[data-slot="dropdown-menu-trigger"]')).toBeNull();
 });
@@ -597,7 +598,7 @@ it('keeps lifecycle columns on the board and published reports in their own dire
 function boardRequest(id: string, state: BoardRequest['state'], verdict: BoardRequest['verdict'] = 'unknown'): BoardRequest {
   return {
     id, state, verdict, actor: 'alice', createdAt: 1, queuedAt: 1, attempts: 0,
-    input: { targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: `scenario-${id}` },
+    input: { projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: `scenario-${id}` },
   };
 }
 
@@ -632,7 +633,7 @@ it('opens result menus on the scoped Kanban and refreshes the board and header a
   expect(document.querySelector('[data-lane=passed] a')).not.toBeNull();
   clearBoardError = '';
   await press('确认清空');
-  expect(clearCalls()[1][0]).toBe('/api/board/columns/passed?targetId=app&search=matching');
+  expect(clearCalls()[1][0]).toBe('/api/board/columns/passed?projectId=app&search=matching');
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.querySelector('[data-lane=passed] a')).toBeNull();
   expect(document.querySelector('[data-lane=failed] a')).not.toBeNull();
@@ -756,11 +757,13 @@ it('keeps the filtered board open after submission and links to the queued task'
       ([url, options]) => url === '/api/requests' && options?.method === 'POST',
     )!;
   expect(JSON.parse(String(submission[1]?.body))).toEqual({
-    targetId: 'app',
+    projectId: 'app',
     suite: 'smoke',
     commit: 'a'.repeat(40),
   });
-  const toast = await vi.waitUntil(() => document.querySelector('[data-sonner-toast]'));
+  const toast = await vi.waitUntil(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-sonner-toast]')]
+      .find(item => item.textContent?.includes('已加入队列')));
   expect(toast.textContent).toContain('已加入队列');
   expect(toast.querySelector('button')?.textContent).toBe('查看任务');
   await act(async () => toast.querySelector('button')!.click());
@@ -794,7 +797,7 @@ it('keeps a failed submission editable and restores focus when dismissed', async
   await act(async () => dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await vi.waitFor(() => expect(document.activeElement === trigger).toBe(true));
-  expect(window.location.pathname).toBe('/queue');
+  expect(window.location.pathname).toBe('/runs');
 });
 
 it('opens dynamic details, reruns in place, and closes the previous event stream', async () => {
@@ -803,7 +806,7 @@ it('opens dynamic details, reruns in place, and closes the previous event stream
   const stream = streams[0];
   expect(document.querySelector(`${breadcrumb} a`)?.textContent).toBe('执行看板');
   expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('original');
-  expect(document.body.querySelector('nav a[href="/queue"]')?.getAttribute('aria-current')).toBe('page');
+  expect(document.body.querySelector('nav a[href="/runs"]')?.getAttribute('aria-current')).toBe('page');
   const button = Array.from(document.body.querySelectorAll('button')).find((b) =>
     b.textContent?.includes('重新运行'),
   )!;
@@ -815,27 +818,28 @@ it('opens dynamic details, reruns in place, and closes the previous event stream
   expect(document.body.querySelector("header[data-ui~=app-header]")).toBe(shell);
   await click(`${breadcrumb} a`);
   expect(streams[1].close).toHaveBeenCalledOnce();
+  expect(window.location.pathname).toBe('/projects/app/kanban');
 });
 
 it('opens report links in the same document', async () => {
-  await mount('/reports/bundle');
+  await mount('/run-reports/bundle');
   const shell = document.body.querySelector("header[data-ui~=app-header]");
   expect(document.body.querySelector('h1')?.textContent).toBe('run');
   expect(document.body.querySelector('a[href="/requests/original"]')).toBeNull();
   expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('run');
   expect(await click(`${breadcrumb} a`)).toBe(true);
-  expect(window.location.pathname).toBe('/queue');
+  expect(window.location.pathname).toBe('/projects/app/kanban');
   expect(document.body.querySelector("header[data-ui~=app-header]")).toBe(shell);
 });
 
 it('links from a replay to its plan report and scoped report directory', async () => {
   seedReportAttempts();
-  reports = [{ id: 'release', targetId: 'first', title: 'Release' }];
-  await mount('/reports/bundle?targetId=first&planReportId=release');
+  reports = [{ id: 'release', projectId: 'first', title: 'Release' }];
+  await mount('/run-reports/bundle?planReportId=release');
   const trail = document.querySelector(breadcrumb)!;
   expect([...trail.querySelectorAll('ol a')].map(link => [link.textContent, link.getAttribute('href')])).toEqual([
-    ['测试报告', '/projects/first/reports'],
-    ['计划报告', '/plan-reports/release?targetId=first'],
+    ['测试报告', '/projects/app/plan-reports'],
+    ['计划报告', '/plan-reports/release'],
   ]);
   expect(trail.querySelectorAll('li[data-slot="breadcrumb-separator"][aria-hidden="true"]')).toHaveLength(2);
   expect(trail.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
@@ -848,7 +852,7 @@ it('links from a replay to its plan report and scoped report directory', async (
   expect(await click(`${breadcrumb} a[href^="/plan-reports/"]`)).toBe(true);
   expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('Release · RC2');
   expect(await click(`${breadcrumb} a`)).toBe(true);
-  expect(window.location.pathname).toBe('/projects/first/reports');
+  expect(window.location.pathname).toBe('/projects/first/plan-reports');
 });
 
 function seedReportAttempts() {
@@ -926,19 +930,19 @@ it('links to each report attempt and restores the replay through browser history
 
 it('opens the exact attempt in a shared report URL and allows recovery from an unknown attempt', async () => {
   seedReportAttempts();
-  await mount('/shared/reports/bundle?testId=%22-123%22&attemptId=attempt-1');
+  await mount('/shared/run-reports/bundle?testId=%22-123%22&attemptId=attempt-1');
   expect(replaySteps()).toContain('重试付款');
   await toggleReportAttempts();
   expect(currentReportAttempt()?.textContent).toContain('付款');
   const refund = [...document.querySelectorAll<HTMLAnchorElement>(reportAttemptLinks)].at(-1)!;
-  expect(new URL(refund.href).pathname).toBe('/shared/reports/bundle');
+  expect(new URL(refund.href).pathname).toBe('/shared/run-reports/bundle');
   expect(await click(`${reportAttemptLinks}[href="${refund.getAttribute('href')}"]`)).toBe(true);
   expect(replaySteps()).toContain('查看退款');
-  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/reports/'))).toBe(false);
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/run-reports/'))).toBe(false);
 
   await act(async () => root.unmount());
   root = createRoot(container);
-  await mount('/shared/reports/bundle?testId=missing&attemptId=attempt-0');
+  await mount('/shared/run-reports/bundle?testId=missing&attemptId=attempt-0');
   expect(document.querySelector('[role=alert]')?.textContent).toContain('找不到链接指定的用例执行记录');
   expect(replaySteps()).toBeUndefined();
   await toggleReportAttempts();
@@ -962,21 +966,24 @@ it.each(['passed', 'failed'])(
       reports: [publishedReport('older'), publishedReport('bundle')],
     };
     await mount('/requests/original');
-    expect(window.location.pathname).toBe('/reports/bundle');
+    expect(window.location.pathname).toBe('/run-reports/bundle');
     expect(document.body.querySelector('h1')?.textContent).toBe('run');
     expect(document.body.querySelectorAll('h1')).toHaveLength(1);
     expect(document.body.textContent).not.toContain('独立打开报告');
     expect(document.body.textContent).not.toContain('运行详情');
-    expect(document.body.querySelector('a[href="/reports/older"]')).not.toBeNull();
+    expect(document.body.querySelector('a[href="/run-reports/older"]')).not.toBeNull();
     const shell = document.body.querySelector("header[data-ui~=app-header]");
-    const stream = streams.at(-1)!;
     const rerun = Array.from(document.body.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('重新运行'),
     )!;
     await act(async () => rerun.click());
     expect(window.location.pathname).toBe('/requests/rerun');
     expect(document.body.querySelector("header[data-ui~=app-header]")).toBe(shell);
-    expect(stream.close).toHaveBeenCalledOnce();
+    expect(
+      streams
+        .filter(s => s.url === '/api/requests/original/events')
+        .every(s => s.close.mock.calls.length > 0),
+    ).toBe(true);
     expect(fetch).toHaveBeenCalledWith(
       '/api/requests/original/rerun',
       expect.objectContaining({ method: 'POST' }),
@@ -985,7 +992,6 @@ it.each(['passed', 'failed'])(
 );
 
 it('opens the report automatically when a running task publishes it', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   requestOverrides.original = { state: 'running' };
   await mount('/requests/original');
   expect(window.location.pathname).toBe('/requests/original');
@@ -995,9 +1001,9 @@ it('opens the report automatically when a running task publishes it', async () =
     reports: [publishedReport('bundle')],
   };
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(2000);
+    stream.onmessage?.({ data: JSON.stringify({ seq: 2, kind: 'report-published', at: 2, data: {} }) });
   });
-  expect(window.location.pathname).toBe('/reports/bundle');
+  await vi.waitFor(() => expect(window.location.pathname).toBe('/run-reports/bundle'));
   expect(stream.close).toHaveBeenCalledOnce();
 });
 
@@ -1005,18 +1011,18 @@ it('keeps historical reports open instead of redirecting them to the latest repo
   requestOverrides.original = {
     reports: [publishedReport('older'), publishedReport('newer')],
   };
-  await mount('/reports/older');
-  expect(window.location.pathname).toBe('/reports/older');
+  await mount('/run-reports/older');
+  expect(window.location.pathname).toBe('/run-reports/older');
   expect(
-    document.body.querySelector('a[href="/reports/older"]')?.getAttribute('aria-current'),
+    document.body.querySelector('a[href="/run-reports/older"]')?.getAttribute('aria-current'),
   ).toBe('page');
-  expect(await click('a[href="/reports/newer"]')).toBe(true);
-  expect(window.location.pathname).toBe('/reports/newer');
+  expect(await click('a[href="/run-reports/newer"]')).toBe(true);
+  expect(window.location.pathname).toBe('/run-reports/newer');
 });
 
 it('keeps Replay mounted across Worker view switches and binds a historical report to its own execution', async () => {
   requestOverrides.original = { attempts: [{ attemptId: 'latest', number: 2 }], reports: [publishedReport('older'), publishedReport('newer')] };
-  await mount('/reports/older');
+  await mount('/run-reports/older');
   const replay = document.body.querySelector("[data-ui~=replay-panel]");
   const tabs = document.body.querySelector('[aria-label="报告视图"]')!;
   const workerTab = Array.from(tabs.querySelectorAll('button')).find(button => button.textContent?.includes('Worker'))!;
@@ -1048,7 +1054,7 @@ it('keeps diagnostics available when a run has no published report', async () =>
 
 it('exchanges share fragments in place and only requests shared report APIs', async () => {
   await mount('/share#one-time-token');
-  expect(window.location.pathname).toBe('/shared/reports/bundle');
+  expect(window.location.pathname).toBe('/shared/run-reports/bundle');
   expect(window.location.hash).toBe('');
   expect(document.body.textContent).toContain('只读报告分享');
   expect(document.body.querySelector('nav a')).toBeNull();
@@ -1061,7 +1067,7 @@ it('exchanges share fragments in place and only requests shared report APIs', as
         options?.body === JSON.stringify({ token: 'one-time-token' }),
     ),
   ).toBe(true);
-  expect(calls.some(([url]) => url === '/api/shared/reports/bundle')).toBe(
+  expect(calls.some(([url]) => url === '/api/shared/run-reports/bundle')).toBe(
     true,
   );
   expect(
@@ -1070,7 +1076,7 @@ it('exchanges share fragments in place and only requests shared report APIs', as
         url === '/api/me' ||
         url === '/api/workers' ||
         String(url).startsWith('/api/requests/') ||
-        String(url).startsWith('/api/reports/'),
+        String(url).startsWith('/api/run-reports/'),
     ),
   ).toBe(false);
 });
@@ -1157,17 +1163,17 @@ function seedProjects() {
 it('scopes the board, totals, management and submission to the project picked in the header', async () => {
   seedProjects();
   boardItems = [boardRequest('run-1', 'queued'), boardRequest('run-2', 'completed', 'passed')];
-  boardItems.forEach((request, index) => { request.input.targetId = projects[index].id; });
+  boardItems.forEach((request, index) => { request.input.projectId = projects[index].id; });
   await mount('/queue?search=run');
   expect(boardHeaderFacts()).toEqual({ '默认分支': '—', '测试套件': '2', '任务总数': '2', '通过率': '100%' });
   await openProjectMenu();
   await click('[data-ui="project-list-item"][href="/projects/second/kanban?search=run"]');
   expect(window.location.pathname + window.location.search).toBe('/projects/second/kanban?search=run');
-  expect(Array.from(document.querySelectorAll('.execution-card'), card => card.getAttribute('href'))).toEqual(['/requests/run-2?targetId=second']);
+  expect(Array.from(document.querySelectorAll('.execution-card'), card => card.getAttribute('href'))).toEqual(['/requests/run-2']);
   expect(boardHeaderFacts()).toEqual({ '默认分支': 'main', '测试套件': '1', '任务总数': '1', '通过率': '100%' });
   expect(document.querySelector('footer[aria-label="看板状态"]')?.textContent).not.toMatch(/匹配任务|通过率/);
   await openConfiguration();
-  expect(document.querySelector('.workspace-more-menu a[href="/projects/second?view=settings"]')?.textContent).toBe('项目管理');
+  expect(document.querySelector('.workspace-more-menu a[href="/projects/second/settings"]')?.textContent).toBe('项目管理');
   await openSubmission();
   const select = document.querySelector<HTMLSelectElement>('[role="dialog"] form select')!;
   expect(select.value).toBe('second');
@@ -1188,11 +1194,11 @@ it('keeps project summaries and scope across the main destinations', async () =>
     boardRequest('second-failure', 'completed', 'failed'),
     boardRequest('second-queued', 'queued'),
   ];
-  for (const request of boardItems) request.input.targetId = request.id.split('-')[0];
+  for (const request of boardItems) request.input.projectId = request.id.split('-')[0];
   reports = [
-    { id: 'first-report', targetId: 'first', title: 'First project report' },
+    { id: 'first-report', projectId: 'first', title: 'First project report' },
     ...Array.from({ length: 26 }, (_, index) => ({
-      id: `second-report-${index}`, targetId: 'second', title: `Second project report ${index}`,
+      id: `second-report-${index}`, projectId: 'second', title: `Second project report ${index}`,
     })),
   ];
   const nav = (label: string) => `.workspace-nav a[aria-label="${label}"]`;
@@ -1214,12 +1220,12 @@ it('keeps project summaries and scope across the main destinations', async () =>
   expect(boardHeaderFacts()).toEqual(secondFacts);
 
   await openConfiguration();
-  await click('.workspace-more-menu a[href="/projects/second?view=settings"]');
+  await click('.workspace-more-menu a[href="/projects/second/settings"]');
   expect(document.querySelector(nav('测试用例'))?.hasAttribute('aria-current')).toBe(false);
   expect(boardHeaderFacts()).toEqual(secondFacts);
 
   await click(nav('测试报告'));
-  expect(window.location.pathname + window.location.search).toBe('/projects/second/reports');
+  expect(window.location.pathname + window.location.search).toBe('/projects/second/plan-reports');
   expect(Array.from(document.querySelectorAll(`${reportCard} table th`), cell => cell.textContent))
     .toEqual(['计划', '轮次', '结论', '已通过 / 预定', '发布时间', '查看报告']);
   expect(document.querySelectorAll(reportRows)).toHaveLength(25);
@@ -1233,28 +1239,29 @@ it('keeps project summaries and scope across the main destinations', async () =>
   expect(document.querySelector(`${reportRows} td:first-child`)?.textContent).toBe('Second project report 25');
   expect(document.querySelector<HTMLButtonElement>(nextReportPage)?.disabled).toBe(true);
   await click(`${reportRows} a`);
-  expect(window.location.pathname + window.location.search).toBe('/plan-reports/second-report-25?targetId=second');
+  expect(window.location.pathname + window.location.search).toBe('/plan-reports/second-report-25');
   expect(document.querySelector('main h1')?.textContent).toBe('Second project report 25 · RC2');
   expect(document.querySelector('main')?.textContent).toContain('轮次总览');
-  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/reports/second-report-25'))).toBe(false);
-  expect(boardHeaderFacts()).toEqual(secondFacts);
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/run-reports/second-report-25'))).toBe(false);
+  // A plan report detail is global, so the header falls back to the team scope.
+  expect(boardHeaderFacts()).toEqual({ '默认分支': '—', '测试套件': '2', '任务总数': '3', '通过率': '50%' });
   await click(nav('测试报告'));
   await click(nextReportPage);
 
   await openProjectMenu();
-  await click('[data-ui="project-list-item"][href="/projects/first/reports"]');
-  expect(window.location.pathname + window.location.search).toBe('/projects/first/reports');
+  await click('[data-ui="project-list-item"][href="/projects/first/plan-reports"]');
+  expect(window.location.pathname + window.location.search).toBe('/projects/first/plan-reports');
   expect(document.querySelector(`${reportRows} td:first-child`)?.textContent).toBe('First project report');
   expect(document.querySelector(pagination)).toBeNull();
   expect(boardHeaderFacts()).toEqual(firstFacts);
 
   await click(nav('执行看板'));
   expect(window.location.pathname + window.location.search).toBe('/projects/first/kanban');
-  expect(document.querySelector('.execution-card')?.getAttribute('href')).toBe('/requests/first-success?targetId=first');
+  expect(document.querySelector('.execution-card')?.getAttribute('href')).toBe('/requests/first-success');
   expect(boardHeaderFacts()).toEqual(firstFacts);
   await openProjectMenu();
-  await click('[role="option"][href="/queue"]');
-  expect(window.location.pathname + window.location.search).toBe('/queue');
+  await click('[role="option"][href="/runs"]');
+  expect(window.location.pathname + window.location.search).toBe('/runs');
   expect(boardHeaderFacts()['任务总数']).toBe('3');
   await act(async () => { window.history.back(); await new Promise(resolve => setTimeout(resolve, 20)); });
   expect(window.location.pathname + window.location.search).toBe('/projects/first/kanban');
@@ -1263,7 +1270,7 @@ it('keeps project summaries and scope across the main destinations', async () =>
 
 it.each([
   ['/queue?targetId=second&search=queued', '/projects/second/kanban?search=queued'],
-  ['/reports?targetId=second', '/projects/second/reports'],
+  ['/reports?targetId=second', '/projects/second/plan-reports'],
   ['/projects/second?v=scan-2&q=case', '/projects/second/testcases?v=scan-2&q=case'],
 ])('normalizes the project URL %s to %s', async (input, canonical) => {
   seedProjects();
@@ -1272,12 +1279,31 @@ it.each([
   expect(document.querySelector('.project-picker strong')?.textContent).toBe('second app');
 });
 
+it.each([
+  ['/', '/runs'],
+  ['/queue?search=queued', '/runs?search=queued'],
+  ['/targets', '/projects'],
+  ['/execution-reports', '/run-reports'],
+  ['/reports?planId=release', '/plan-reports?planId=release'],
+  ['/reports/bundle', '/run-reports/bundle'],
+  ['/shared/reports/bundle', '/shared/run-reports/bundle'],
+  ['/projects/first/reports', '/projects/first/plan-reports'],
+  ['/projects/first?view=scenarios', '/projects/first/scenarios'],
+  ['/projects/first?view=runs', '/projects/first/runs'],
+  ['/projects/first?view=scans', '/projects/first/scans'],
+  ['/projects/first?view=settings', '/projects/first/settings'],
+])('redirects the legacy URL %s to %s', async (input, canonical) => {
+  seedProjects();
+  await mount(input);
+  expect(window.location.pathname + window.location.search).toBe(canonical);
+});
+
 it('opens a project reports URL with that project as its scope', async () => {
   seedProjects();
   await mount('/projects/second/reports');
   expect(document.querySelector('.workspace-nav a[aria-current=page]')?.textContent).toBe('测试报告');
-  expect(fetch).toHaveBeenCalledWith('/api/plan-reports?offset=0&targetId=second', expect.anything());
-  expect(fetch).toHaveBeenCalledWith('/api/board/totals?targetId=second', expect.anything());
+  expect(fetch).toHaveBeenCalledWith('/api/plan-reports?offset=0&projectId=second', expect.anything());
+  expect(fetch).toHaveBeenCalledWith('/api/board/totals?projectId=second', expect.anything());
   expect(document.querySelector('.cloud-workspace')).toBeNull();
 });
 
@@ -1288,12 +1314,12 @@ it('preserves the section when switching projects by keyboard and clears project
   const input = document.querySelector<HTMLInputElement>('[role="combobox"][aria-label="搜索项目"]')!;
   await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
   await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-  expect(window.location.pathname).toBe('/projects/second');
-  expect(window.location.search).toBe('?view=scans');
+  expect(window.location.pathname).toBe('/projects/second/scans');
+  expect(window.location.search).toBe('');
   expect(document.activeElement).toBe(trigger);
   expect(document.querySelector('[aria-label="项目分区"] [data-selected="true"]')?.textContent).toBe('扫描记录');
   await act(async () => { window.history.back(); await new Promise(resolve => setTimeout(resolve, 20)); });
-  expect(window.location.pathname).toBe('/projects/first');
+  expect(window.location.pathname).toBe('/projects/first/scans');
   expect(new URLSearchParams(window.location.search).get('v')).toBe('first-version');
 });
 

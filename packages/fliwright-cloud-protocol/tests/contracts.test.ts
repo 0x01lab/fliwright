@@ -18,7 +18,7 @@ it('allows direct runs without a declared scenario while validating named select
   expect(projectSchema.parse({ ...project, autoRun: { enabled: true, selections: [{ suite: 'smoke' }] } }).autoRun.selections).toEqual([{ suite: 'smoke' }]);
   expect(projectSchema.safeParse({ ...project, autoRun: { selections: [{ suite: 'smoke', scenario: 'missing' }] } }).success).toBe(false);
   const input = { commit: 'a'.repeat(40), suite: 'smoke' };
-  expect(submissionSchema.parse({ ...input, targetId: 'app' })).not.toHaveProperty('scenario');
+  expect(submissionSchema.parse({ ...input, projectId: 'app' })).not.toHaveProperty('scenario');
   expect(projectSubmissionSchema.parse({ ...input, projectId: 'app', mode: 'suite' })).not.toHaveProperty('scenario');
   expect(projectSubmissionSchema.safeParse({ ...input, projectId: 'app', mode: 'suite', scenario: '' }).success).toBe(false);
 });

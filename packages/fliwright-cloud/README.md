@@ -18,9 +18,10 @@
 明暗主题沿用 `data-theme` 和 `cloud-theme` 本地偏好；状态颜色独立于测试结论。
 
 顶栏提供执行看板、测试用例、测试计划和测试报告，各入口沿用当前项目，提交测试也会预选该项目。「更多」包含项目管理、运行概览、设备管理、Worker 主机和主题切换。
-项目入口为 `/projects/<projectId>/kanban`、`/projects/<projectId>/testcases` 、`/projects/<projectId>/plans` 和 `/projects/<projectId>/reports`。全部项目看板和报告分别位于 `/queue` 和 `/reports`。带 `targetId` 的旧入口会打开对应项目子路径，保留看板搜索词。
+项目入口为 `/projects/<projectId>/kanban`、`/projects/<projectId>/testcases`、`/projects/<projectId>/plans` 和 `/projects/<projectId>/plan-reports`；场景、运行记录、扫描记录和设置使用 `/scenarios`、`/runs`、`/scans` 和 `/settings` 路径段。全部项目看板位于 `/runs`，计划报告位于 `/plan-reports`，执行证据位于 `/run-reports`。`/queue`、`/reports`、`/execution-reports`、`/targets` 和带 `targetId` 的旧入口会重定向到对应规范路径，并保留看板搜索词。
 顶栏持续显示当前项目的默认分支、测试套件数、任务总数和通过率。选择「全部项目」时，默认分支显示「—」，数量和通过率汇总所有项目。未选定项目时，可从「测试用例」进入项目目录并选择项目。通过率为已成功数除以已成功和已失败数之和，两者都为零时显示「—」。
 执行看板搜索支持用例名称、套件、分支、提交和任务 ID。每列独立滚动加载，列头显示搜索后的数量，排队位置采用全局调度顺序。底栏显示刷新状态与最近更新时间。测试报告按当前项目列出已发布的报告，切换项目后从第一页开始。
+看板、报告和任务接口的项目筛选统一使用 `projectId`；提交请求的 `input` 同样以 `projectId` 标识项目。旧数据库启动时自动把 `input.targetId` 迁移为 `input.projectId`，旧 URL 中的 `targetId` 只用于重定向。
 操作员和管理员可从「已成功」「已失败」「其他结果」列头的菜单选择「清空列表」。确认后，Cloud 永久删除当前项目范围内该列符合搜索条件的全部执行记录及回放证据，包含尚未滚动加载的记录。选择「全部项目」时，清空范围覆盖全部项目。测试计划保留验证结论，已删除的执行证据链接会移除。
 项目目录按行展示仓库、分支和套件数。项目工作区的横向分区导航连接用例、场景、运行记录、扫描记录和设置。切换项目时保留当前分区，用例搜索和扫描版本回到新项目的默认值。
 计划报告先显示轮次总览，结果行连接具体执行证据和回放。任务执行证据入口保留历史发布记录。
@@ -30,6 +31,10 @@
 使用 `useNavigate`，切换页面时保留布局，不刷新整页。搜索参数由路由校验并
 响应浏览器前进/后退；服务端继续为页面深层链接返回入口 HTML。
 外部 Pipeline、报告产物下载及页面内锚点保留原生链接语义。
+
+页面数据统一由 TanStack Query 缓存，`src/web/query.tsx` 以请求路径作为资源键，
+`useResource` 按需轮询并把保存结果写回缓存。SSE 事件到达时只刷新仍在使用的查询，
+同一请求进行中收到的多个事件合并为一次后续读取，避免刷新风暴。
 
 ## 本地设备检测
 
@@ -267,7 +272,7 @@ node packages/fliwright-cloud/dist/main.js backup /PRIVATE/PATH/server.json /NEW
 
 ## 项目、测试目录与自动运行
 
-管理员在「项目」创建和编辑仓库配置；项目设置是后续唯一的 Cloud 写入配置源。旧 SQLite `targets` 记录在 migration 中转成同 ID Project，历史任务和报告保持原有快照。旧 `/api/admin/targets` 写接口已移除；`/api/targets` 仅提供脱敏只读视图供旧运行表单使用。初始部署 JSON `targets` 只用于引导新数据库迁移，之后可从 server 配置移除。
+管理员在「项目」创建和编辑仓库配置；项目设置是后续唯一的 Cloud 写入配置源。旧 SQLite `targets` 记录在 migration 中转成同 ID Project，历史任务和报告保持原有快照。`/api/admin/targets` 已移除；`/api/targets` 仅提供脱敏只读视图供旧运行表单使用，并带弃用响应头指向 `/api/projects`。报告接口以 `/api/run-reports` 为准，旧 `/api/reports*` 只作为带弃用头的转发别名保留一个发布周期。初始部署 JSON `targets` 只用于引导新数据库迁移，之后可从 server 配置移除。
 
 创建项目只需填写 GitLab 项目主页或 HTTPS / SSH 克隆地址。服务端自动生成项目 ID，名称从 URL 中的仓库名推导；默认配置为 `main` 分支、仓库根目录、`lib/main.dart` 入口、按测试目录自动分组套件，不预设场景。按目录分组时，`.fliwright/tests` 下每个一级目录自动成为一个套件，目录根部文件归入 `default`；仍可在「显式套件」中填写 glob 优先覆盖指定文件。项目设置中的「套件分组」可在手动套件与按目录分组之间切换，切换后需要重新扫描仓库。展开可选配置可以调整名称、分支等设置；这些是预填默认值，不会通过 GitLab API 自动读取仓库元数据。
 

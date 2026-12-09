@@ -1,7 +1,7 @@
 import {
   ensureFliwrightRunsRoot,
   resolveFliwrightProjectRoot,
-  FLIWRIGHT_RUNS_ROOT_ENV,
+  FLIWRIGHT_RUNS_ROOT_ENV, FLIWRIGHT_TEST_PROGRESS_FILE,
   TIMELINE_FILE_NAME,
   parseTimelineData,
   summarizeTimeline,
@@ -15,7 +15,7 @@ import {
   readManagedAppControl,
   readFliwrightEnvironment,
 } from '@fliwright/core';
-import type { EvidenceStatus, RunError, RunManifest, RunStatus, RunSessionResult, RecoveredRunProgress, ResolvedFliwrightConfig } from '@fliwright/core';
+import type { EvidenceStatus, RunError, RunManifest, RunStatus, RunSessionResult, RecoveredRunProgress, ResolvedFliwrightConfig, TestDiagnosticProgress } from '@fliwright/core';
 import type { ScenarioExecutionMode, TestScenario } from '@fliwright/core';
 import { resolveVmUrl } from '../vm-discovery.js';
 import { resolveProjectConfig } from '../config.js';
@@ -70,6 +70,7 @@ export interface RunDeps {
   onVmResolved?: (url: string) => void;
   /** Observe real case starts/results while the subprocess is still running. */
   onTestProgress?: (progress: TestProgress) => void;
+  onDiagnosticProgress?: (progress: TestDiagnosticProgress) => void;
 }
 
 /** Artifact persistence failed after the runner produced its business outcome. */
@@ -145,6 +146,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
 
   const vitestResult = await runVitest({
     onTestProgress: deps.onTestProgress,
+    onDiagnosticProgress: deps.onDiagnosticProgress,
     testPattern,
     testName: options.testName,
     caseSelection: options.caseSelection,
@@ -192,6 +194,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
 
 interface RunVitestOptions {
   onTestProgress?: (progress: TestProgress) => void;
+  onDiagnosticProgress?: (progress: TestDiagnosticProgress) => void;
   managedAppControl?: import('@fliwright/core').ManagedAppControl;
   nativeDelegation?: DeviceLeaseDelegation;
   disableDefaultScenario?: boolean;
@@ -230,7 +233,8 @@ export async function runVitest(options: RunVitestOptions): Promise<CliRunResult
   const filters = isGlob ? [] : [options.testPattern];
   const reportDirectory = await mkdtemp(join(tmpdir(), 'fliwright-vitest-report-'));
   const rawReportPath = join(reportDirectory, 'report.json');
-  const progress = options.onTestProgress ? await createVitestProgressReporter(options.onTestProgress) : undefined;
+  const progress = options.onTestProgress || options.onDiagnosticProgress
+    ? await createVitestProgressReporter(options.onTestProgress, options.onDiagnosticProgress) : undefined;
   const bootstrap = `
     const { readFile, writeFile, realpath } = await import('node:fs/promises');
     const { startVitest, createVitest, JsonReporter } = await import(${JSON.stringify(vitestUrl)});
@@ -301,6 +305,7 @@ export async function runVitest(options: RunVitestOptions): Promise<CliRunResult
       [NATIVE_DEVICE_LEASE_ENV]: options.nativeDelegation ? JSON.stringify(options.nativeDelegation) : '',
       [MANAGED_APP_CONTROL_ENV]: options.managedAppControl ? JSON.stringify(options.managedAppControl) : '',
       FLIWRIGHT_PROJECT_ROOT: options.cwd,
+      ...(progress ? { [FLIWRIGHT_TEST_PROGRESS_FILE]: progress.eventsPath } : {}),
       FLIWRIGHT_CONFIG_PATH: writeFliwrightConfigSnapshot(sharedConfig, { projectRoot: options.cwd, cacheRoot: sharedConfig.cacheRoot }),
       FLIWRIGHT_VM_URL: options.vmUrl ?? '',
       FLIWRIGHT_VM_SERVICE_URL: options.vmUrl ?? '',

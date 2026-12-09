@@ -77,7 +77,7 @@ it('retains the scanned Git checkout and installed files at their original paths
     const lease: CatalogScanLease = { project, token: 'test', expiresAt: 0, scan: { scanId: 'scan', projectId: project.id, commit, configRevision: project.configRevision, status: 'running', createdAt: 0, updatedAt: 0 } };
     const { catalog } = await executeCatalogScan(lease, catalogs, new AbortController().signal);
     expect(catalog.suites[0]?.cases[0]?.titlePath).toEqual(['retained case']);
-    const request = { catalogId: catalog.catalogId, configRevision: catalog.configRevision, input: { targetId: project.id, commit }, target: project } as TestRequest;
+    const request = { catalogId: catalog.catalogId, configRevision: catalog.configRevision, input: { projectId: project.id, commit }, target: project } as TestRequest;
     const workspace = openCatalogWorkspace(catalogs, request);
     expect(openCatalogWorkspace(catalogs, request)).toEqual(workspace);
     const dependency = await readFile(join(workspace.project, 'resolved-dependency'), 'utf8');

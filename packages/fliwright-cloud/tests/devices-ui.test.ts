@@ -51,7 +51,7 @@ beforeEach(() => {
     vi.fn(async (url: string, options?: RequestInit) => {
       let data: unknown = [];
       if (url === '/api/me') data = { role, name: 'ops' };
-      if (url === '/api/targets')
+      if (url === '/api/projects')
         data = [
           { id: 'app', name: 'App', suites: ['smoke'], scenarios: ['clean'] },
         ];

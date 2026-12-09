@@ -60,7 +60,7 @@ function file(path: string, content = '') {
   writeFileSync(path, content);
 }
 async function execute(projectPath: string, entry: string, selection?: ExecutionLease['request']['selection']) {
-  const lease = { deviceId: 'phone', request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { targetId: 'app', commit: workspaceIdentity.commit, suite: selection?.suite ?? 'smoke' },
+  const lease = { deviceId: 'phone', request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { projectId: 'app', commit: workspaceIdentity.commit, suite: selection?.suite ?? 'smoke' },
     ...(selection ? { selection } : {}),
     target: { repository: '/registered/repository', projectPath, entry, flutterArgs: [], install: [], requiredCapabilities: [], suites: { smoke: '.fliwright/tests/*.test.ts' } },
   } } as unknown as ExecutionLease;

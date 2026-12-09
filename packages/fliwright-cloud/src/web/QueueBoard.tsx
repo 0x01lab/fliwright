@@ -13,7 +13,8 @@ import {
 } from '../request-board.js';
 import { TestBoard } from './TestBoard.js';
 import { useWorkspaceProjectId } from './ProjectNavigation.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { Button } from './components/ui/button.js';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from './components/ui/dialog.js';
 
@@ -27,12 +28,12 @@ const positions = new Map<string, BoardPosition>();
 
 function QueueLanes({
   search,
-  targetId,
+  projectId,
   locationKey,
   onCleared,
 }: {
   search: string;
-  targetId: string;
+  projectId: string;
   locationKey: string;
   onCleared?: () => void;
 }) {
@@ -42,11 +43,11 @@ function QueueLanes({
   const [depths, setDepths] = useState(position.depths);
   const params = new URLSearchParams({
     ...(search && { search }),
-    ...(targetId && { targetId }),
+    ...(projectId && { projectId }),
   });
   for (const [lane, size] of Object.entries(depths))
     params.set(lane, String(size));
-  const { data, error, reload } = useData<BoardSnapshot>(
+  const { data, error, reload } = useResource<BoardSnapshot>(
     `/api/board?${params}`,
     3000,
   );
@@ -63,7 +64,7 @@ function QueueLanes({
     if (!clearColumn || clearing) return;
     setClearing(true);
     setClearError('');
-    const scope = new URLSearchParams({ ...(targetId && { targetId }), ...(search && { search }) });
+    const scope = new URLSearchParams({ ...(projectId && { projectId }), ...(search && { search }) });
     try {
       const { deleted } = await api<{ deleted: number }>(`/api/board/columns/${clearColumn.id}?${scope}`, 'DELETE');
       setClearColumn(undefined);
@@ -152,7 +153,7 @@ function QueueLanes({
         targets={[]}
         loading={!snapshot && !error}
         unavailable={!snapshot && !!error}
-        filtered={!!(search || targetId)}
+        filtered={!!(search || projectId)}
         onClear={onCleared && ((id, title, trigger) => {
           clearTrigger.current = trigger;
           setClearError('');
@@ -168,7 +169,7 @@ function QueueLanes({
           <DialogHeader>
             <DialogTitle>清空「{clearColumn.title}」列表</DialogTitle>
             <DialogDescription>
-              将永久删除{targetId ? '当前项目' : '所有项目'}中该列{search.trim() ? '符合当前搜索条件的' : '的全部'}任务记录及其回放证据。此操作无法撤销。
+              将永久删除{projectId ? '当前项目' : '所有项目'}中该列{search.trim() ? '符合当前搜索条件的' : '的全部'}任务记录及其回放证据。此操作无法撤销。
             </DialogDescription>
           </DialogHeader>
           {clearError && <p role="alert" className="text-destructive">{clearError}</p>}
@@ -192,16 +193,16 @@ export function QueueBoard({ onCleared }: { onCleared?: () => void }) {
   const search = useSearch({ strict: false });
   const path = useLocation({ select: (l) => l.pathname });
   const query = search.search ?? '';
-  const targetId = useWorkspaceProjectId() ?? '';
-  const key = JSON.stringify([path, query, targetId]);
+  const projectId = useWorkspaceProjectId() ?? '';
+  const key = JSON.stringify([path, query, projectId]);
   return (
-    <section className="queue-scene" aria-label={targetId ? '项目执行看板' : '团队执行看板'}>
+    <section className="queue-scene" aria-label={projectId ? '项目执行看板' : '团队执行看板'}>
       <h1 className="sr-only">执行看板</h1>
       <QueueLanes
         key={key}
         locationKey={key}
         search={query}
-        targetId={targetId}
+        projectId={projectId}
         onCleared={onCleared}
       />
     </section>

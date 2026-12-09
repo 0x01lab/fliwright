@@ -3,11 +3,12 @@ import type { WebMcpConfirmation, WebMcpSubmission } from '../webmcp-contracts.j
 import { Alert } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
 import { Card } from './components/ui/card.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 
 export function WebMcpConfirmationPage({ draftId }: { draftId: string }) {
   const path = `/api/webmcp/drafts/${encodeURIComponent(draftId)}`;
-  const { data: draft, error } = useData<WebMcpConfirmation>(path);
+  const { data: draft, error } = useResource<WebMcpConfirmation>(path);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<WebMcpSubmission>();
   const [submitError, setSubmitError] = useState('');

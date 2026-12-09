@@ -44,7 +44,7 @@ function setup(slots = true) {
   const submit = (key: string) =>
     store.submit(
       {
-        targetId: 'app',
+        projectId: 'app',
         commit: 'a'.repeat(40),
         suite: 'smoke',
         scenario: 'clean',

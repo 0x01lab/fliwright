@@ -49,7 +49,7 @@ function setup() {
   });
   const r = db.submit(
     {
-      targetId: 'app',
+      projectId: 'app',
       commit: 'a'.repeat(40),
       suite: 'smoke',
       scenario: 'clean',

@@ -180,14 +180,14 @@ export class ReportStore {
       expiresAt: Number(row.expires_at),
     };
   }
-  listPublished(offset: number, targetId?: string) {
+  listPublished(offset: number, projectId?: string) {
     const rows = this.store.db.prepare(`SELECT p.id,p.created_at AS createdAt,
       json_extract(r.data,'$.selection.titlePath') AS titlePath,
       json_extract(r.data,'$.input.suite') AS suite, json_extract(r.data,'$.input.commit') AS sha,
       json_extract(r.data,'$.target.name') AS projectName FROM publications p JOIN requests r ON r.id=p.request_id
       WHERE p.state='published' AND p.expires_at>?
-        AND (? IS NULL OR json_extract(r.data,'$.input.targetId')=?)
-      ORDER BY p.created_at DESC,p.rowid DESC LIMIT 26 OFFSET ?`).all(this.store.now(), targetId ?? null, targetId ?? null, offset);
+        AND (? IS NULL OR json_extract(r.data,'$.projectId')=?)
+      ORDER BY p.created_at DESC,p.rowid DESC LIMIT 26 OFFSET ?`).all(this.store.now(), projectId ?? null, projectId ?? null, offset);
     return {
       hasMore: rows.length > 25,
       items: rows.slice(0, 25).map(row => ({

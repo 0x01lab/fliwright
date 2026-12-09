@@ -247,11 +247,11 @@ type ApiError = {
 
 ```
 Deprecation: true
-Sunset: 2026-06-30
-Link: </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"
+Sunset: 2027-06-30
+Link: </api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"
 ```
 
-具体日期在 Phase 4 前确定；未到删除期不得移除 alias。
+具体日期在 Phase 4 前确定（2027-06-30）；未到删除期不得移除 alias。
 
 ### 3.5 事件与实时
 

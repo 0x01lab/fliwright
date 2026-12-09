@@ -2,7 +2,8 @@ import React, { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
 import type { PlanCase, PlanConfiguration, PlanSource, TestPlanDefinition } from '../test-plan-contracts.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { BranchCatalogCases, ScanBranch } from './BranchCatalogCases.js';
 import { Alert } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
@@ -97,10 +98,10 @@ function CatalogPicker({ catalogs, add }: { catalogs: TestCatalog[]; add: (entry
 function Cases({ projectId, entries, change, configs, sources, branch, configRevision }: {
   projectId: string; entries: PlanCase[]; change: (entries: PlanCase[]) => void; configs?: PlanConfiguration[]; sources?: PlanSource[]; branch?: string; configRevision?: number;
 }) {
-  const { data, error, reload } = useData<TestCatalog[]>(`/api/projects/${projectId}/catalogs`);
+  const { data, error, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`);
   const catalogs = data?.filter(catalog => catalog.status === 'ready') ?? [];
   const latest = branch && catalogs.find(catalog => catalog.branch === branch && catalog.configRevision === configRevision);
-  const user = useData<{ role: string }>('/api/me', 0, Boolean(branch && data && !latest));
+  const user = useResource<{ role: string }>('/api/me', 0, Boolean(branch && data && !latest));
   return <PlanSection title="用例范围" action={<Button type="button" variant="secondary" onClick={() => change([...entries, newCase()])}>新增人工用例</Button>}>
     {error ? <><PlanError error={error} /><Button type="button" variant="secondary" onClick={reload}>重新读取目录</Button></>
       : !data || (branch && !configRevision) ? <p role="status">正在读取测试目录…</p>
@@ -162,13 +163,13 @@ function Sources({ items, change, importPlan }: { items: PlanSource[]; change: (
 }
 
 export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: string; plan?: PlanRevision; done: (plan: PlanRevision) => void; cancel: () => void }) {
-  const { data: project, error: projectError, reload: reloadProject } = useData<Project>(`/api/projects/${projectId}`);
+  const { data: project, error: projectError, reload: reloadProject } = useResource<Project>(`/api/projects/${projectId}`);
   const [draft, setDraft] = useState<TestPlanDefinition>(() => {
     if (!plan) return newPlan();
     const { id, projectId: _, revision, author, createdAt, checks, ...definition } = plan;
     return definition;
   });
-  const { data: sets, error: setsError } = useData<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
+  const { data: sets, error: setsError } = useResource<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);

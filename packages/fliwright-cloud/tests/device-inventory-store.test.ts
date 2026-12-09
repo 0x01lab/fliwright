@@ -64,7 +64,7 @@ it('upgrades version-one databases and persists inventory independently of worke
       inventory: { ...inventory, receivedAt: 1000, stale: true },
     });
     expect(store.db.prepare('PRAGMA user_version').get()).toMatchObject({
-      user_version: 12,
+      user_version: 13,
     });
   } finally {
     store.close();

@@ -1690,9 +1690,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
         const previousSessionState = session.setRunning(opts.workspace ? 'workspace tests' : file?.fsPath ?? 'tests');
         let result: RunResult;
+        let hasSimulatorDiagnostics = false;
         testsTree.setRunning(opts.workspace ? { workspace: true } : relPath ? { relPath, testId } : {});
         try {
-          result = await withWindowProgress(`Fliwright: ${opts.workspace ? 'running workspace tests' : 'running tests'}...`, () => (
+          result = await withWindowProgress(`Fliwright: ${opts.workspace ? 'running workspace tests' : 'running tests'}...`, progressView => (
             runner.run({
               workspaceRoot: root,
               testFile: file,
@@ -1703,6 +1704,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
               failureContextDir,
               signal: abortController.signal,
               onTestProgress: progress => testsTree.updateTestProgress(progress),
+              onDiagnosticProgress: ({ testName, attemptId, message }) => {
+                hasSimulatorDiagnostics = true;
+                output.appendLine(`[iOS Simulator] ${testName} (${attemptId}) ${message}`);
+                if (message.startsWith('START ')) progressView.report({ message: message.slice('START '.length) });
+              },
             })
           ));
         } finally {
@@ -1737,7 +1743,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         // should prune whole runs, not trace data independently.
 
         if (result.failedTests > 0) {
-          const actions = recordingMode !== 'off' ? ['View Trace', 'Open Failure'] : ['Open Failure'];
+          const actions = recordingMode !== 'off' || hasSimulatorDiagnostics ? ['View Trace', 'Open Failure'] : ['Open Failure'];
           const notification = showMissingSupportSetting(runErrors(result), ...actions)
             ?? vscode.window.showErrorMessage(`Fliwright tests failed: ${result.failedTests}`, ...actions);
           notification.then(async (selection) => {
@@ -1748,7 +1754,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             }
           });
         } else {
-          const actions = recordingMode !== 'off' ? ['View Trace'] : [];
+          const actions = recordingMode !== 'off' || hasSimulatorDiagnostics ? ['View Trace'] : [];
           vscode.window.showInformationMessage(`Fliwright tests passed: ${result.passedTests}/${result.totalTests}`, ...actions).then(async (selection) => {
             if (selection === 'View Trace') {
               await viewerPanel.openLatest();
@@ -2291,7 +2297,7 @@ function unwrapExtensionPayload<T>(value: unknown): T {
   return value as T;
 }
 
-async function withWindowProgress<T>(title: string, task: () => Promise<T>): Promise<T> {
+async function withWindowProgress<T>(title: string, task: (progress: vscode.Progress<{ message?: string }>) => Promise<T>): Promise<T> {
   return vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Window,

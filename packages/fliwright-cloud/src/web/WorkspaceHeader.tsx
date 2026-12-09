@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useMatches, useNavigate, useSearch, type AnyRouter } from '@tanstack/react-router';
 import { Columns3, Cpu, Ellipsis, Files, ClipboardList, Folders, Gauge, ListChecks, Moon, Search, Smartphone, Sun } from 'lucide-react';
 import type { Project } from '@fliwright/cloud-protocol';
 import type { BoardDepth } from '../request-board.js';
 import { Button } from './components/ui/button.js';
 import { Input } from './components/ui/input.js';
 import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger } from './components/ui/navigation-menu.js';
-import { boardDestination, ProjectSwitcher, plansDestination, projectViewDestination, reportsDestination, useWorkspaceProjectId, type WorkspacePage } from './ProjectNavigation.js';
+import { boardDestination, ProjectSwitcher, plansDestination, projectViewDestination, reportsDestination, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
 import { RequestSubmission } from './RequestSubmission.js';
-import { useData } from './data.js';
+import { useResource } from './query.js';
 
 const brandLogo = new URL('./assets/fliwright-logo.svg', import.meta.url).href;
 const tools = [
@@ -17,16 +17,16 @@ const tools = [
   { to: '/workers', title: 'Worker 主机', Icon: Cpu },
 ] as const;
 
-export type ProjectDirectory = ReturnType<typeof useData<Project[]>>;
+export type ProjectDirectory = ReturnType<typeof useResource<Project[]>>;
 export type CloudUser = { name: string; role: string };
 
 function WorkspaceFact({ label, value, title }: { label: string; value?: number | string; title?: string }) {
   return <div><dt>{label}</dt><dd title={title}>{value ?? '—'}</dd></div>;
 }
 
-function ProjectFacts({ targetId, project, suiteCount }: { targetId?: string; project?: Project; suiteCount?: number | string }) {
-  const query = targetId ? `?${new URLSearchParams({ targetId })}` : '';
-  const { data: totals } = useData<BoardDepth>(`/api/board/totals${query}`, 3000);
+function ProjectFacts({ projectId, project, suiteCount }: { projectId?: string; project?: Project; suiteCount?: number | string }) {
+  const query = projectId ? `?${new URLSearchParams({ projectId })}` : '';
+  const { data: totals } = useResource<BoardDepth>(`/api/board/totals${query}`, 3000);
   const total = totals && Object.values(totals).reduce((sum, count) => sum + count, 0);
   const finished = totals ? totals.passed + totals.failed : 0;
   const passRate = totals && finished > 0 ? `${Math.round(totals.passed * 100 / finished)}%` : undefined;
@@ -38,7 +38,7 @@ function ProjectFacts({ targetId, project, suiteCount }: { targetId?: string; pr
   </dl>;
 }
 
-function WorkspaceSearch({ scope, targetId }: { scope: 'board' | 'cases' | 'directory' | 'global'; targetId?: string }) {
+function WorkspaceSearch({ scope, projectId }: { scope: 'board' | 'cases' | 'directory' | 'global'; projectId?: string }) {
   const search = useSearch({ strict: false });
   const navigate = useNavigate();
   const input = useRef<HTMLInputElement>(null);
@@ -57,7 +57,7 @@ function WorkspaceSearch({ scope, targetId }: { scope: 'board' | 'cases' | 'dire
   }, []);
   const update = (value: string, submit: boolean) => {
     if (scope === 'global') {
-      if (submit) void navigate(boardDestination(targetId, value || undefined));
+      if (submit) void navigate(boardDestination(projectId, value || undefined));
     } else {
       const key = scope === 'board' ? 'search' : 'q';
       if (value !== query) void navigate({ to: '.', search: { ...search, [key]: value || undefined }, replace: editing.current, resetScroll: false });
@@ -76,34 +76,33 @@ function WorkspaceSearch({ scope, targetId }: { scope: 'board' | 'cases' | 'dire
   </form>;
 }
 
-export function WorkspaceHeader({ directory, user, shared, page, theme, boardRevision, toggleTheme }: {
-  directory: ProjectDirectory; user?: CloudUser; shared: boolean; page: WorkspacePage; theme: string; boardRevision: number; toggleTheme: () => void;
+export function WorkspaceHeader({ directory, user, shared, page, projectId, theme, boardRevision, toggleTheme }: {
+  directory: ProjectDirectory; user?: CloudUser; shared: boolean; page: WorkspacePage; projectId?: string; theme: string; boardRevision: number; toggleTheme: () => void;
 }) {
   const path = useLocation({ select: location => location.pathname });
   const search = useSearch({ strict: false });
-  const selectedId = useWorkspaceProjectId();
+  const view = useMatches<AnyRouter, ProjectView | undefined>({ select: matches => matches.at(-1)?.staticData.projectView });
   const [menu, setMenu] = useState('');
-  useEffect(() => { setMenu(''); }, [path, search.view, selectedId]);
-  const project = directory.data?.find(item => item.id === selectedId);
-  const scopeProjects = selectedId ? project && [project] : directory.data;
-  const suiteCount = selectedId
+  useEffect(() => { setMenu(''); }, [path, projectId]);
+  const project = directory.data?.find(item => item.id === projectId);
+  const scopeProjects = projectId ? project && [project] : directory.data;
+  const suiteCount = projectId
     ? project?.suiteMode === 'directories' ? '按目录' : project ? Object.keys(project.suites).length : undefined
     : scopeProjects?.reduce((total, item) => total + Object.keys(item.suites).length, 0);
   const scope = page === 'board' || page === 'directory' || page === 'cases' ? page : 'global';
   const activeBoard = page === 'board' || path.startsWith('/requests/');
-  const casesPage = page === 'cases' || (page === 'directory' && search.view === 'tests');
-  const projectSearch = { targetId: selectedId };
-  const casesDestination = selectedId
-    ? projectViewDestination(selectedId, 'tests', { v: page === 'cases' || page === 'project' ? search.v : undefined })
-    : { to: '/projects', search: { ...projectSearch, view: 'tests' } } as const;
-  const management = selectedId
-    ? projectViewDestination(selectedId, 'settings')
-    : { to: '/projects', search: projectSearch } as const;
+  const casesPage = page === 'cases';
+  const casesDestination = projectId
+    ? projectViewDestination(projectId, 'tests', { v: page === 'cases' || page === 'project' ? search.v : undefined })
+    : { to: '/projects' } as const;
+  const management = projectId
+    ? projectViewDestination(projectId, 'settings')
+    : { to: '/projects' } as const;
   const links = [
-    { title: '执行看板', Icon: Columns3, active: activeBoard, destination: boardDestination(selectedId) },
+    { title: '执行看板', Icon: Columns3, active: activeBoard, destination: boardDestination(projectId) },
     { title: '测试用例', Icon: ListChecks, active: casesPage, destination: casesDestination },
-    { title: '测试计划', Icon: ClipboardList, active: page === 'plans', destination: plansDestination(selectedId) },
-    { title: '测试报告', Icon: Files, active: page === 'reports', destination: reportsDestination(selectedId) },
+    { title: '测试计划', Icon: ClipboardList, active: page === 'plans', destination: plansDestination(projectId) },
+    { title: '测试报告', Icon: Files, active: page === 'reports', destination: reportsDestination(projectId) },
   ] as const;
   const activeTool = tools.find(({ to }) => path === to || path.startsWith(`${to}/`))?.to;
   const managing = page === 'project' || (page === 'directory' && !casesPage);
@@ -111,11 +110,11 @@ export function WorkspaceHeader({ directory, user, shared, page, theme, boardRev
   const themeLabel = theme === 'dark' ? '切换浅色主题' : '切换深色主题';
   return <header className="workspace-header" data-ui="app-header">
     <div className="workspace-topbar" data-ui="topbar">
-      <Link {...(selectedId ? boardDestination(selectedId) : { to: '/', search: projectSearch } as const)} disabled={shared} data-ui="brand" className="workspace-brand" title="Fliwright Cloud" aria-label="Fliwright Cloud 首页"><img src={brandLogo} alt="" width="28" height="28" /></Link>
+      <Link {...boardDestination(projectId)} disabled={shared} data-ui="brand" className="workspace-brand" title="Fliwright Cloud" aria-label="Fliwright Cloud 首页"><img src={brandLogo} alt="" width="28" height="28" /></Link>
       {shared ? <><span className="share-label">只读报告分享</span><Button variant="ghost" size="icon" title={themeLabel} aria-label={themeLabel} onClick={toggleTheme}><ThemeIcon /></Button></> : <>
-        <ProjectSwitcher projects={directory.data} error={directory.error} retry={directory.reload} selectedId={selectedId} page={page} canCreate={user?.role === 'admin'} />
-        <WorkspaceSearch key={`${path}:${scope}`} scope={scope} targetId={selectedId} />
-        <ProjectFacts key={`${selectedId ?? ''}:${boardRevision}`} targetId={selectedId} project={project} suiteCount={suiteCount} />
+        <ProjectSwitcher projects={directory.data} error={directory.error} retry={directory.reload} selectedId={projectId} page={page} view={view} canCreate={user?.role === 'admin'} />
+        <WorkspaceSearch key={`${path}:${scope}`} scope={scope} projectId={projectId} />
+        <ProjectFacts key={`${projectId ?? ''}:${boardRevision}`} projectId={projectId} project={project} suiteCount={suiteCount} />
         <nav className="workspace-nav" aria-label="主导航">
           {links.map(({ title, Icon, destination, active }) => <Link key={title} {...destination} activeOptions={{ exact: true }} aria-current={active ? 'page' : undefined} data-selected={active} aria-label={title} title={title}><Icon /><span>{title}</span></Link>)}
         </nav>
@@ -125,12 +124,12 @@ export function WorkspaceHeader({ directory, user, shared, page, theme, boardRev
             <NavigationMenuTrigger showChevron={false} aria-label="更多" title="更多" data-ui={managing || activeTool ? 'configuration-active' : undefined}><Ellipsis /></NavigationMenuTrigger>
             <NavigationMenuContent className="workspace-more-menu">
               <NavigationMenuLink asChild><Link {...management} activeOptions={{ exact: true, includeSearch: true }} aria-current={managing ? 'page' : undefined} onClick={() => setMenu('')}><Folders />项目管理</Link></NavigationMenuLink>
-              {tools.map(({ to, title, Icon }) => <NavigationMenuLink asChild key={to}><Link to={to} search={projectSearch} onClick={() => setMenu('')}><Icon />{title}</Link></NavigationMenuLink>)}
+              {tools.map(({ to, title, Icon }) => <NavigationMenuLink asChild key={to}><Link to={to} onClick={() => setMenu('')}><Icon />{title}</Link></NavigationMenuLink>)}
               <button type="button" onClick={() => { toggleTheme(); setMenu(''); }}><ThemeIcon />{themeLabel}</button>
             </NavigationMenuContent>
           </NavigationMenuItem></NavigationMenuList>
         </NavigationMenu>
-        <RequestSubmission key={`${path}:${selectedId ?? ''}`} targetId={selectedId} />
+        <RequestSubmission key={`${path}:${projectId ?? ''}`} projectId={projectId} />
       </>}
     </div>
   </header>;

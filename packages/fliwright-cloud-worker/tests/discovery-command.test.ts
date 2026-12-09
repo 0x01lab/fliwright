@@ -246,7 +246,7 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
           expect(await status()).toMatchObject({ slotRecoveryConnected: true });
           expect(store.getDevice(sim.id).ready).toBe(true);
         }, { timeout: 5000 });
-        store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'admin', 'recovery');
+        store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'admin', 'recovery');
         const lease = store.claim('host', slotId, 'sim-uuid')!;
         store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
         const recover = async () => {

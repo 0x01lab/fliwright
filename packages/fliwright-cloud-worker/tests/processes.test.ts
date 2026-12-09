@@ -102,7 +102,7 @@ it('passes the private native grant to a real executor which requests fresh endp
     requests.push(request.attemptKey); return { url: `ws://127.0.0.1:${1234 + requests.length}/auth=/ws` };
   } });
   const managedAppControl = await lifecycle.start();
-  const lease = { request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { targetId: 'app', commit: workspaceIdentity.commit }, target: { projectPath: 'app' } } } as ExecutionLease;
+  const lease = { request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { projectId: 'app', commit: workspaceIdentity.commit }, target: { projectPath: 'app' } } } as ExecutionLease;
   try {
   const result = await spawnExecution(lease, root, new AbortController().signal, () => {}, {
     mainFile: entry, catalogRoot: root, flutterBin: 'flutter', resetCommands: [],
@@ -149,7 +149,7 @@ it('routes real executor attempt preparation through the retained supervisor and
   `);
   const calls: string[] = [];
   // The child cannot forge a successful preparation response; it only sends an identity.
-  const result = await spawnExecution({ request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { targetId: 'app', commit: workspaceIdentity.commit }, target: { projectPath: 'app' } } } as ExecutionLease, root,
+  const result = await spawnExecution({ request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { projectId: 'app', commit: workspaceIdentity.commit }, target: { projectPath: 'app' } } } as ExecutionLease, root,
     new AbortController().signal, () => {}, {
       mainFile: entry, catalogRoot: root, flutterBin: 'flutter', resetCommands: [],
       prepareNativeAttempt: async (selected, request, signal) => {

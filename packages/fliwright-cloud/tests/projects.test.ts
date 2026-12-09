@@ -3,12 +3,13 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCloudRouter } from '../src/web/app.js';
+import { CloudProviders } from '../src/web/query.js';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { projectSchema } from '@fliwright/cloud-protocol';
 
 function RoutedProjects() {
   const [router] = React.useState(() => createCloudRouter(createMemoryHistory({ initialEntries: ['/projects/app/testcases'] })));
-  return React.createElement(RouterProvider, { router });
+  return React.createElement(CloudProviders, null, React.createElement(RouterProvider, { router }));
 }
 
 let root: Root;
@@ -121,7 +122,7 @@ it('runs cases directly by default and offers repository scenarios as optional p
   expect(document.body.textContent).toContain('discovered case');
   expect(document.body.querySelector<HTMLButtonElement>('.case-ticket')?.disabled).toBe(false);
   await act(async () => document.body.querySelector<HTMLButtonElement>('.case-ticket')!.click());
-  expect(document.querySelector(`${casePanel} a[href="/requests/previous-case-run?targetId=app"]`)).not.toBeNull();
+  expect(document.querySelector(`${casePanel} a[href="/requests/previous-case-run"]`)).not.toBeNull();
   await clickText('运行用例');
   expect(document.querySelector(casePanel)).toBeNull();
   expect(document.body.querySelector<HTMLSelectElement>('select[aria-label="运行场景"]')?.value).toBe('');
@@ -193,7 +194,7 @@ it('keeps the case list and resizable details side by side while switching cases
   expect(panel.querySelector(`time[datetime="${new Date(submittedAt).toISOString()}"]`)).not.toBeNull();
   expect(panel.textContent).toContain('guest');
   expect(panel.textContent).toContain('失败');
-  expect(panel.querySelector('a[href="/requests/second-run?targetId=app"]')).not.toBeNull();
+  expect(panel.querySelector('a[href="/requests/second-run"]')).not.toBeNull();
   expect(panel.querySelector('a[href^="/requests/first-run"]')).toBeNull();
   expect(panel.querySelector(`a[href="https://git.example.com/team/mobile/app/-/blob/${catalog.commit}/apps/My%20App/.fliwright/tests/cooldown%20%231.test.ts"]`)?.getAttribute('target')).toBe('_blank');
 
@@ -203,11 +204,11 @@ it('keeps the case list and resizable details side by side while switching cases
   expect(firstCaseButton.getAttribute('aria-current')).toBe('true');
   expect(caseButton().hasAttribute('aria-current')).toBe(false);
   expect(panel.querySelector('h2')?.textContent).toBe('Cooldown › expired');
-  expect(panel.querySelector('a[href="/requests/first-run?targetId=app"]')).not.toBeNull();
+  expect(panel.querySelector('a[href="/requests/first-run"]')).not.toBeNull();
   await act(async () => caseButton().click());
   await selectOption('已扫描版本', older.catalogId);
   expect(document.querySelector(casePanel)).toBe(panel);
-  expect(panel.querySelector('a[href="/requests/second-run?targetId=app"]')).not.toBeNull();
+  expect(panel.querySelector('a[href="/requests/second-run"]')).not.toBeNull();
   expect(caseButton().hasAttribute('aria-current')).toBe(false);
   expect(caseButton().textContent).toContain('未运行');
 

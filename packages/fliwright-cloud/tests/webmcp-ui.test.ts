@@ -5,6 +5,7 @@ import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { projectSchema } from '@fliwright/cloud-protocol';
 import { createCloudRouter } from '../src/web/app.js';
+import { CloudProviders } from '../src/web/query.js';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -34,7 +35,7 @@ afterEach(async () => {
 async function show(path: string) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createCloudRouter(history);
-  await act(async () => root.render(React.createElement(RouterProvider, { router })));
+  await act(async () => root.render(React.createElement(CloudProviders, null, React.createElement(RouterProvider, { router }))));
   return router;
 }
 
@@ -77,18 +78,18 @@ it('waits for a click on the Cloud confirmation page before submitting the draft
 it('reports the selected replay attempt and updates context as the user navigates', async () => {
   vi.mocked(fetch).mockImplementation(async input => {
     if (input === '/api/me') return reply({ kind: 'browser', name: 'qa', role: 'member' });
-    if (input === '/api/reports/report') return reply({
+    if (input === '/api/run-reports/report') return reply({
       id: 'report', requestId: 'request', executionAttemptId: 'execution', expiresAt: 1893456000000,
       manifest: { runId: 'run-from-header', status: 'failed', evidenceStatus: 'partial', tests: [] }, files: [], issues: [],
       tests: ['first', 'second'].map((testId, index) => ({ testId, attemptId: 'attempt-0',
         result: { testName: testId, status: index ? 'failed' : 'passed' }, timeline: {},
       })),
     });
-    if (input === '/api/requests/request') return reply({ input: { targetId: 'actual-project' }, state: 'completed', verdict: 'failed', attempts: [], reports: [] });
+    if (input === '/api/requests/request') return reply({ input: { projectId: 'actual-project' }, state: 'completed', verdict: 'failed', attempts: [], reports: [] });
     if (input === '/api/requests/request/attempts/execution/worker-timeline') return new Response(null, { status: 404 });
     return reply([]);
   });
-  const router = await show('/reports/report?testId=second&attemptId=attempt-0&targetId=wrong-project');
+  const router = await show('/reports/report?testId=second&attemptId=attempt-0&projectId=wrong-project');
   const current = async () => {
     const [tool] = registerTool.mock.calls.find(([entry]) => entry.name === 'cloud_get_page_context')!;
     return JSON.parse(String(await tool.execute({})));

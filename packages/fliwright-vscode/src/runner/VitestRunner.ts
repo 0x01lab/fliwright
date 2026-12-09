@@ -3,7 +3,7 @@ import { createRequire as createNodeRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { readFile, rm } from 'node:fs/promises';
 import * as path from 'node:path';
-import { FLIWRIGHT_RUNS_ROOT_ENV, ensureFliwrightRunsRoot, mergeFliwrightConfig, writeFliwrightConfigSnapshot } from '@fliwright/core';
+import { FLIWRIGHT_RUNS_ROOT_ENV, FLIWRIGHT_TEST_PROGRESS_FILE, ensureFliwrightRunsRoot, mergeFliwrightConfig, writeFliwrightConfigSnapshot } from '@fliwright/core';
 import { resolveProjectConfig } from '@fliwright/cli';
 import { createVitestProgressReporter, finalizeRunArtifacts } from '@fliwright/cli/run';
 import type { RunResult, TestCaseResult } from '../types.js';
@@ -30,8 +30,12 @@ export class VitestRunner implements TestRunner {
     delete env.FLIWRIGHT_SCENARIOS;
 
     await rm(vitestReportPath, { force: true });
-    const progress = params.onTestProgress ? await createVitestProgressReporter(params.onTestProgress) : undefined;
-    if (progress) args.push('--reporter', progress.path);
+    const progress = params.onTestProgress || params.onDiagnosticProgress
+      ? await createVitestProgressReporter(params.onTestProgress, params.onDiagnosticProgress) : undefined;
+    if (progress) {
+      args.push('--reporter', progress.path);
+      env[FLIWRIGHT_TEST_PROGRESS_FILE] = progress.eventsPath;
+    }
     const execution = await runCommand(process.execPath, args, params.workspaceRoot.fsPath, env, params.signal, (chunk, stream) => {
       if (stream === 'stdout') progress?.onOutput(chunk);
       params.onOutput?.(chunk, stream);

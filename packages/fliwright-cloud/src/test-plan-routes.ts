@@ -3,6 +3,7 @@ import { catalogCommitSchema, CloudError, idSchema } from '@fliwright/cloud-prot
 import { z } from 'zod';
 import { importGitLabPlan } from './GitLabPlanImport.js';
 import type { TestPlanStore } from './TestPlanStore.js';
+import { deprecated } from './http/routes/legacy.js';
 
 const project = '/api/projects/:projectId';
 const plans = `${project}/test-plans`;
@@ -65,13 +66,19 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
     const who = team(request);
     return reply.code(201).send(store.publish(projectId(request), planId(request), cycleId(request), request.body, who.name, key(request), who.kind === 'ci'));
   });
-  app.get('/api/plan-reports', request => {
+  app.get('/api/plan-reports', (request, reply) => {
     browser(request);
-    const { targetId, offset, planId: filter } = z.object({ targetId: idSchema.optional(), planId: idSchema.optional(), offset: z.coerce.number().int().min(0).default(0) }).parse(request.query);
-    return store.listReports(targetId, offset, filter);
+    const { projectId: scope, targetId, offset, planId: filter } = z.object({ projectId: idSchema.optional(), targetId: idSchema.optional(), planId: idSchema.optional(), offset: z.coerce.number().int().min(0).default(0) }).parse(request.query);
+    if (targetId) deprecated(reply, '/api/plan-reports?projectId=');
+    return store.listReports(scope ?? targetId, offset, filter);
   });
   app.get('/api/plan-reports/:reportId', request => { browser(request); return store.report(param(request, 'reportId')); });
   app.post('/api/plan-reports/:reportId/reviews', (request, reply) => reply.code(201).send(
     store.recordReview(param(request, 'reportId'), request.body, browser(request).name, key(request))));
-  app.get(`${project}/plan-reports/:reportId`, request => { browser(request); return store.report(param(request, 'reportId'), projectId(request)); });
+  /** Deprecated project-scoped detail; the report identity is globally unique. */
+  app.get(`${project}/plan-reports/:reportId`, (request, reply) => {
+    browser(request);
+    deprecated(reply, `/api/plan-reports/${param(request, 'reportId')}`);
+    return store.report(param(request, 'reportId'), projectId(request));
+  });
 }

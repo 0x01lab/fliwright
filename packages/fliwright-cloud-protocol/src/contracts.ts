@@ -173,7 +173,7 @@ export const workerSchema = z
   .strict();
 export const submissionSchema = z
   .object({
-    targetId: idSchema,
+    projectId: idSchema,
     commit: z.string().regex(/^[0-9a-f]{40}$/),
     suite: z.string().min(1).max(100),
     scenario: z.string().min(1).max(100).optional(),

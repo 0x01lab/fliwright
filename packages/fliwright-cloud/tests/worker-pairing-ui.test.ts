@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { WorkerPairingStatus } from '@fliwright/cloud-protocol';
 import { WorkerPairing } from '../src/web/WorkerPairing.js';
+import { CloudProviders } from '../src/web/query.js';
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -30,7 +31,7 @@ async function render(role = 'admin') {
   }));
   const node = document.createElement('div'); document.body.append(node);
   const root = createRoot(node); cleanups.push(() => node.remove(), () => act(async () => root.unmount()));
-  await act(async () => root.render(React.createElement(WorkerPairing, { role })));
+  await act(async () => root.render(React.createElement(CloudProviders, null, React.createElement(WorkerPairing, { role }))));
   return { calls, records };
 }
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;

@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "4a88bd624c63f1acb3b7638a24e79ef122d231b4bd9d023f05bbe5757f6c7200"
+source_fingerprint: "95451f1af1b5376bfdeb750443e84c5c1c11ee5c881cb36d3a03632f05878edc"
 generated: true
 ---
 
@@ -219,6 +219,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `FLIWRIGHT_FLOWS_DIR`
 - `FLIWRIGHT_RUNS_ROOT_ENV`
 - `FLIWRIGHT_RUNTIME_ROOT_ENV`
+- `FLIWRIGHT_TEST_PROGRESS_FILE`
 - `FLIWRIGHT_WORKSPACE_CONFIG_PATH`
 - `FliwrightAgentError`
 - `fliwrightConfigSchema`
@@ -314,6 +315,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `IconSelector`
 - `InferenceEvidence`
 - `invalidateStaleRecordingVerification`
+- `IOS_SIMULATOR_LOG_PATH`
 - `isActionMethod`
 - `JsonlLogSink`
 - `JsonLogFormatter`
@@ -563,6 +565,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `SupportSettingsSnapshot`
 - `SupportSettingsValues`
 - `SupportSettingValue`
+- `TestDiagnosticProgress`
 - `TestResult`
 - `TestScenario`
 - `TimedTimelineNode`
@@ -693,6 +696,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/RunArtifactStore.ts`
 - `packages/fliwright-core/src/RunAttemptRecovery.ts`
 - `packages/fliwright-core/src/RunContracts.ts`
+- `packages/fliwright-core/src/RunDiagnostics.ts`
 - `packages/fliwright-core/src/RunProgressJournal.ts`
 - `packages/fliwright-core/src/RunSession.ts`
 - `packages/fliwright-core/src/RunSessionRegistry.ts`

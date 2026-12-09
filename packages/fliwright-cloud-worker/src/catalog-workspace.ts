@@ -28,7 +28,7 @@ export function openCatalogWorkspace(root: string, request: TestRequest) {
     const checkout = join(workspace, 'checkout');
     if (!lstatSync(workspace).isDirectory() || !lstatSync(checkout).isDirectory()) throw new CatalogWorkspaceUnavailable();
     const saved = JSON.parse(readFileSync(join(workspace, 'ready.json'), 'utf8'));
-    if (saved.projectId !== request.input.targetId || saved.commit !== request.input.commit || saved.configRevision !== request.configRevision)
+    if (saved.projectId !== request.input.projectId || saved.commit !== request.input.commit || saved.configRevision !== request.configRevision)
       throw new CatalogWorkspaceUnavailable();
     return { checkout, project: projectInCheckout(checkout, request.target.projectPath) };
   } catch {

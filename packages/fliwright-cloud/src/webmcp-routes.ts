@@ -59,7 +59,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
 
   function scopedRun(projectId: string, requestId: string) {
     const request = store.getRequest(requestId);
-    if ((request.projectId ?? request.input.targetId) !== projectId) throw new CloudError(404, 'Test request not found');
+    if ((request.projectId ?? request.input.projectId) !== projectId) throw new CloudError(404, 'Test request not found');
     store.project(projectId);
     return request;
   }
@@ -147,7 +147,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
     },
     cloud_list_test_runs({ projectId, state, verdict, query, offset = 0, limit = 10 }) {
       store.project(projectId);
-      const result = store.listRequests({ targetId: projectId, state, verdict, selectionQuery: query, offset, limit });
+      const result = store.listRequests({ projectId, state, verdict, selectionQuery: query, offset, limit });
       return { items: result.items.map(runSummary), total: result.total, nextOffset: offset + limit < result.total ? offset + limit : null };
     },
     cloud_get_test_run({ projectId, requestId }) {

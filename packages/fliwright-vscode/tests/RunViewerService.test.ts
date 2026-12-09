@@ -519,3 +519,24 @@ describe('RunViewerService.findLatestRunForTestIndexed', () => {
     expect(run).toBeUndefined();
   });
 });
+
+it('offers the simulator log for the selected attempt even with recording off', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fliwright-viewer-ios-'));
+  try {
+    const attempts = ['attempt-0', 'attempt-1'].map((attemptId) => {
+      const resultPath = `tests/cold-start/attempts/${attemptId}/result.json`;
+      const dir = join(root, resultPath, '..');
+      mkdirSync(join(dir, 'logs'), { recursive: true });
+      writeFileSync(join(root, resultPath), JSON.stringify({ runId: 'simulator-run', testName: 'cold start', status: 'failed' }));
+      if (attemptId === 'attempt-1') writeFileSync(join(dir, 'logs/ios-simulator.log'), 'START Boot simulator');
+      return { attemptId, resultPath };
+    });
+    writeFileSync(join(root, 'run.json'), JSON.stringify({ schemaVersion: 1, runId: 'simulator-run', status: 'failed',
+      tests: [{ testId: 'cold-start', attempts }] }));
+    const service = new RunViewerService();
+    const loaded = await service.loadRun(vscode.Uri.file(root), { testId: 'cold-start', attemptId: 'attempt-1' });
+    expect(loaded).toMatchObject({ hasIosSimulatorLog: true, timeline: { testName: 'cold start', status: 'failed', nodes: [] } });
+    expect(loaded?.runDir.fsPath).toBe(join(root, attempts[1].resultPath, '..'));
+    await expect(service.loadRun(vscode.Uri.file(root), { testId: 'cold-start', attemptId: 'attempt-0' })).resolves.toBeUndefined();
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

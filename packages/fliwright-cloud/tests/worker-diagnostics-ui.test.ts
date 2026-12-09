@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkerCatalogWorkspaceNotice, WorkerDiagnosticsPanel } from '../src/web/WorkerDiagnostics.js';
 import { WorkerHostDetails } from '../src/web/WorkerHostDetails.js';
+import { CloudProviders } from '../src/web/query.js';
 import type { WorkerStatusResponse } from '../src/catalog-scan-status.js';
 const cleanup: Array<() => unknown> = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); vi.unstubAllGlobals(); });
@@ -17,7 +18,7 @@ it('confirms a recovery for the isolated slot and shows the host result', async 
   const fetch = vi.fn(async () => ({ ok: true, json: async () => result }));
   vi.stubGlobal('fetch', fetch);
   const onRecoveryRequested = vi.fn();
-  const render = (data: WorkerStatusResponse, canOperate = true) => act(async () => root.render(React.createElement(WorkerHostDetails, { worker: data, canOperate, onRecoveryRequested })));
+  const render = (data: WorkerStatusResponse, canOperate = true) => act(async () => root.render(React.createElement(CloudProviders, null, React.createElement(WorkerHostDetails, { worker: data, canOperate, onRecoveryRequested }))));
   const button = (label: string) => [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === label);
   await render(worker, false);
   expect(button('恢复槽位')).toBeUndefined();
@@ -66,7 +67,7 @@ it('exposes service health and searchable errors independently of test reports',
   }));
   const node = document.createElement('div'); document.body.append(node); const root = createRoot(node);
   cleanup.push(() => node.remove()); cleanup.push(() => act(async () => root.unmount()));
-  await act(async () => root.render(React.createElement(WorkerDiagnosticsPanel, { workerId: "mac" })));
+  await act(async () => root.render(React.createElement(CloudProviders, null, React.createElement(WorkerDiagnosticsPanel, { workerId: "mac" }))));
   const button = [...node.querySelectorAll('button')].find(button => button.textContent?.includes('服务诊断'))!;
   await act(async () => button.click());
   expect(node.textContent).toContain('部分组件异常');

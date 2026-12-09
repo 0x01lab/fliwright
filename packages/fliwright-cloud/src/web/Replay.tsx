@@ -18,7 +18,7 @@ import {
 } from './components/ui/resizable.js';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Maximize, Minimize } from 'lucide-react';
-import type { ReportView } from '../ReportStore.js';
+import type { ReportView } from './api-contracts.js';
 import { Icon, ResultIcon } from './ui.js';
 import { TimeTimeline } from './TimeTimeline.js';
 import {
@@ -293,7 +293,7 @@ export function Replay({
   const playbackAxis = buildTimeAxis(nodes, attempt?.timeline ?? {});
   const canPlay = playbackAxis.entries.length > 0 && playbackAxis.durationMs > 0;
   const selectedRow = useRef<HTMLDivElement>(null);
-  const prefix = shared ? '/api/shared/reports' : '/api/reports';
+  const prefix = shared ? '/api/shared/run-reports' : '/api/run-reports';
   const fileUrl = (path: string) =>
     `${prefix}/${report.id}/file?path=${encodeURIComponent(path)}`;
   const resolve = (path: unknown) => artifactPath(base, path, report.files);

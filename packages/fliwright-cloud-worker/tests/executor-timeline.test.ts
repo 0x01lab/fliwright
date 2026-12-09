@@ -38,7 +38,7 @@ beforeEach(() => {
   mocks.run.mockResolvedValue({ status: 'failed', passed: false, artifacts: { runId: 'run' } });
   mocks.export.mockImplementation(async ({ output }) => { mkdirSync(output); writeFileSync(join(output, 'run.json'), JSON.stringify({ tests: [] })); });
   lease = { workerId: 'mac', slotId: 'ios', attemptId: 'execution', generation: 1, deviceId: 'phone', expiresAt: Date.now() + 30000,
-    request: { id: 'request', catalogId, configRevision: workspaceIdentity.configRevision, input: { targetId: 'app', commit: workspaceIdentity.commit, suite: 'smoke', scenario: 'clean' },
+    request: { id: 'request', catalogId, configRevision: workspaceIdentity.configRevision, input: { projectId: 'app', commit: workspaceIdentity.commit, suite: 'smoke', scenario: 'clean' },
       target: { repository: '/registered/repository', projectPath: '.', entry: 'lib/main.dart', flutterArgs: [], install: [], requiredCapabilities: [], suites: { smoke: '*.test.ts' } } } } as unknown as ExecutionLease;
 });
 afterEach(() => { rmSync(directory, { recursive: true, force: true }); });

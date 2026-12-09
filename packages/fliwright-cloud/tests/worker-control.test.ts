@@ -32,7 +32,7 @@ it('wakes an idle Worker on submission and pushes cancellation over the authenti
   const revision = client.revision;
   expect(await client.request('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } })).toBeNull();
   const wake = client.waitForWork(revision, AbortSignal.timeout(2000));
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
   await wake;
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   expect(lease.request.id).toBe(request.id);
@@ -77,7 +77,7 @@ it('pins uploaded secure files to an execution lease and returns only metadata t
   const { ciphertext } = store.db.prepare('SELECT ciphertext FROM project_secure_files WHERE id=?').get(id)!;
   expect(Buffer.from(ciphertext as Uint8Array).equals(payload)).toBe(false);
   store.updateProject('app', { ...store.project('app'), flutterArgs: [`--dart-define-from-file=${path}`] });
-  const request = store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke' }, 'alice', 'secure-files');
+  const request = store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke' }, 'alice', 'secure-files');
   expect(request.secureFiles).toEqual([{ id, path }]);
   expect(JSON.stringify(request)).not.toContain('private-file-content');
   const remove = () => server.inject({ method: 'DELETE', url: `/api/projects/app/secure-files/${id}`, headers });
@@ -115,7 +115,7 @@ it('lets an operator recover an isolated slot only after the assigned host confi
   const record = () => store.slot('mac', 'ios')!;
   const finish = (id: string, success: boolean, sender = client) => sender.request('/api/worker/recovery/result', { body: { id, success } });
   await client.request('/api/worker/claim', { body: slot });
-  store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'isolated');
+  store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'isolated');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: slot });
   expect((await requestRecovery(record().generation)).statusCode).toBe(409);
   store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
@@ -164,7 +164,7 @@ it('only wakes Workers for committed scheduling changes and fresh device transit
   await client.request('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const revision = client.revision;
   expect(() => store.transaction(() => {
-    store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'rollback');
+    store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'rollback');
     throw new Error('rollback');
   })).toThrow('rollback');
   // A recurring unchanged inventory refresh must not cause idle task claims.
@@ -226,7 +226,7 @@ it('uses a project binding for both scan and test leases and allows an active ru
   const device = store.listDevices()[0];
   store.updateDevice(device.id, { ...device.settings, targets: [] }, 'ops');
   const scan = store.createCatalogScan('app', 'c'.repeat(40));
-  const request = store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'binding');
+  const request = store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'binding');
   const slot = { body: { slotId: 'ios', deviceId: 'device' } };
   expect(await client.request('/api/worker/scans/claim')).toBeNull();
   expect(await client.request('/api/worker/claim', slot)).toBeNull();
@@ -289,7 +289,7 @@ it('reports why a catalog scan waits and identifies the Worker that claimed it',
 });
 it('preserves lease fencing and completion semantics over WSS control operations', async () => {
   const { store, client } = await setup();
-  const request = store.submit({ targetId: 'app', commit: 'e'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'complete');
+  const request = store.submit({ projectId: 'app', commit: 'e'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'complete');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const key = { workerId: lease.workerId, slotId: lease.slotId, attemptId: lease.attemptId, generation: lease.generation };
   await expect(client.request('/api/worker/heartbeat', { body: { ...key, workerId: 'other', stage: 'running' } })).rejects.toThrow();
@@ -302,7 +302,7 @@ it('preserves lease fencing and completion semantics over WSS control operations
 
 it('publishes Worker timeline evidence over WSS and restricts reads to its team request', async () => {
   const { store, client, server } = await setup();
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'timeline');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'timeline');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const key = { workerId: lease.workerId, slotId: lease.slotId, attemptId: lease.attemptId, generation: lease.generation };
   const originAt = '2026-10-21T00:00:00.000Z';
@@ -317,7 +317,7 @@ it('publishes Worker timeline evidence over WSS and restricts reads to its team 
   expect(view.statusCode).toBe(200);
   expect(view.json()).toMatchObject({ executionAttemptId: lease.attemptId, spans: [{ phase: 'app.launch', status: 'running' }] });
   expect((await server.inject({ url: `${url}/events?after=0`, headers })).json()).toMatchObject({ nextSeq: 1, hasMore: false });
-  const another = store.submit({ targetId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'another');
+  const another = store.submit({ projectId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'another');
   expect((await server.inject({ url: `/api/requests/${another.id}/attempts/${lease.attemptId}/worker-timeline`, headers })).statusCode).toBe(404);
   expect((await server.inject({ method: 'POST', url: '/api/worker/timeline', headers: { authorization: 'Bearer worker-token' }, payload: key })).statusCode).toBe(404);
 });
@@ -335,7 +335,7 @@ it('wakes waiting scanners when an expired scan unblocks the project without cla
 });
 it('reconnects without replaying mutations or taking ownership of an interrupted lease', async () => {
   const { store, client, peers } = await setup();
-  store.submit({ targetId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'retry');
+  store.submit({ projectId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'retry');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const lost = new Promise<void>((resolve) => client.watchLease(lease, reason => { if (reason === 'lost') resolve(); }));
   const revision = client.revision;

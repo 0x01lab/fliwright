@@ -244,7 +244,7 @@ it.each([false, true])('shows lifecycle screenshots with the test attempt and co
       timeline: { nodes, startedAt: nodes[0].startedAt, endedAt: nodes[3].endedAt } }],
   };
   const stepNames = () => Array.from(container.querySelectorAll('[data-ui="step-name"]'), (el) => el.textContent);
-  const prefix = shared ? '/api/shared/reports' : '/api/reports';
+  const prefix = shared ? '/api/shared/run-reports' : '/api/run-reports';
   const filesIn = (selector: string) => Array.from(container.querySelectorAll(`${selector} img`), (el) => el.getAttribute('src'));
   const url = (path: string) => `${prefix}/report/file?path=${encodeURIComponent(`${base}/${path}`)}`;
   const openTab = async (label: string) => {
@@ -352,7 +352,7 @@ it('overlays a click point and input bounds only on the corresponding pre-action
   try {
     await act(async () => root.render(React.createElement(Replay, { report, attempt: report.tests[0] })));
     await loadImage(240, 400);
-    const original = `/api/reports/report/file?path=${encodeURIComponent(`${base}/click-before.png`)}`;
+    const original = `/api/run-reports/report/file?path=${encodeURIComponent(`${base}/click-before.png`)}`;
     expect(image().getAttribute('src')).toBe(original);
     expect(image().closest('a')!.getAttribute('href')).toBe(original);
     expect(marker()?.getAttribute('aria-label')).toBe('点击位置');

@@ -40,11 +40,16 @@ function setup() {
     expect(response.statusCode, response.body).toBeLessThan(300);
     return response.json();
   }
-  return { store, server, call, catalogId: scan.scanId };
+  const headers = {
+    origin: 'https://cloud.test',
+    'x-cloud-proxy-secret': 'proxy',
+    'x-cloud-user': 'qa',
+  };
+  return { store, server, call, headers, catalogId: scan.scanId };
 }
 
 it('counts a shared regression case once and reports planned manual work with no execution', async () => {
-  const { call, catalogId, store } = setup();
+  const { call, server, headers, catalogId, store } = setup();
   const automated = { caseKey: 'coupon', title: 'Apply coupon', module: 'Order', binding: { caseId }, configurations: ['ios'] };
   const set = await call('POST', 'regression-sets', { name: 'Order regression', cases: [automated] });
   const plan = await call('POST', 'test-plans', {
@@ -73,7 +78,21 @@ it('counts a shared regression case once and reports planned manual work with no
   expect(frozen).toMatchObject({ summary: { conclusion: 'passed', counts: { total: 2, passed: 2 } } });
   await call('POST', `${path}/execute`, { checkIds: [itemId] }, 'rerun');
   expect((await call('GET', path)).counts).toMatchObject({ running: 1, passed: 1 });
-  expect(await call('GET', `plan-reports/${frozen.id}`)).toMatchObject({ summary: { counts: { passed: 2 } } });
+  const frozenReport = await call('GET', `plan-reports/${frozen.id}`);
+  expect(frozenReport).toMatchObject({ summary: { counts: { passed: 2 } } });
+  expect((await server.inject({ url: `/api/plan-reports/${frozen.id}`, headers })).json()).toEqual(frozenReport);
+  const deprecated = await server.inject({ url: `/api/projects/app/plan-reports/${frozen.id}`, headers });
+  expect(deprecated.headers).toMatchObject({
+    deprecation: 'true',
+    sunset: '2027-06-30',
+    link: `</api/plan-reports/${frozen.id}>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"`,
+  });
+  const listed = await server.inject({ url: '/api/plan-reports?projectId=app', headers });
+  expect(listed.json().items.map((item: { id: string }) => item.id)).toContain(frozen.id);
+  expect(listed.headers.deprecation).toBeUndefined();
+  const legacyFilter = await server.inject({ url: '/api/plan-reports?targetId=app', headers });
+  expect(legacyFilter.json()).toEqual(listed.json());
+  expect(legacyFilter.headers.deprecation).toBe('true');
   const next = await call('POST', base, { revision: 1, name: 'RC2', candidates: [{ configurationId: 'ios', catalogId, build: 'RC2' }] }, 'rc2');
   expect((await call('GET', `${base}/${next.id}`)).counts).toMatchObject({ pending: 2 });
 });
@@ -127,7 +146,7 @@ it('keeps plan conclusions and worker quarantine after clearing a finished run',
   store.finish(first, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
   const frozen = await call('POST', `${path}/reports`, {}, 'report');
   await call('POST', `${path}/execute`, {}, 'second');
-  const clear = await server.inject({ method: 'DELETE', url: '/api/board/columns/failed?targetId=app', headers: {
+  const clear = await server.inject({ method: 'DELETE', url: '/api/board/columns/failed?projectId=app', headers: {
     origin: 'https://cloud.test', 'x-cloud-proxy-secret': 'proxy', 'x-cloud-user': 'ops',
   } });
   expect(clear.statusCode, clear.body).toBe(200);

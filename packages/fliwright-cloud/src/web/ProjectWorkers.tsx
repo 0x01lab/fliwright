@@ -1,7 +1,8 @@
 import React, { useState, type FormEvent } from 'react';
 import { Settings2 } from 'lucide-react';
 import type { ProjectWorkerBinding } from '../catalog-scan-status.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { Alert } from './components/ui/alert.js';
 import { Badge } from './components/ui/badge.js';
 import { Button } from './components/ui/button.js';
@@ -13,7 +14,7 @@ const healthLabels = { healthy: '在线', offline: '已离线', unseen: '尚未�
 
 export function useProjectWorkers(projectId: string) {
   const path = `/api/projects/${encodeURIComponent(projectId)}/workers`;
-  const workers = useData<ProjectWorkerBinding[]>(path, 5000);
+  const workers = useResource<ProjectWorkerBinding[]>(path, 5000);
   async function save(workerIds: string[], expectedWorkerIds: string[]) {
     workers.update(await api<ProjectWorkerBinding[]>(path, 'PUT', { workerIds, expectedWorkerIds }));
   }

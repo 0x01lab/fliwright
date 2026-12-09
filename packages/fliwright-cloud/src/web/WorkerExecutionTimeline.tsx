@@ -114,7 +114,7 @@ export function WorkerExecutionTimeline({ requestId, attempts = [], executionAtt
     {view && <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-[11px] text-muted-foreground [&_code]:min-w-0 [&_code]:max-w-full [&_code]:break-words [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1" data-ui="worker-timeline-meta"><span>Worker {view.workerId}</span><span>槽位 {view.slotId}</span><span title={view.deviceId || undefined}>设备 {view.deviceId ? shortId(view.deviceId) : '—'}</span>
         <code title={view.executionAttemptId}>{shortId(view.executionAttemptId)}</code>
-        {view.report && <a href={`/reports/${encodeURIComponent(view.report.bundleId)}`}>测试报告 <Icon name="link" /></a>}
+        {view.report && <a href={`/run-reports/${encodeURIComponent(view.report.bundleId)}`}>测试报告 <Icon name="link" /></a>}
         {view.assignedAt !== undefined && <span title={new Date(view.assignedAt).toLocaleString('zh-CN')}>分配 <time dateTime={new Date(view.assignedAt).toISOString()}>{new Date(view.assignedAt).toLocaleTimeString('zh-CN')}</time></span>}
         {view.lastReceivedAt !== undefined && <span title={new Date(view.lastReceivedAt).toLocaleString('zh-CN')}>接收 <time dateTime={new Date(view.lastReceivedAt).toISOString()}>{new Date(view.lastReceivedAt).toLocaleTimeString('zh-CN')}</time></span>}
         {view.finishedAt !== undefined && <span>{view.executionStatus === 'lost' ? '服务端确认失联' : '执行结束'}：{new Date(view.finishedAt).toLocaleString('zh-CN')}</span>}

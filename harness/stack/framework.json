@@ -183,6 +183,7 @@
         "tailwind-merge": "^3.6.0",
         "lucide-react": "^1.21.0",
         "@tanstack/react-router": "^1.170.45",
+        "@tanstack/react-query": "^5.108.6",
         "d3-scale": "^4.0.2",
         "@fliwright/cloud-protocol": "workspace:*",
         "@radix-ui/react-navigation-menu": "^1.4.1",

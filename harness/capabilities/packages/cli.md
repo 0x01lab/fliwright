@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cli"
 path: "packages/fliwright-cli"
-source_fingerprint: "e15c387b65bb274fff447225d677043280bda403050e0b449ef0460625920eab"
+source_fingerprint: "3f5e9d5478429bb3ca60c9630c1e59d6ab24253484bffaa17f5a0b0ce7c862b5"
 generated: true
 ---
 

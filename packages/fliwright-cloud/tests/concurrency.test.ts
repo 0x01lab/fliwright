@@ -77,7 +77,7 @@ it('two OS processes racing to claim the same SQLite slot cannot both execute', 
   });
   const request = store.submit(
     {
-      targetId: 'app',
+      projectId: 'app',
       commit: 'a'.repeat(40),
       suite: 'smoke',
       scenario: 'clean',

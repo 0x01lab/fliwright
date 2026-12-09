@@ -3,10 +3,11 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { ChevronRight, FileText, FolderGit2, Layers, ListChecks, Maximize2, Play, Plus } from 'lucide-react';
 import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
-import type { CheckResult, CycleSummary, PlanReport, TestCycle, TestPlanStore } from '../TestPlanStore.js';
+import type { CheckResult, CycleSummary, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
 import { configurationsRequiringCatalog, configurationsWithChecks, resolvePlanCheck } from '../test-plan-configurations.js';
 import { ScanBranch } from './BranchCatalogCases.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { Badge } from './components/ui/badge.js';
 import { Button } from './components/ui/button.js';
 import { Card } from './components/ui/card.js';
@@ -69,8 +70,8 @@ export function ProjectPlanPicker({ projects, error }: { projects?: Project[]; e
 type PlanSideView = { kind: 'create' } | { kind: 'detail'; planId: string } | { kind: 'regression'; set?: RegressionRevision };
 
 export function TestPlans({ projectId }: { projectId: string }) {
-  const plans = useData<ReturnType<TestPlanStore['listPlans']>>(projectPlans(projectId));
-  const sets = useData<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
+  const plans = useResource<PlanListEntry[]>(projectPlans(projectId));
+  const sets = useResource<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
   const [side, setSide] = useState<PlanSideView>();
   const opener = useRef<{ view: PlanSideView; element: HTMLElement }>();
   const [tab, setTab] = useState<'plans' | 'sets'>('plans');
@@ -193,8 +194,8 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
   const navigate = useNavigate();
   const requiredCatalogs = configurationsRequiringCatalog(plan.checks);
   const needsCatalog = requiredCatalogs.size > 0;
-  const project = useData<Project>(`/api/projects/${projectId}`, 0, needsCatalog);
-  const { data, error: catalogError, reload } = useData<TestCatalog[]>(`/api/projects/${projectId}/catalogs`, 0, needsCatalog);
+  const project = useResource<Project>(`/api/projects/${projectId}`, 0, needsCatalog);
+  const { data, error: catalogError, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`, 0, needsCatalog);
   const [defaultName] = useState(() => `测试轮次 · ${stamp(Date.now())}`);
   const [name, setName] = useState('');
   const [catalogIds, setCatalogIds] = useState<Record<string, string>>({});
@@ -226,7 +227,7 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
   const catalogProblem = project.error || catalogError;
   const catalogLoading = needsCatalog && (!project.data || !data) && !catalogProblem;
   const needsScan = !catalogLoading && !catalogProblem && missingCatalogs.length > 0;
-  const user = useData<{ role: string }>('/api/me', 0, needsScan && Boolean(branch));
+  const user = useResource<{ role: string }>('/api/me', 0, needsScan && Boolean(branch));
   const missingVersions = `${missingCatalogs.map(config => [config.name, config.scenario].filter(Boolean).join(' · ')).join('、')} 缺少可用的候选版本。`;
   const defaultBuild = (id: string, platform: string) => {
     const catalog = selectedCatalogs.get(id);
@@ -323,8 +324,8 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
 }
 
 export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { projectId: string; planId: string; sideClose?: () => void; onSaved?: (saved: PlanRevision) => void }) {
-  const { data: plan, error, update } = useData<PlanRevision>(`${projectPlans(projectId)}/${planId}`);
-  const cycles = useData<Array<Omit<TestCycle, 'resolution'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
+  const { data: plan, error, update } = useResource<PlanRevision>(`${projectPlans(projectId)}/${planId}`);
+  const cycles = useResource<Array<Omit<TestCycle, 'resolution'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
   const [mode, setMode] = useState<'edit' | 'cycle' | 'promote'>();
   const [regressionCases, setRegressionCases] = useState(new Set<string>());
   const editButton = useRef<HTMLButtonElement>(null);
@@ -408,7 +409,7 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
         </div>
         {!cycles.error && <ListCard
           heading={<h2 className="text-sm">测试轮次 {cycles.data && <span className="lane-count" title="轮次数">{cycles.data.length}</span>}</h2>}
-          controls={<Button asChild variant="secondary"><Link to="/projects/$projectId/reports" params={{ projectId }} search={{ planId }}>查看计划报告历史</Link></Button>}
+          controls={<Button asChild variant="secondary"><Link to="/projects/$projectId/plan-reports" params={{ projectId }} search={{ planId }}>查看计划报告历史</Link></Button>}
         >
           {!cycles.data && !cycles.error ? <p role="status" className="p-6 text-muted-foreground">正在加载轮次…</p>
             : cycles.data?.length ? <Table aria-label="测试轮次列表" className="min-w-[38rem]">
@@ -454,8 +455,8 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
 
 function ResultEvidence({ result, projectId, reportId }: { result: CheckResult['result']; projectId: string; reportId?: string }) {
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-    {result.replay && <Link className="underline" to="/reports/$id" params={{ id: result.replay.id }} search={{ targetId: projectId, testId: result.replay.testId, attemptId: result.replay.attemptId, planReportId: reportId }}>查看回放</Link>}
-    {result.requestId && <Link className="underline" to="/requests/$id" params={{ id: result.requestId }} search={{ targetId: projectId }}>执行任务</Link>}
+    {result.replay && <Link className="underline" to="/run-reports/$id" params={{ id: result.replay.id }} search={{ testId: result.replay.testId, attemptId: result.replay.attemptId, planReportId: reportId }}>查看回放</Link>}
+    {result.requestId && <Link className="underline" to="/requests/$id" params={{ id: result.requestId }}>执行任务</Link>}
     {result.kind === 'automated' && result.status !== 'running' && result.requestId && !result.replay && <span className="text-muted-foreground">回放不可用</span>}
     {result.evidence?.map(url => <a className="underline" href={url} key={url} target="_blank" rel="noreferrer">人工证据</a>)}
     {result.carriedFrom && <span className="text-muted-foreground" title={result.carriedFrom}>沿用同构建验证</span>}
@@ -562,7 +563,7 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
 export function TestCyclePage({ projectId, planId, cycleId }: { projectId: string; planId: string; cycleId: string }) {
   const navigate = useNavigate();
   const path = cyclePath(projectId, planId, cycleId);
-  const data = useData<CycleSummary>(path, 3000);
+  const data = useResource<CycleSummary>(path, 3000);
   const [selected, setSelected] = useState(new Set<string>());
   const [manual, setManual] = useState<CheckResult>();
   const [publish, setPublish] = useState(false);
@@ -607,7 +608,7 @@ export function TestCyclePage({ projectId, planId, cycleId }: { projectId: strin
         event.preventDefault();
         if (busy) return;
         setBusy(true); setError('');
-        try { const report = await api<PlanReport>(`${path}/reports`, 'POST', { note }, publishKey); void navigate({ ...reportLink(report.id), search: { targetId: projectId } }); }
+        try { const report = await api<PlanReport>(`${path}/reports`, 'POST', { note }, publishKey); void navigate(reportLink(report.id)); }
         catch (cause) { setError((cause as Error).message); }
         finally { setBusy(false); }
       }}><PlanSection title="发布当前轮次报告"><Field label="剩余风险或评审备注（可选）"><Textarea value={note} onChange={event => { setNote(event.target.value); setPublishKey(crypto.randomUUID()); }} /></Field>
@@ -625,8 +626,8 @@ export function TestCyclePage({ projectId, planId, cycleId }: { projectId: strin
 
 export function PlanReports({ projectId, planId }: { projectId?: string; planId?: string }) {
   const [offset, setOffset] = useState(0);
-  const query = new URLSearchParams({ offset: String(offset), ...(projectId ? { targetId: projectId } : {}), ...(planId ? { planId } : {}) });
-  const { data, error } = useData<ReturnType<TestPlanStore['listReports']>>(`/api/plan-reports?${query}`, 5000);
+  const query = new URLSearchParams({ offset: String(offset), ...(projectId ? { projectId } : {}), ...(planId ? { planId } : {}) });
+  const { data, error } = useResource<PlanReportList>(`/api/plan-reports?${query}`, 5000);
   return <div className="grid gap-3 p-4">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -635,7 +636,7 @@ export function PlanReports({ projectId, planId }: { projectId?: string; planId?
       </div>
       <div className="flex flex-wrap gap-2">
         <Button asChild variant="secondary"><Link {...plansDestination(projectId)}>测试计划</Link></Button>
-        <Button asChild variant="ghost"><Link to="/execution-reports" search={{ targetId: projectId }}>任务执行证据</Link></Button>
+        <Button asChild variant="ghost"><Link to="/run-reports">任务执行证据</Link></Button>
       </div>
     </div>
     <ListCard
@@ -647,7 +648,7 @@ export function PlanReports({ projectId, planId }: { projectId?: string; planId?
           <TableHeader><TableRow><TableHead className="min-w-40">计划</TableHead><TableHead>轮次</TableHead><TableHead className="w-28">结论</TableHead><TableHead className="w-32">已通过 / 预定</TableHead><TableHead className="w-40">发布时间</TableHead><TableHead className="w-8"><span className="sr-only">查看报告</span></TableHead></TableRow></TableHeader>
           <TableBody>{data.items.map(report => <TableRow key={report.id} className="relative">
             <TableCell>
-              <Link {...reportLink(report.id)} search={{ targetId: report.projectId }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+              <Link {...reportLink(report.id)} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                 <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{report.planName}
               </Link>
             </TableCell>
@@ -699,11 +700,11 @@ function ReportReviews({ report, saved }: { report: PlanReport; saved: (report: 
 }
 
 export function PlanReportPage({ id }: { id: string }) {
-  const targetId = useWorkspaceProjectId();
-  const { data: report, error, update } = useData<PlanReport>(`/api/plan-reports/${id}`);
+  const currentProjectId = useWorkspaceProjectId();
+  const { data: report, error, update } = useResource<PlanReport>(`/api/plan-reports/${id}`);
   const summary = report?.summary;
   return <div className="grid gap-3 p-4">
-    <PageBreadcrumb parents={[{ label: '测试报告', destination: reportsDestination(summary?.plan.projectId ?? targetId) }]}
+    <PageBreadcrumb parents={[{ label: '测试报告', destination: reportsDestination(summary?.plan.projectId ?? currentProjectId) }]}
       current={summary ? `${summary.plan.name} · ${summary.cycle.name}` : id} />
     <PlanError error={error} />
     {!report && !error && <p role="status">正在加载报告…</p>}

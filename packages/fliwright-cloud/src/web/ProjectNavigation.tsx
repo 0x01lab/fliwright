@@ -16,16 +16,16 @@ export function activeProjectView(view?: string): ProjectView {
   return view && Object.hasOwn(projectViews, view) ? view as ProjectView : 'tests';
 }
 
+/** Project context comes only from the `$projectId` path segment. */
 export function useWorkspaceProjectId() {
   const { projectId } = useParams({ strict: false });
-  const { targetId } = useSearch({ strict: false });
-  return projectId ?? targetId;
+  return projectId;
 }
 
 export function boardDestination(projectId?: string, search?: string) {
   return projectId
     ? { to: '/projects/$projectId/kanban', params: { projectId }, search: { search } } as const
-    : { to: '/queue', search: { search, targetId: undefined } } as const;
+    : { to: '/runs', search: { search } } as const;
 }
 
 export function plansDestination(projectId?: string) {
@@ -36,23 +36,29 @@ export function plansDestination(projectId?: string) {
 
 export function reportsDestination(projectId?: string) {
   return projectId
-    ? { to: '/projects/$projectId/reports', params: { projectId } } as const
-    : { to: '/reports', search: { targetId: undefined } } as const;
+    ? { to: '/projects/$projectId/plan-reports', params: { projectId } } as const
+    : { to: '/plan-reports' } as const;
 }
 
+const projectViewPaths = {
+  tests: '/projects/$projectId/testcases',
+  scenarios: '/projects/$projectId/scenarios',
+  runs: '/projects/$projectId/runs',
+  scans: '/projects/$projectId/scans',
+  settings: '/projects/$projectId/settings',
+} as const;
+
 export function projectViewDestination(projectId: string, view: ProjectView, search: { v?: string; q?: string; state?: string } = {}) {
-  const params = { projectId };
-  return view === 'tests'
-    ? { to: '/projects/$projectId/testcases', params, search } as const
-    : { to: '/projects/$projectId', params, search: { ...search, view } } as const;
+  return { to: projectViewPaths[view], params: { projectId }, search } as const;
 }
 
 export function matchesProject(project: Project, search: string) {
   return `${project.name} ${project.repository} ${project.defaultBranch}`.toLowerCase().includes(search.trim().toLowerCase());
 }
 
-export function ProjectSwitcher({ projects, error, retry, selectedId, page, canCreate }: {
-  projects?: Project[]; error: string; retry: () => void; selectedId?: string; page: WorkspacePage; canCreate: boolean;
+export function ProjectSwitcher({ projects, error, retry, selectedId, page, view, canCreate }: {
+  projects?: Project[]; error: string; retry: () => void; selectedId?: string; page: WorkspacePage;
+  view?: ProjectView; canCreate: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState('');
@@ -66,9 +72,9 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, canC
     if (page === 'plans') return plansDestination(projectId);
     if (page === 'reports') return reportsDestination(projectId);
     if (page === 'board' || !projectId) return boardDestination(projectId, search.search);
-    const view = page === 'project' ? activeProjectView(search.view) : 'tests';
     const currentView = projectId === selectedId && (page === 'cases' || page === 'project');
-    return projectViewDestination(projectId, view, currentView ? { v: search.v, q: search.q, state: search.state } : {});
+    const targetView = page === 'project' ? view ?? 'settings' : 'tests';
+    return projectViewDestination(projectId, targetView, currentView ? { v: search.v, q: search.q, state: search.state } : {});
   };
   const selected = projects?.find(project => project.id === selectedId);
   const matches = projects?.filter(project => matchesProject(project, filter)) ?? [];
@@ -127,8 +133,8 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, canC
       </div>
       {error ? <p role="alert">{error} <button type="button" onClick={retry}>重试</button></p> : !matches.length && <p role="status">{!projects ? '正在加载项目…' : filter ? '没有匹配的项目' : '暂无项目'}</p>}
       <div className="project-menu-actions">
-        <Link to="/projects" search={{ targetId: selectedId }} onClick={close}><Folders />项目目录</Link>
-        {canCreate && <Link to="/projects" search={{ targetId: selectedId, createProject: true }} onClick={close}><Plus />创建项目</Link>}
+        <Link to="/projects" onClick={close}><Folders />项目目录</Link>
+        {canCreate && <Link to="/projects" search={{ createProject: true }} onClick={close}><Plus />创建项目</Link>}
       </div>
     </div>}
   </div>;

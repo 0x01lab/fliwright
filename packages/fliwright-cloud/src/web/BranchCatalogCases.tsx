@@ -3,7 +3,8 @@ import type { CatalogScan, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanCase } from '../test-plan-contracts.js';
 import { Alert } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 
 export function ScanBranch({ projectId, branch, role, reload, emptyMessage }: {
   projectId: string; branch: string; role?: string; reload: () => void; emptyMessage?: string;
@@ -12,7 +13,7 @@ export function ScanBranch({ projectId, branch, role, reload, emptyMessage }: {
   const [scanId, setScanId] = useState('');
   const [error, setError] = useState('');
   const path = `/api/projects/${projectId}/scans`;
-  const scan = useData<CatalogScan>(`${path}/${scanId}`, 3000, Boolean(scanId));
+  const scan = useResource<CatalogScan>(`${path}/${scanId}`, 3000, Boolean(scanId));
   const status = scan.data?.scanId === scanId ? scan.data.status : undefined;
   useEffect(() => {
     if (status === 'ready') reload();

@@ -193,3 +193,5 @@ export function attachWorkerControl(server: Server, options: {
     },
   };
 }
+
+export type WorkerControlChannel = ReturnType<typeof attachWorkerControl>;

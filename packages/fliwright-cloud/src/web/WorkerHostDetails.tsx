@@ -179,7 +179,7 @@ export function WorkerHostDetails({ worker, canOperate, projects, onRecoveryRequ
       <dl>
         <Fact label="连接状态">{catalogScannerConnected === undefined ? '暂无数据' : catalogScannerConnected ? '已连接' : '未连接'}</Fact>
         <Fact label="绑定项目">{projectIds?.map(projectName).join('、') || (projectIds ? '尚未绑定项目' : '暂无数据')}</Fact>
-        <Fact label="当前扫描">{activeCatalogScan ? <Link to="/projects/$projectId" params={{ projectId: activeCatalogScan.projectId }} search={{ view: 'scans' }} className="inline-flex max-w-full flex-wrap items-center gap-1 text-primary hover:underline">
+        <Fact label="当前扫描">{activeCatalogScan ? <Link to="/projects/$projectId/scans" params={{ projectId: activeCatalogScan.projectId }} className="inline-flex max-w-full flex-wrap items-center gap-1 text-primary hover:underline">
           {projectName(activeCatalogScan.projectId)} · {activeCatalogScan.branch ?? <code title={activeCatalogScan.commit}>{activeCatalogScan.commit.slice(0, 12)}</code>}<ArrowUpRight className="size-3 shrink-0" />
         </Link> : catalogScannerConnected === undefined ? '暂无数据' : '暂无运行中的扫描'}</Fact>
         {activeCatalogScan && <Fact label="最近扫描心跳">{timestamp(activeCatalogScan.updatedAt)}</Fact>}

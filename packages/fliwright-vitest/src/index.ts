@@ -57,6 +57,7 @@ export { FliwrightRunner, createFliwrightRunner } from './runner.js';
 export type { FliwrightRunnerOptions, FliwrightRunnerConstructor } from './runner.js';
 export { fliwrightPreset } from './preset.js';
 export { FliwrightRecoveryReporter } from './RecoveryReporter.js';
+export { getIosSimulatorDiagnostics, type IosSimulatorDiagnostics } from './IosSimulatorDiagnostics.js';
 export type { FliwrightVitestPresetOptions } from './preset.js';
 export type { NativeDeviceProvider } from './TaskNativeSession.js';
 

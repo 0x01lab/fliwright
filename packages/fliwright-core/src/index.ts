@@ -593,3 +593,4 @@ export { defineSupportSettings, loadSupportSettings, readSupportSettings, saveSu
   SupportSettingsError, MissingSupportSettingError, missingSupportSettingMessage } from './SupportSettings.js';
 export type { SupportSettingField, SupportSettingsDefinition, SupportSettingValue, SupportSettingsValues,
   SupportSettingsProjectOptions, SupportSettingsSnapshot } from './SupportSettings.js';
+export { IOS_SIMULATOR_LOG_PATH, FLIWRIGHT_TEST_PROGRESS_FILE, type TestDiagnosticProgress } from './RunDiagnostics.js';
