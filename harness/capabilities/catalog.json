@@ -187,6 +187,7 @@
         "packages/fliwright-cloud/src/web/TestPlanEditor.tsx",
         "packages/fliwright-cloud/src/web/TestPlans.tsx",
         "packages/fliwright-cloud/src/web/TimeTimeline.tsx",
+        "packages/fliwright-cloud/src/web/WebMcpConfirmation.tsx",
         "packages/fliwright-cloud/src/web/WorkerDiagnostics.tsx",
         "packages/fliwright-cloud/src/web/WorkerExecutionTimeline.tsx",
         "packages/fliwright-cloud/src/web/WorkerHostCharts.tsx",
@@ -205,6 +206,7 @@
         "packages/fliwright-cloud/src/web/components/ui/checkbox.tsx",
         "packages/fliwright-cloud/src/web/components/ui/dialog.tsx",
         "packages/fliwright-cloud/src/web/components/ui/drawer.tsx",
+        "packages/fliwright-cloud/src/web/components/ui/dropdown-menu.tsx",
         "packages/fliwright-cloud/src/web/components/ui/empty.tsx",
         "packages/fliwright-cloud/src/web/components/ui/input.tsx",
         "packages/fliwright-cloud/src/web/components/ui/label.tsx",
@@ -223,6 +225,10 @@
         "packages/fliwright-cloud/src/web/replay-model.ts",
         "packages/fliwright-cloud/src/web/scenario-builder.ts",
         "packages/fliwright-cloud/src/web/ui.tsx",
+        "packages/fliwright-cloud/src/web/webmcp-page-context.ts",
+        "packages/fliwright-cloud/src/web/webmcp.ts",
+        "packages/fliwright-cloud/src/webmcp-contracts.ts",
+        "packages/fliwright-cloud/src/webmcp-routes.ts",
         "packages/fliwright-cloud/src/worker-control.ts"
       ],
       "publicExports": [
@@ -246,7 +252,7 @@
       "binaryEntrypoints": [
         "fliwright-cloud"
       ],
-      "sourceFingerprint": "c4a7509fd7171bfa9625dd5527fc31907e6be2d4c7238cd20d9ffb7be2b99e3c"
+      "sourceFingerprint": "e278a44f94ea33dbcd59fd6f844b7ea8cdf24d69b927d497b6d0fd2839d310cb"
     },
     {
       "name": "@fliwright/cloud-protocol",
