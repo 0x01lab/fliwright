@@ -468,7 +468,10 @@ describe('runCommand', () => {
       const eventsPath = join(dirname(resultPath), 'events.jsonl');
       const eventLines = (await readFile(eventsPath, 'utf8')).trimEnd().split('\n');
       expect(eventLines.length).toBeGreaterThan(2);
-      if (damageSnapshots) expect(attempt.evidenceIssues.join(' ')).toMatch(/trailing line/i);
+      if (damageSnapshots) {
+        // A queued journal write can finish before the worker is killed, turning the partial tail into a corrupt line.
+        expect(attempt.evidenceIssues.join(' ')).toMatch(/incomplete trailing line|corrupt line \d+/i);
+      }
       expect(attempt.operations, JSON.stringify(attempt)).toContainEqual(expect.objectContaining({ kind: 'action', outcome: 'passed' }));
       expect(attempt.operations).toContainEqual(expect.objectContaining({ title: 'Click at (3, 4)', outcome: 'interrupted' }));
       expect(attempt.operations.some((operation: any) => operation.outcome === 'running')).toBe(false);
