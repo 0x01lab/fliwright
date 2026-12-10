@@ -21,14 +21,8 @@ import { Badge } from './components/ui/badge.js';
 import { Label } from './components/ui/label.js';
 import { Checkbox } from './components/ui/checkbox.js';
 import { NativeSelect } from './components/ui/native-select.js';
-import {
-  Table,
-  TableHeader,
-  TableHead,
-  TableRow,
-  TableBody,
-  TableCell,
-} from './components/ui/table.js';
+import { TableRow, TableCell } from './components/ui/table.js';
+import { ListTable } from './ListTable.js';
 
 const states = {
   online: '在线',
@@ -267,68 +261,68 @@ export function Devices() {
         </Button>
       </Card>
       <Card className="overflow-hidden">
-        <Table className="min-w-[900px]">
-          <TableHeader>
-            <TableRow>
-              <TableHead>设备</TableHead>
-              <TableHead>平台 / 类型</TableHead>
-              <TableHead>主机</TableHead>
-              <TableHead>连接</TableHead>
-              <TableHead>调度 / 执行</TableHead>
-              <TableHead>可执行项目</TableHead>
+        <ListTable
+          label="设备列表"
+          className="min-w-[900px]"
+          loading={!data && !error}
+          loadingLabel="正在加载设备…"
+          columns={[
+            { header: '设备', className: 'min-w-40' },
+            { header: '平台 / 类型' },
+            { header: '主机' },
+            { header: '连接' },
+            { header: '调度 / 执行' },
+            { header: '可执行项目' },
+          ]}
+          items={items}
+          renderRow={(d) => (
+            <TableRow key={d.id}>
+              <TableCell className="min-w-40">
+                <Link
+                  className="font-medium text-primary hover:underline font-medium"
+                  to="/devices/$id"
+                  params={{ id: d.id }}
+                >
+                  {name(d)}
+                </Link>
+                <small className="block">{d.nativeId}</small>
+                {d.settings.tags.length > 0 && (
+                  <small>{d.settings.tags.join(' · ')}</small>
+                )}
+              </TableCell>
+              <TableCell>
+                {d.observation.platform === 'ios' ? 'iOS' : 'Android'}{' '}
+                {d.observation.osVersion}
+                <small className="block">
+                  {d.observation.kind === 'physical' ? '真机' : '模拟器'}
+                </small>
+              </TableCell>
+              <TableCell className="whitespace-nowrap">
+                {d.workerId}
+                <small className="block">
+                  {d.settings.slotId || '未配置槽位'}
+                </small>
+              </TableCell>
+              <TableCell>
+                {!d.present
+                  ? '本次未发现'
+                  : `${d.stale ? '上次检测：' : ''}${states[d.observation.state]}`}
+                <small className="block">{time(d.lastSeenAt)}</small>
+              </TableCell>
+              <TableCell>
+                <Readiness device={d} compact />
+              </TableCell>
+              <TableCell>{d.slot?.targets.join(', ') || '—'}</TableCell>
             </TableRow>
-          </TableHeader>
-          <TableBody>
-            {items.map((d) => (
-              <TableRow key={d.id}>
-                <TableCell className="min-w-40">
-                  <Link
-                    className="font-medium text-primary hover:underline font-medium"
-                    to="/devices/$id"
-                    params={{ id: d.id }}
-                  >
-                    {name(d)}
-                  </Link>
-                  <small className="block">{d.nativeId}</small>
-                  {d.settings.tags.length > 0 && (
-                    <small>{d.settings.tags.join(' · ')}</small>
-                  )}
-                </TableCell>
-                <TableCell>
-                  {d.observation.platform === 'ios' ? 'iOS' : 'Android'}{' '}
-                  {d.observation.osVersion}
-                  <small className="block">
-                    {d.observation.kind === 'physical' ? '真机' : '模拟器'}
-                  </small>
-                </TableCell>
-                <TableCell className="whitespace-nowrap">
-                  {d.workerId}
-                  <small className="block">
-                    {d.settings.slotId || '未配置槽位'}
-                  </small>
-                </TableCell>
-                <TableCell>
-                  {!d.present
-                    ? '本次未发现'
-                    : `${d.stale ? '上次检测：' : ''}${states[d.observation.state]}`}
-                  <small className="block">{time(d.lastSeenAt)}</small>
-                </TableCell>
-                <TableCell>
-                  <Readiness device={d} compact />
-                </TableCell>
-                <TableCell>{d.slot?.targets.join(', ') || '—'}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {!data && !error && <p className="grid justify-items-center gap-2 px-4 py-7 text-center text-muted-foreground [&_svg]:size-6 [&_h3]:text-sm [&_p]:max-w-[44ch] [&_p]:text-xs" data-ui="empty">正在加载设备…</p>}
-        {data && !items.length && (
-          <p className="grid justify-items-center gap-2 px-4 py-7 text-center text-muted-foreground [&_svg]:size-6 [&_h3]:text-sm [&_p]:max-w-[44ch] [&_p]:text-xs" data-ui="empty">
-            {data.length
-              ? '没有符合筛选条件的设备。'
-              : '尚未收到设备检测结果。请在已登记主机上启动设备检测或 Worker。'}
-          </p>
-        )}
+          )}
+          empty={!data ? null : (
+            <p className="grid justify-items-center gap-2 px-4 py-7 text-center text-muted-foreground [&_svg]:size-6 [&_h3]:text-sm [&_p]:max-w-[44ch] [&_p]:text-xs" data-ui="empty">
+              {data.length
+                ? '没有符合筛选条件的设备。'
+                : '尚未收到设备检测结果。请在已登记主机上启动设备检测或 Worker。'}
+            </p>
+          )}
+        />
       </Card>
       <p className="text-xs leading-[1.45] text-muted-foreground">
         设备变化自动上报并刷新，每 30 秒校准一次；90

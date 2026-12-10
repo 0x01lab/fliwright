@@ -68,13 +68,32 @@ const read = <T>(row: { data?: SQLOutputValue } | undefined): T => JSON.parse(St
 export class TestPlanStore {
   constructor(private readonly store: CloudStore, private readonly reports: ReportStore) {}
 
-  listPlans(projectId: string) {
-    this.store.project(projectId);
-    return this.store.db.prepare(`SELECT r.data FROM test_plans p JOIN test_plan_revisions r ON r.plan_id=p.id
-      WHERE p.project_id=? AND r.revision=(SELECT max(revision) FROM test_plan_revisions WHERE plan_id=p.id)
-      ORDER BY p.rowid DESC`).all(projectId).map(row => {
+  listPlans(projectId?: string, health = false) {
+    if (projectId) this.store.project(projectId);
+    const entries = this.store.db.prepare(`SELECT r.data AS data, p.project_id AS projectId,
+      json_extract(projects.data,'$.name') AS projectName
+      FROM test_plans p JOIN test_plan_revisions r ON r.plan_id=p.id
+      JOIN projects ON projects.id=p.project_id
+      WHERE (? IS NULL OR p.project_id=?) AND r.revision=(SELECT max(revision) FROM test_plan_revisions WHERE plan_id=p.id)
+      ORDER BY p.rowid DESC`).all(projectId ?? null, projectId ?? null).map(row => {
       const { id, name, kind, branch, revision, createdAt, checks } = read<PlanRevision>(row);
-      return { id, name, kind, branch, revision, createdAt, checkCount: checks.length };
+      return { id, projectId: String(row.projectId), projectName: String(row.projectName),
+        name, kind, branch, revision, createdAt, checkCount: checks.length };
+    });
+    if (!health) return entries;
+    return entries.map(entry => {
+      const recentCycles = this.cycleHealth(entry.projectId, entry.id);
+      return { ...entry, latestCycle: recentCycles.at(-1), recentCycles };
+    });
+  }
+
+  /** The plan directory reads the last eight cycle conclusions, oldest first. */
+  private cycleHealth(projectId: string, planId: string) {
+    const ids = this.store.db.prepare('SELECT id FROM test_cycles WHERE plan_id=? ORDER BY rowid DESC LIMIT 8').all(planId)
+      .map(row => String(row.id)).reverse();
+    return ids.map(id => {
+      const { conclusion, counts, cycle } = this.summary(projectId, planId, id);
+      return { id, conclusion, passed: counts.passed, total: counts.total, createdAt: cycle.createdAt };
     });
   }
 
@@ -307,14 +326,17 @@ export class TestPlanStore {
 
   listReports(projectId?: string, offset = 0, planId?: string) {
     const rows = this.store.db.prepare(`SELECT r.id,p.project_id AS projectId,
+      json_extract(projects.data,'$.name') AS projectName,
       json_extract(r.data,'$.summary.plan.name') AS planName,json_extract(r.data,'$.summary.cycle.name') AS cycleName,
       json_extract(r.data,'$.summary.conclusion') AS conclusion,json_extract(r.data,'$.summary.counts') AS counts,
       json_extract(r.data,'$.summary.cycle.candidates') AS candidates,
       json_extract(r.data,'$.createdAt') AS createdAt
       FROM test_plan_reports r JOIN test_cycles c ON r.cycle_id=c.id JOIN test_plans p ON p.id=c.plan_id
+      JOIN projects ON projects.id=p.project_id
       WHERE (? IS NULL OR p.project_id=?) AND (? IS NULL OR p.id=?) ORDER BY r.rowid DESC LIMIT 26 OFFSET ?`)
       .all(projectId ?? null, projectId ?? null, planId ?? null, planId ?? null, offset);
     return { items: rows.slice(0, 25).map(row => ({ id: String(row.id), projectId: String(row.projectId),
+      projectName: String(row.projectName),
       planName: String(row.planName), cycleName: String(row.cycleName), conclusion: row.conclusion as CycleSummary['conclusion'],
       counts: JSON.parse(String(row.counts)) as CycleSummary['counts'],
       builds: (JSON.parse(String(row.candidates)) as Candidate[]).map(candidate => candidate.build),

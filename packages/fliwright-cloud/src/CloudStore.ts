@@ -624,6 +624,31 @@ export class CloudStore {
     return (this.db.prepare('SELECT data FROM catalogs WHERE project_id=? ORDER BY created_at DESC LIMIT 50').all(projectId) as Row[])
       .map((row) => catalogSchema.parse(JSON.parse(String(row.data))));
   }
+  /** Test cases from each project's current ready catalog, for the cross-project case directory. */
+  testCaseDirectory() {
+    const rows = this.db.prepare(`
+      SELECT c.data AS data, json_extract(p.data,'$.name') AS projectName
+      FROM catalogs c JOIN projects p ON p.id=c.project_id
+      WHERE c.status='ready' AND c.config_revision=p.config_revision
+        AND c.rowid=(SELECT latest.rowid FROM catalogs latest
+          WHERE latest.project_id=c.project_id AND latest.status='ready' AND latest.config_revision=c.config_revision
+          ORDER BY latest.created_at DESC, latest.rowid DESC LIMIT 1)
+      ORDER BY projectName, c.created_at DESC`).all() as Row[];
+    return rows.flatMap(row => {
+      const catalog = catalogSchema.parse(JSON.parse(String(row.data)));
+      const runs = new Map(this.latestCaseRuns(catalog.projectId, catalog.catalogId).items
+        .map(run => [JSON.stringify([run.suite, run.caseId]), run] as const));
+      return catalog.suites.flatMap(suite => suite.cases.map(item => {
+        const run = runs.get(JSON.stringify([suite.id, item.caseId]));
+        return {
+          projectId: catalog.projectId, projectName: String(row.projectName ?? catalog.projectId),
+          catalogId: catalog.catalogId, branch: catalog.branch, commit: catalog.commit, createdAt: catalog.createdAt,
+          suite: suite.id, caseId: item.caseId, titlePath: item.titlePath, duplicateIndex: item.duplicateIndex, file: item.file,
+          ...(run ? { status: run.status, lastRunAt: run.createdAt } : {}),
+        };
+      }));
+    });
+  }
   catalog(projectId: string, catalogId: string): TestCatalog {
     const row = this.db.prepare('SELECT data FROM catalogs WHERE project_id=? AND catalog_id=?').get(projectId, catalogId) as Row | undefined;
     if (!row) throw new CloudError(404, 'Catalog not found');

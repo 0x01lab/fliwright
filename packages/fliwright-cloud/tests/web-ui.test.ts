@@ -6,11 +6,43 @@ import { Card } from '../src/web/components/ui/card.js';
 import { Input } from '../src/web/components/ui/input.js';
 import { NativeSelect } from '../src/web/components/ui/native-select.js';
 import { Slider } from '../src/web/components/ui/slider.js';
+import { ListTable } from '../src/web/ListTable.js';
 import { ResultIcon } from '../src/web/ui.js';
 
 const h = React.createElement;
 
 describe('cloud UI composition', () => {
+  it('keeps column headings and renders skeleton rows while a list loads', () => {
+    const columns = [{ header: '名称' }, { header: '状态' }];
+    const loading = renderToStaticMarkup(
+      h(ListTable, {
+        label: '示例列表',
+        columns,
+        items: [] as Array<{ id: string }>,
+        loading: true,
+        loadingRows: 3,
+        renderRow: () => null,
+        empty: h('p', null, '空列表'),
+      }),
+    );
+    expect(loading).toContain('aria-busy="true"');
+    expect(loading).toContain('>名称<');
+    expect(loading.match(/data-slot="skeleton"/g)).toHaveLength(6);
+    expect(loading).not.toContain('空列表');
+
+    const loaded = renderToStaticMarkup(
+      h(ListTable, {
+        label: '示例列表',
+        columns,
+        items: [{ id: 'a' }],
+        renderRow: item => h('tr', null, h('td', null, item.id)),
+        empty: h('p', null, '空列表'),
+      }),
+    );
+    expect(loaded).not.toContain('data-slot="skeleton"');
+    expect(loaded).toContain('>a<');
+  });
+
   it('keeps ordinary actions from submitting forms and preserves explicit submit actions', () => {
     const markup = renderToStaticMarkup(
       h(

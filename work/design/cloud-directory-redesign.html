@@ -1,0 +1,1265 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fliwright Cloud · 目录页设计稿 v2</title>
+<style>
+  /* ---------------------------------------------------------------
+     Design-review chrome
+     --------------------------------------------------------------- */
+  :root {
+    --doc-bg: #eef2f1;
+    --doc-fg: #142d4e;
+    --doc-muted: #586d7d;
+    --doc-border: #d9e1e0;
+    --doc-raised: #ffffff;
+
+    /* App tokens — light */
+    --bg: #f5f8f7;
+    --card: #ffffff;
+    --fg: #142d4e;
+    --muted-fg: #586d7d;
+    --primary: #007f73;
+    --primary-fg: #ffffff;
+    --primary-hover: #006f65;
+    --border: #d8e3e4;
+    --secondary: #ecf1f1;
+    --muted: #f0f4f3;
+    --accent: #e7f0ef;
+    --ring: #007f73;
+    --pass: #138346;
+    --pass-bg: #e7f4eb;
+    --pass-ink: #0e6b38;
+    --fail: #bf3c2e;
+    --fail-bg: #fbece9;
+    --fail-ink: #9e2f24;
+    --warn: #996400;
+    --warn-bg: #fbf4dc;
+    --warn-ink: #7a5200;
+    --action: #007f73;
+    --action-ink: #ffffff;
+    --font-ui: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  html.dark {
+    --doc-bg: #0a0f0d;
+    --doc-fg: #eef1ef;
+    --doc-muted: #a9aeaa;
+    --doc-border: #232825;
+    --doc-raised: #141816;
+
+    /* App tokens — charcoal workspace dark */
+    --bg: #111513;
+    --card: #191d1a;
+    --fg: #f0f2f0;
+    --muted-fg: #b1b5b2;
+    --primary: #00bfa6;
+    --primary-fg: #142d4e;
+    --primary-hover: #28cdb7;
+    --border: #2c302d;
+    --secondary: #242925;
+    --muted: #1b201c;
+    --accent: #282e29;
+    --ring: #00bfa6;
+    --pass: #36d98a;
+    --pass-bg: #1c3a2c;
+    --pass-ink: #7fe3ae;
+    --fail: #ff7b66;
+    --fail-bg: #3b2825;
+    --fail-ink: #ffa79a;
+    --warn: #ffd84d;
+    --warn-bg: #3a3626;
+    --warn-ink: #f3dc85;
+    --action: #b7f34a;
+    --action-ink: #23300f;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  [hidden] { display: none !important; }
+  body {
+    background: var(--doc-bg);
+    color: var(--doc-fg);
+    font-family: var(--font-ui);
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font-family: inherit; }
+  a { color: inherit; }
+
+  .i {
+    width: 16px; height: 16px; flex: none;
+    fill: none; stroke: currentColor; stroke-width: 1.75;
+    stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* ---------------------------------------------------------------
+     Review bar
+     --------------------------------------------------------------- */
+  .doc-bar {
+    position: sticky; top: 0; z-index: 100;
+    display: flex; align-items: center; gap: 14px;
+    height: 48px; padding: 0 16px;
+    background: var(--doc-bg);
+    border-bottom: 1px solid var(--doc-border);
+  }
+  .doc-brand { display: flex; align-items: baseline; gap: 8px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .doc-brand span { color: var(--doc-muted); font-weight: 450; }
+  .doc-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 7px; background: color-mix(in oklch, var(--doc-fg) 6%, var(--doc-bg)); }
+  .doc-tabs button {
+    height: 26px; padding: 0 11px; border: 0; border-radius: 5px;
+    background: transparent; color: var(--doc-muted); font-size: 12px; cursor: pointer;
+  }
+  .doc-tabs button:hover { color: var(--doc-fg); }
+  .doc-tabs button[aria-selected="true"] { background: var(--doc-raised); color: var(--doc-fg); font-weight: 550; box-shadow: 0 1px 2px #00000014; }
+  .doc-meta { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--doc-muted); font-size: 11px; white-space: nowrap; }
+  .doc-theme {
+    display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border: 1px solid var(--doc-border); border-radius: 6px;
+    background: transparent; color: var(--doc-fg); font-size: 12px; cursor: pointer;
+  }
+  .doc-theme:hover { background: color-mix(in oklch, var(--doc-fg) 5%, var(--doc-bg)); }
+  .doc-theme .i { width: 14px; height: 14px; }
+
+  /* ---------------------------------------------------------------
+     App shell
+     --------------------------------------------------------------- */
+  .app {
+    display: flex; flex-direction: column;
+    min-height: calc(100dvh - 48px);
+    background: var(--bg); color: var(--fg);
+    font-size: 13px; line-height: 1.45;
+  }
+  .topbar {
+    display: flex; align-items: center; gap: 9px;
+    min-height: 44px; padding: 4px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .brand { display: block; flex: none; }
+  .brand img, .brand-mark { display: block; width: 26px; height: 26px; }
+  .switcher {
+    display: flex; align-items: center; gap: 5px;
+    min-width: 0; padding: 3px 6px; border: 0; border-radius: 5px;
+    background: transparent; color: var(--fg); font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .switcher strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .switcher:hover { background: var(--accent); }
+  .switcher .i { width: 13px; height: 13px; color: var(--muted-fg); }
+
+  .search { position: relative; flex: 1 1 220px; max-width: 340px; min-width: 0; }
+  .search > .i { position: absolute; top: 50%; left: 10px; width: 15px; height: 15px; transform: translateY(-50%); color: var(--muted-fg); pointer-events: none; }
+  .search input {
+    width: 100%; height: 32px; padding: 0 10px 0 32px;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--card); color: var(--fg); font-family: inherit; font-size: 12px;
+  }
+  .search input::placeholder { color: var(--muted-fg); }
+  .search input:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+  .facts { display: flex; flex: none; margin-left: auto; }
+  .facts > div { min-width: 58px; max-width: 110px; padding: 0 9px; border-left: 1px solid var(--border); }
+  .facts dt { color: var(--muted-fg); font-size: 11px; line-height: 14px; white-space: nowrap; }
+  .facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .mainnav { display: flex; align-items: center; gap: 3px; flex: none; }
+  .mainnav a {
+    display: flex; align-items: center; gap: 6px;
+    padding: 6px 9px; border-radius: 5px;
+    color: var(--muted-fg); font-size: 13px; font-weight: 550; text-decoration: none; white-space: nowrap;
+  }
+  .mainnav a:hover { background: var(--secondary); color: var(--fg); }
+  .mainnav a[aria-current="page"] { background: var(--secondary); color: var(--fg); }
+  .mainnav .i { width: 15px; height: 15px; }
+
+  .avatar {
+    display: inline-grid; flex: none; place-items: center;
+    width: 26px; height: 26px; border-radius: 50%;
+    background: var(--accent); color: var(--fg); font-size: 10px; font-weight: 600;
+  }
+  .icon-btn {
+    display: grid; flex: none; place-items: center;
+    width: 32px; height: 32px; padding: 0;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--fg); cursor: pointer;
+  }
+  .icon-btn:hover { background: var(--secondary); }
+  .icon-btn .i { width: 16px; height: 16px; }
+  .submit {
+    display: flex; flex: none; align-items: center; gap: 5px;
+    height: 32px; padding: 0 12px; border: 0; border-radius: 6px;
+    background: var(--action); color: var(--action-ink);
+    font-size: 12px; font-weight: 650; white-space: nowrap; cursor: pointer;
+  }
+  .submit:hover { background: color-mix(in oklch, var(--action), var(--fg) 9%); }
+
+  /* ---------------------------------------------------------------
+     Page
+     --------------------------------------------------------------- */
+  .content {
+    width: 100%; max-width: 1240px; margin: 0 auto;
+    padding: 22px 28px 56px;
+  }
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  .page-head h1 {
+    display: flex; align-items: center; gap: 8px; margin: 0;
+    font-size: 18px; line-height: 25px; font-weight: 650; letter-spacing: -0.01em;
+  }
+  .lede { margin: 3px 0 0; color: var(--muted-fg); font-size: 12px; line-height: 17px; }
+  .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .lane-count {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 21px; height: 19px; padding: 0 6px;
+    border: 1px solid var(--border); border-radius: 20px;
+    background: var(--card); color: var(--muted-fg);
+    font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums;
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 28px; padding: 0 11px;
+    border: 1px solid transparent; border-radius: 6px;
+    font-size: 12px; font-weight: 550; white-space: nowrap; cursor: pointer;
+  }
+  .btn .i { width: 14px; height: 14px; }
+  .btn-primary { background: var(--primary); color: var(--primary-fg); font-weight: 650; }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-ghost { background: transparent; color: var(--muted-fg); }
+  .btn-ghost:hover { background: var(--secondary); color: var(--fg); }
+
+  /* Tabs (plans page) */
+  .tabs-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .tabs {
+    display: inline-flex; gap: 2px; padding: 2px;
+    border: 1px solid var(--border); border-radius: 7px; background: var(--muted);
+  }
+  .tabs button {
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 5px;
+    background: transparent; color: var(--muted-fg); font-size: 12px; font-weight: 550; cursor: pointer;
+  }
+  .tabs button:hover { color: var(--fg); }
+  .tabs button[aria-selected="true"] { background: var(--card); border-color: var(--border); color: var(--fg); }
+  .tabs .lane-count { height: 17px; min-width: 18px; background: transparent; }
+
+  /* ---------------------------------------------------------------
+     Directory cards
+     --------------------------------------------------------------- */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 14px;
+    align-items: stretch;
+  }
+  .entry {
+    position: relative;
+    display: flex; flex-direction: column; gap: 16px;
+    min-height: 178px; padding: 16px;
+    border: 1px solid var(--border); border-radius: 10px;
+    background: var(--card);
+    transition: background-color .12s ease, border-color .12s ease;
+  }
+  .entry:hover { background: color-mix(in oklch, var(--card), var(--fg) 2.5%); border-color: color-mix(in oklch, var(--border), var(--fg) 14%); }
+  .entry-overlay { position: absolute; inset: 0; z-index: 1; border-radius: 10px; text-decoration: none; }
+  .entry-overlay:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .entry-btn { position: relative; z-index: 2; }
+
+  .entry-top { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .icon-tile {
+    display: grid; flex: none; place-items: center;
+    width: 32px; height: 32px; border-radius: 8px;
+    background: var(--secondary); color: var(--muted-fg);
+  }
+  .icon-tile .i { width: 16px; height: 16px; }
+  .entry-ident { flex: 1; min-width: 0; }
+  .entry-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .entry-name h2 {
+    margin: 0; overflow-wrap: anywhere;
+    font-size: 15px; line-height: 20px; font-weight: 650; letter-spacing: -0.005em;
+  }
+  .entry-repo {
+    margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--muted-fg); font-family: var(--font-mono); font-size: 11px; line-height: 16px;
+  }
+  .state { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
+  .state i { width: 6px; height: 6px; border-radius: 50%; background: var(--pass); }
+  .state[data-state="warn"] i { background: var(--warn); }
+  .state[data-state="idle"] i { background: var(--muted-fg); }
+  .entry-top .state { margin-left: auto; margin-top: 1px; }
+
+  .fact-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; margin: 0; }
+  .fact-row > div { min-width: 0; }
+  .fact-row dt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); font-size: 11px; line-height: 14px; }
+  .fact-row dd {
+    display: flex; align-items: center; gap: 4px; margin: 2px 0 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 13px; line-height: 18px; font-weight: 550;
+  }
+  .fact-row dd .i { width: 13px; height: 13px; color: var(--muted-fg); }
+  .fact-row dd.is-muted { color: var(--muted-fg); font-weight: 450; }
+
+  .entry-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; min-width: 0; }
+  .health { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+  .health .label { flex: none; color: var(--muted-fg); font-size: 11px; }
+  .health strong { flex: none; font-size: 15px; line-height: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .meter { flex: none; width: 56px; height: 4px; overflow: hidden; border-radius: 3px; background: var(--muted); }
+  .meter i { display: block; height: 100%; border-radius: 3px; background: var(--pass); }
+  .meter i[data-tone="warn"] { background: var(--warn); }
+  .meter i[data-tone="fail"] { background: var(--fail); }
+  .health .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); font-size: 11px; }
+  .health .none { color: var(--muted-fg); font-size: 12px; }
+  .open { display: inline-flex; flex: none; align-items: center; gap: 2px; color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
+  .entry:hover .open { color: var(--primary); }
+  .open .i { width: 13px; height: 13px; }
+
+  /* plans */
+  .entry-plan .entry-repo { font-family: var(--font-ui); }
+  .badge {
+    display: inline-flex; flex: none; align-items: center; gap: 4px;
+    height: 20px; padding: 0 7px; border-radius: 5px;
+    background: var(--secondary); color: var(--muted-fg);
+    font-size: 11px; font-weight: 500; white-space: nowrap;
+  }
+  .badge .i { width: 12px; height: 12px; }
+  .badge[data-tone="pass"] { background: var(--pass-bg); color: var(--pass-ink); }
+  .badge[data-tone="fail"] { background: var(--fail-bg); color: var(--fail-ink); }
+  .badge[data-tone="warn"] { background: var(--warn-bg); color: var(--warn-ink); }
+  .plan-meta { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 3px; color: var(--muted-fg); font-size: 11px; }
+  .plan-meta code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; }
+  .outcome { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin-top: auto; }
+  .outcome .count { color: var(--fg); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .outcome .time { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); font-size: 11px; }
+  .outcome .none { color: var(--muted-fg); font-size: 12px; }
+  .run-link { position: relative; z-index: 2; color: var(--primary); font-size: 12px; font-weight: 550; white-space: nowrap; text-decoration: none; }
+  .run-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+  /* ---------------------------------------------------------------
+     Plan list
+     --------------------------------------------------------------- */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .toolbar .tabs { margin-right: auto; }
+  .control { position: relative; display: inline-flex; flex: none; align-items: center; }
+  .control .lead-icon { position: absolute; left: 9px; width: 13px; height: 13px; color: var(--muted-fg); pointer-events: none; }
+  .control input, .control select {
+    height: 28px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--card); color: var(--fg); font-family: inherit; font-size: 12px;
+  }
+  .control input { width: 208px; padding: 0 9px 0 28px; }
+  .control input::placeholder { color: var(--muted-fg); }
+  .control select { appearance: none; padding: 0 26px 0 10px; cursor: pointer; }
+  .control input:focus-visible, .control select:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .control .chev { position: absolute; right: 8px; width: 12px; height: 12px; color: var(--muted-fg); pointer-events: none; }
+
+  .plan-list { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .plan-columns, .plan-row { display: flex; align-items: center; gap: 14px; padding: 0 14px; }
+  .plan-columns { min-height: 32px; border-bottom: 1px solid var(--border); color: var(--muted-fg); font-size: 11px; }
+  .plan-columns .col-ident { padding-left: 37px; }
+  .plan-columns .sort { width: 11px; height: 11px; vertical-align: -2px; }
+  .plan-row { position: relative; min-height: 52px; border-bottom: 1px solid var(--border); transition: background-color .1s ease; }
+  .plan-row:last-of-type { border-bottom: 0; }
+  .plan-row:hover { background: color-mix(in oklch, var(--card), var(--fg) 2.5%); }
+  .plan-row[aria-current="true"] { background: var(--muted); }
+  .plan-row .entry-overlay { border-radius: 0; }
+  .col-ident { flex: 1; min-width: 0; }
+  .col-kind { flex: none; width: 78px; }
+  .col-checks { flex: none; width: 60px; }
+  .col-recent { flex: none; width: 228px; }
+  .col-trend { flex: none; width: 124px; }
+  .col-updated { flex: none; width: 100px; }
+  .col-chev { display: flex; flex: none; width: 20px; justify-content: flex-end; }
+  .plan-ident { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .plan-ident .icon-tile { width: 28px; height: 28px; border-radius: 7px; }
+  .plan-ident .icon-tile .i { width: 14px; height: 14px; }
+  .plan-text { min-width: 0; }
+  .plan-name { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; line-height: 19px; font-weight: 600; }
+  .plan-branch { margin: 1px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); font-family: var(--font-mono); font-size: 11px; line-height: 15px; }
+  .num { font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .recent { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .recent .line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .recent .ratio { color: var(--muted-fg); font-size: 11px; white-space: nowrap; }
+  .recent .when { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-fg); font-size: 11px; line-height: 15px; }
+  .recent .none, .trend .none { color: var(--muted-fg); font-size: 11px; }
+  .trend { display: flex; align-items: center; gap: 3px; }
+  .trend i { width: 8px; height: 8px; border-radius: 2px; background: var(--pass); }
+  .trend i[data-tone="fail"] { background: var(--fail); }
+  .trend i[data-tone="warn"] { background: var(--warn); }
+  .trend i[data-tone="idle"] { background: var(--muted); }
+  .updated { color: var(--muted-fg); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .row-chev { width: 14px; height: 14px; color: var(--muted-fg); }
+  .list-empty { margin: 12px 2px 0; color: var(--muted-fg); font-size: 12px; }
+
+  @media (max-width: 1120px) {
+    .col-trend { display: none; }
+  }
+  @media (max-width: 960px) {
+    .col-updated { display: none; }
+  }
+  @media (max-width: 720px) {
+    .col-kind, .col-checks { display: none; }
+    .col-recent { width: 190px; }
+    .toolbar .tabs { flex: 1 0 100%; }
+    .control { flex: 1 1 140px; }
+    .control input, .control select { width: 100%; }
+  }
+  @media (max-width: 560px) {
+    .plan-columns { display: none; }
+    .plan-row { flex-wrap: wrap; padding: 10px 12px; row-gap: 5px; }
+    .col-ident { flex: 1 1 calc(100% - 34px); }
+    .col-chev { order: 2; margin-left: auto; }
+    .col-recent { order: 3; flex: 1 1 100%; width: auto; }
+  }
+
+  /* create tile */
+  .create-tile {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-height: 178px; padding: 16px;
+    border: 1px dashed color-mix(in oklch, var(--border), var(--fg) 10%);
+    border-radius: 10px; background: transparent; color: var(--muted-fg); cursor: pointer;
+  }
+  .create-tile:hover { border-color: color-mix(in oklch, var(--primary), var(--border) 35%); background: color-mix(in oklch, var(--card), var(--primary) 4%); color: var(--fg); }
+  .create-tile:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+  .create-tile .plus {
+    display: grid; place-items: center; width: 32px; height: 32px;
+    border-radius: 8px; background: var(--card); border: 1px solid var(--border); color: var(--muted-fg);
+  }
+  .create-tile:hover .plus { color: var(--primary); }
+  .create-tile strong { font-size: 13px; font-weight: 600; color: var(--fg); }
+  .create-tile span:last-child { font-size: 11px; }
+
+  /* ---------------------------------------------------------------
+     Specification page
+     --------------------------------------------------------------- */
+  .spec { min-height: calc(100dvh - 48px); padding: 34px 28px 80px; background: var(--doc-bg); color: var(--doc-fg); }
+  .spec-inner { width: 100%; max-width: 980px; margin: 0 auto; }
+  .spec h1 { margin: 0 0 8px; font-size: 24px; line-height: 32px; font-weight: 680; letter-spacing: -0.015em; }
+  .spec .intro { max-width: 720px; margin: 0; color: var(--doc-muted); font-size: 14px; line-height: 1.7; }
+  .spec section { margin-top: 34px; }
+  .spec h2 {
+    display: flex; align-items: baseline; gap: 8px; margin: 0 0 12px;
+    font-size: 12px; line-height: 18px; font-weight: 650; letter-spacing: 0.01em;
+    color: var(--doc-muted);
+  }
+  .spec h2::after { content: ""; flex: 1; height: 1px; background: var(--doc-border); }
+  .spec h3 { margin: 20px 0 8px; font-size: 14px; font-weight: 650; }
+  .spec p { margin: 0 0 10px; font-size: 13px; line-height: 1.75; }
+  .spec ul, .spec ol { margin: 0 0 10px; padding-left: 18px; }
+  .spec li { margin-bottom: 6px; font-size: 13px; line-height: 1.7; }
+  .spec li::marker { color: var(--doc-muted); }
+  .spec code { padding: 1px 5px; border-radius: 4px; background: color-mix(in oklch, var(--doc-fg) 7%, var(--doc-bg)); font-family: var(--font-mono); font-size: 11.5px; }
+
+  .lead-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+  .lead-card { padding: 16px 18px; border: 1px solid var(--doc-border); border-radius: 10px; background: var(--doc-raised); }
+  .lead-card strong { display: block; margin-bottom: 5px; font-size: 13px; font-weight: 650; }
+  .lead-card p { margin: 0; color: var(--doc-muted); font-size: 12.5px; line-height: 1.7; }
+
+  .anatomy { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 28px; align-items: center; margin-top: 8px; }
+  .anatomy .entry { min-height: 186px; }
+  .anatomy-list { margin: 0; padding: 0; list-style: none; }
+  .anatomy-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 9px 0; font-size: 12.5px; line-height: 1.65; }
+  .anatomy-list li + li { border-top: 1px solid var(--doc-border); }
+  .n {
+    display: grid; place-items: center; width: 19px; height: 19px; margin-top: 1px;
+    border: 1px solid var(--doc-border); border-radius: 50%;
+    color: var(--doc-muted); font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .anatomy-list b { font-weight: 600; }
+
+  .spec-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .spec-table th, .spec-table td { padding: 9px 10px; border-bottom: 1px solid var(--doc-border); text-align: left; vertical-align: top; }
+  .spec-table th { color: var(--doc-muted); font-size: 11px; font-weight: 550; white-space: nowrap; }
+  .spec-table td:first-child { width: 22%; white-space: nowrap; font-weight: 550; }
+  .spec-table code { white-space: nowrap; }
+
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 6px; }
+  .swatch { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border: 1px solid var(--doc-border); border-radius: 8px; background: var(--doc-raised); }
+  .swatch .chip { width: 26px; height: 26px; flex: none; border: 1px solid var(--doc-border); border-radius: 6px; }
+  .swatch b { display: block; font-size: 11.5px; font-weight: 600; }
+  .swatch small { display: block; color: var(--doc-muted); font-family: var(--font-mono); font-size: 10px; }
+
+  .wireframes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+  .wire { padding: 12px; border: 1px solid var(--doc-border); border-radius: 9px; background: var(--doc-raised); }
+  .wire figcaption { margin-bottom: 9px; color: var(--doc-muted); font-size: 11px; }
+  .wire .frame { display: grid; gap: 5px; padding: 7px; border: 1px solid var(--doc-border); border-radius: 6px; background: color-mix(in oklch, var(--doc-fg) 3%, var(--doc-bg)); }
+  .wire .frame > i { display: block; height: 26px; border-radius: 3px; background: color-mix(in oklch, var(--doc-fg) 12%, var(--doc-raised)); }
+  .wire .cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .wire .cols-2 { grid-template-columns: repeat(2, 1fr); }
+  .wire .cols-1 { grid-template-columns: 1fr; }
+  .wire .cols-1 > i { height: 20px; }
+
+  .note {
+    margin: 12px 0 0; padding: 12px 14px;
+    border-radius: 8px; background: color-mix(in oklch, var(--doc-fg) 5%, var(--doc-bg));
+    color: var(--doc-muted); font-size: 12px; line-height: 1.7;
+  }
+  .note b { color: var(--doc-fg); font-weight: 600; }
+
+  .questions { margin: 0; padding-left: 18px; }
+  .questions li { margin-bottom: 8px; }
+
+  @media (max-width: 1400px) {
+    .mainnav a { width: 32px; height: 32px; justify-content: center; padding: 0; }
+    .mainnav a span { display: none; }
+  }
+  @media (max-width: 1199px) {
+    .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 1120px) {
+    .facts > div:nth-child(n + 3) { display: none; }
+  }
+  @media (max-width: 860px) {
+    .facts { display: none; }
+    .search { max-width: none; }
+    .content { padding: 18px 18px 48px; }
+    .mainnav { display: none; }
+    .anatomy { grid-template-columns: 1fr; }
+    .lead-grid { grid-template-columns: 1fr; }
+    .wireframes { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 719px) {
+    .card-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .doc-bar { gap: 8px; padding: 0 10px; }
+    .doc-brand { display: none; }
+    .doc-tabs { flex: 1; min-width: 0; }
+    .doc-tabs button { flex: 1; padding: 0 4px; white-space: nowrap; }
+    .doc-meta > span { display: none; }
+  }
+  @media (max-width: 620px) {
+    .topbar { flex-wrap: wrap; padding: 6px 10px; }
+    .search { order: 5; flex-basis: 100%; max-width: none; }
+    .submit span { display: none; }
+    .submit { width: 32px; padding: 0; justify-content: center; }
+    .page-head { flex-direction: column; }
+    .spec { padding: 24px 16px 64px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-folder-git" viewBox="0 0 24 24"><path d="M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5"/><circle cx="13" cy="12" r="2"/><path d="M18 19c-2.8 0-5-2.2-5-5v8"/><circle cx="20" cy="19" r="2"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></symbol>
+  <symbol id="i-files" viewBox="0 0 24 24"><path d="M15.5 2H8.6b1.1 0 2.1.6 2.6 1.5l2.7 5.2"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/><path d="M3 7.6 8.6 2"/><path d="M21 18.4V7.6A1.6 1.6 0 0 0 19.4 6H9.3L3 12.3"/><path d="M21 18.4h-6.8a1.6 1.6 0 0 0-1.6 1.6V22"/></symbol>
+  <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m2 9 3-3 3 3"/><path d="M13 18H7a2 2 0 0 1-2-2V6"/><path d="m22 15-3 3-3-3"/><path d="M11 6h6a2 2 0 0 1 2 2v10"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></symbol>
+  <defs>
+    <linearGradient id="logo-crest" x1="96" y1="64" x2="167" y2="16" gradientUnits="userSpaceOnUse"><stop stop-color="#36D98A"/><stop offset="1" stop-color="#B7F34A"/></linearGradient>
+    <linearGradient id="logo-body" x1="37" y1="202" x2="210" y2="60" gradientUnits="userSpaceOnUse"><stop stop-color="#009FF0"/><stop offset=".38" stop-color="#00C9D8"/><stop offset=".7" stop-color="#36D98A"/><stop offset="1" stop-color="#B7F34A"/></linearGradient>
+    <linearGradient id="logo-fold" x1="53" y1="167" x2="134" y2="89" gradientUnits="userSpaceOnUse"><stop stop-color="#00C9D8"/><stop offset="1" stop-color="#00BFA6"/></linearGradient>
+    <linearGradient id="logo-tail" x1="105" y1="211" x2="143" y2="158" gradientUnits="userSpaceOnUse"><stop stop-color="#00BFA6"/><stop offset="1" stop-color="#B7F34A"/></linearGradient>
+  </defs>
+  <symbol id="logo-mark" viewBox="0 0 256 256">
+    <path d="M80 64C83 20 122 6 150 16C177 24 199 42 211 68C170 87 126 83 80 80Z" fill="url(#logo-crest)"/>
+    <path d="M127 58C70 33 16 75 16 139C16 202 55 241 103 241C144 241 166 217 164 188C162 160 142 148 123 154C105 159 98 177 104 190C108 199 119 201 127 196C112 199 106 188 112 179C121 165 142 175 138 194C133 220 94 222 77 200C56 173 66 139 95 133C123 127 139 151 173 155C213 160 244 140 244 113C244 94 225 70 204 60C179 49 149 48 127 58Z" fill="url(#logo-body)"/>
+    <path d="M127 58C87 54 47 81 39 121C29 169 55 211 91 220C63 202 60 170 78 148C96 126 121 128 143 144C122 126 113 104 127 58Z" fill="url(#logo-fold)" opacity=".72"/>
+    <path d="M123 154C105 159 98 177 104 190C108 199 119 201 127 196C112 199 106 188 112 179C121 165 142 175 138 194C135 209 123 215 110 216C144 219 165 200 158 178C153 159 137 150 123 154Z" fill="url(#logo-tail)"/>
+    <circle cx="194" cy="99" r="32" fill="#FFFFFF"/><circle cx="205" cy="99" r="20" fill="#142D4E"/><circle cx="212" cy="89" r="6" fill="#FFFFFF"/>
+  </symbol>
+</svg>
+
+<header class="doc-bar">
+  <div class="doc-brand">Fliwright Cloud <span>目录页重构 · 设计稿 v2</span></div>
+  <div class="doc-tabs" role="tablist" aria-label="设计稿页面">
+    <button role="tab" aria-selected="true" data-screen="screen-projects">项目目录</button>
+    <button role="tab" aria-selected="false" data-screen="screen-plans">测试计划</button>
+    <button role="tab" aria-selected="false" data-screen="screen-spec">设计说明</button>
+  </div>
+  <div class="doc-meta">
+    <span>2026-12-09</span>
+    <button class="doc-theme" id="theme-toggle" type="button">
+      <svg class="i" aria-hidden="true"><use id="theme-icon" href="#i-sun"/></svg>
+      <span>浅色</span>
+    </button>
+  </div>
+</header>
+
+<!-- =====================================================================
+     A. Projects directory
+     ===================================================================== -->
+<main class="app" id="screen-projects">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Fliwright Cloud 首页">
+      <svg class="brand-mark" role="img" aria-label="Fliwright"><use href="#logo-mark"/></svg>
+    </a>
+    <button class="switcher" type="button" aria-label="切换项目，全部项目"><strong>全部项目</strong><svg class="i"><use href="#i-chevron-down"/></svg></button>
+    <label class="search">
+      <svg class="i"><use href="#i-search"/></svg>
+      <input type="search" aria-label="搜索项目名或仓库" placeholder="搜索项目、仓库或分支…" value="">
+    </label>
+    <dl class="facts" aria-label="项目概况">
+      <div><dt>项目</dt><dd>2</dd></div>
+      <div><dt>测试套件</dt><dd>3</dd></div>
+      <div><dt>任务总数</dt><dd>51</dd></div>
+      <div><dt>通过率</dt><dd>96%</dd></div>
+    </dl>
+    <nav class="mainnav" aria-label="主导航">
+      <a href="#" title="执行看板"><svg class="i"><use href="#i-columns"/></svg><span>执行看板</span></a>
+      <a href="#" title="测试用例"><svg class="i"><use href="#i-list-checks"/></svg><span>测试用例</span></a>
+      <a href="#" title="测试计划"><svg class="i"><use href="#i-clipboard"/></svg><span>测试计划</span></a>
+      <a href="#" title="测试报告"><svg class="i"><use href="#i-files"/></svg><span>测试报告</span></a>
+    </nav>
+    <span class="avatar" aria-label="当前用户 LO">LO</span>
+    <button class="icon-btn" type="button" aria-label="更多"><svg class="i"><use href="#i-ellipsis"/></svg></button>
+    <button class="submit" type="button"><svg class="i"><use href="#i-plus"/></svg><span>提交测试</span></button>
+  </header>
+
+  <div class="content">
+    <div class="page-head">
+      <div>
+        <h1>项目目录 <span class="lane-count" title="项目数">2</span></h1>
+        <p class="lede">2 个项目 · 1 个已启用自动运行 · 最近扫描 12-09 14:32</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary" type="button"><svg class="i"><use href="#i-plus"/></svg>创建项目</button>
+      </div>
+    </div>
+
+    <div class="card-grid">
+      <article class="entry">
+        <a class="entry-overlay" href="#" aria-label="打开项目 Flutter 注册表单"></a>
+        <div class="entry-top">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-folder-git"/></svg></span>
+          <div class="entry-ident">
+            <div class="entry-name"><h2>Flutter 注册表单</h2></div>
+            <p class="entry-repo" title="/Users/leo.he/Library/Application Support/FliwrightCloud/local-preview/repository">/…/local-preview/repository</p>
+          </div>
+          <span class="state" title="项目就绪检查已通过"><i></i>已就绪</span>
+        </div>
+
+        <dl class="fact-row">
+          <div><dt>默认分支</dt><dd><svg class="i"><use href="#i-branch"/></svg>main</dd></div>
+          <div><dt>测试套件</dt><dd>3 个套件</dd></div>
+          <div><dt>自动运行</dt><dd class="is-muted">未启用</dd></div>
+        </dl>
+
+        <div class="entry-foot">
+          <div class="health">
+            <span class="label">通过率</span>
+            <strong>100%</strong>
+            <span class="meter" aria-hidden="true"><i style="width:100%"></i></span>
+            <span class="meta">3/3 通过</span>
+          </div>
+          <span class="open">打开项目<svg class="i"><use href="#i-chevron-right"/></svg></span>
+        </div>
+      </article>
+
+      <article class="entry">
+        <a class="entry-overlay" href="#" aria-label="打开项目 exio_app"></a>
+        <div class="entry-top">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-folder-git"/></svg></span>
+          <div class="entry-ident">
+            <div class="entry-name"><h2>exio_app</h2></div>
+            <p class="entry-repo" title="exiogroup/exio-mobile/exio_app">exiogroup/exio-mobile/exio_app</p>
+          </div>
+          <span class="state" title="项目就绪检查已通过"><i></i>已就绪</span>
+        </div>
+
+        <dl class="fact-row">
+          <div><dt>默认分支</dt><dd><svg class="i"><use href="#i-branch"/></svg>dev</dd></div>
+          <div><dt>测试套件</dt><dd>按目录分组</dd></div>
+          <div><dt>自动运行</dt><dd>已启用</dd></div>
+        </dl>
+
+        <div class="entry-foot">
+          <div class="health">
+            <span class="label">通过率</span>
+            <strong>96%</strong>
+            <span class="meter" aria-hidden="true"><i style="width:96%"></i></span>
+            <span class="meta">46/48 通过</span>
+          </div>
+          <span class="open">打开项目<svg class="i"><use href="#i-chevron-right"/></svg></span>
+        </div>
+      </article>
+
+      <button class="create-tile" type="button">
+        <span class="plus"><svg class="i"><use href="#i-plus"/></svg></span>
+        <strong>创建项目</strong>
+        <span>连接 GitLab 仓库，扫描测试用例</span>
+      </button>
+    </div>
+  </div>
+</main>
+
+<!-- =====================================================================
+     B. Test plans
+     ===================================================================== -->
+<main class="app" id="screen-plans" hidden>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="Fliwright Cloud 首页">
+      <svg class="brand-mark" role="img" aria-label="Fliwright"><use href="#logo-mark"/></svg>
+    </a>
+    <button class="switcher" type="button" aria-label="切换项目，Flutter 注册表单"><strong>Flutter 注册表单</strong><svg class="i"><use href="#i-chevron-down"/></svg></button>
+    <label class="search">
+      <svg class="i"><use href="#i-search"/></svg>
+      <input type="search" aria-label="搜索任务" placeholder="搜索任务、分支或提交…" value="">
+    </label>
+    <dl class="facts" aria-label="项目概况">
+      <div><dt>默认分支</dt><dd>main</dd></div>
+      <div><dt>测试套件</dt><dd>3</dd></div>
+      <div><dt>任务总数</dt><dd>51</dd></div>
+      <div><dt>通过率</dt><dd>96%</dd></div>
+    </dl>
+    <nav class="mainnav" aria-label="主导航">
+      <a href="#" title="执行看板"><svg class="i"><use href="#i-columns"/></svg><span>执行看板</span></a>
+      <a href="#" title="测试用例"><svg class="i"><use href="#i-list-checks"/></svg><span>测试用例</span></a>
+      <a href="#" title="测试计划" aria-current="page"><svg class="i"><use href="#i-clipboard"/></svg><span>测试计划</span></a>
+      <a href="#" title="测试报告"><svg class="i"><use href="#i-files"/></svg><span>测试报告</span></a>
+    </nav>
+    <span class="avatar" aria-label="当前用户 LO">LO</span>
+    <button class="icon-btn" type="button" aria-label="更多"><svg class="i"><use href="#i-ellipsis"/></svg></button>
+    <button class="submit" type="button"><svg class="i"><use href="#i-plus"/></svg><span>提交测试</span></button>
+  </header>
+
+  <div class="content">
+    <div class="page-head">
+      <div>
+        <h1>测试计划 <span class="lane-count" title="计划数">12</span></h1>
+        <p class="lede">Flutter 注册表单 · 12 个计划 · 4 个需要处理 · 最近更新 12-09 11:20</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary" type="button"><svg class="i"><use href="#i-plus"/></svg>新建测试计划</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <div class="tabs" role="tablist" aria-label="测试计划视图">
+        <button role="tab" aria-selected="true">测试计划 <span class="lane-count">12</span></button>
+        <button role="tab" aria-selected="false">回归集 <span class="lane-count">3</span></button>
+      </div>
+      <label class="control">
+        <svg class="i lead-icon"><use href="#i-search"/></svg>
+        <input id="plan-search" type="search" placeholder="搜索计划或分支…" aria-label="搜索计划或分支">
+      </label>
+      <label class="control">
+        <select id="plan-kind" aria-label="筛选计划类型">
+          <option value="all">全部类型</option>
+          <option value="sprint">迭代</option>
+          <option value="release">发版</option>
+          <option value="regression">持续回归</option>
+        </select>
+        <svg class="i chev"><use href="#i-chevron-down"/></svg>
+      </label>
+      <label class="control">
+        <select id="plan-status" aria-label="筛选计划状态">
+          <option value="all">全部状态</option>
+          <option value="attention">需要处理</option>
+          <option value="passed">验证通过</option>
+          <option value="none">尚未运行</option>
+        </select>
+        <svg class="i chev"><use href="#i-chevron-down"/></svg>
+      </label>
+    </div>
+
+    <div class="plan-list" aria-label="测试计划列表">
+      <div class="plan-columns" aria-hidden="true">
+        <span class="col-ident">计划</span>
+        <span class="col-kind">类型</span>
+        <span class="col-checks">验证项</span>
+        <span class="col-recent">最近轮次</span>
+        <span class="col-trend">最近 8 次</span>
+        <span class="col-updated">更新时间 <svg class="i sort"><use href="#i-chevron-down"/></svg></span>
+        <span class="col-chev"></span>
+      </div>
+
+      <article class="plan-row" data-kind="release" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 注册流程 · 2.4 发版验收"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-rocket"/></svg></span>
+          <div class="plan-text"><p class="plan-name">注册流程 · 2.4 发版验收</p><p class="plan-branch">release/2.4</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">发版</span></div>
+        <div class="col-checks"><span class="num">18</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">18/18</span></div>
+          <span class="when">12-09 15:02</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">12-09 11:20</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="regression" data-state="failed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 登录与鉴权持续回归"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+          <div class="plan-text"><p class="plan-name">登录与鉴权持续回归</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">持续回归</span></div>
+        <div class="col-checks"><span class="num">24</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="fail"><svg class="i"><use href="#i-x"/></svg>有必测项失败</span><span class="ratio">21/24</span></div>
+          <span class="when">12-09 10:40</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：6 次通过，2 次失败"><i></i><i></i><i></i><i></i><i></i><i></i><i data-tone="fail"></i><i data-tone="fail"></i></div>
+        <div class="col-updated updated">12-09 09:14</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="sprint" data-state="none">
+        <a class="entry-overlay" href="#" aria-label="打开计划 个人中心迭代验证"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-target"/></svg></span>
+          <div class="plan-text"><p class="plan-name">个人中心迭代验证</p><p class="plan-branch">feat/profile</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">迭代</span></div>
+        <div class="col-checks"><span class="num">9</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="none">尚未运行</span></div>
+        </div>
+        <div class="col-trend trend"><span class="none">—</span></div>
+        <div class="col-updated updated">12-08 17:40</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="sprint" data-state="incomplete">
+        <a class="entry-overlay" href="#" aria-label="打开计划 冷启动与首屏性能"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-target"/></svg></span>
+          <div class="plan-text"><p class="plan-name">冷启动与首屏性能</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">迭代</span></div>
+        <div class="col-checks"><span class="num">6</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="warn"><svg class="i"><use href="#i-clock"/></svg>验证不完整</span><span class="ratio">3/6</span></div>
+          <span class="when">12-07 09:30</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：4 次不完整，4 次通过"><i data-tone="warn"></i><i></i><i data-tone="warn"></i><i></i><i></i><i data-tone="warn"></i><i></i><i data-tone="warn"></i></div>
+        <div class="col-updated updated">12-06 14:05</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="regression" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 推送与深链回归"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+          <div class="plan-text"><p class="plan-name">推送与深链回归</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">持续回归</span></div>
+        <div class="col-checks"><span class="num">15</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">15/15</span></div>
+          <span class="when">12-06 11:18</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">12-05 16:20</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="release" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 支付流程发版验收"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-rocket"/></svg></span>
+          <div class="plan-text"><p class="plan-name">支付流程发版验收</p><p class="plan-branch">release/2.4</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">发版</span></div>
+        <div class="col-checks"><span class="num">22</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">22/22</span></div>
+          <span class="when">12-04 18:02</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">12-04 14:10</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="regression" data-state="failed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 首页信息流持续回归"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+          <div class="plan-text"><p class="plan-name">首页信息流持续回归</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">持续回归</span></div>
+        <div class="col-checks"><span class="num">31</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="fail"><svg class="i"><use href="#i-x"/></svg>有必测项失败</span><span class="ratio">28/31</span></div>
+          <span class="when">12-04 10:12</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：6 次通过，2 次失败"><i></i><i></i><i></i><i></i><i></i><i></i><i data-tone="fail"></i><i data-tone="fail"></i></div>
+        <div class="col-updated updated">12-04 09:20</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="sprint" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 搜索与筛选迭代验证"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-target"/></svg></span>
+          <div class="plan-text"><p class="plan-name">搜索与筛选迭代验证</p><p class="plan-branch">feat/search</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">迭代</span></div>
+        <div class="col-checks"><span class="num">11</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">11/11</span></div>
+          <span class="when">12-03 16:45</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">12-03 10:30</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="sprint" data-state="incomplete">
+        <a class="entry-overlay" href="#" aria-label="打开计划 消息中心迭代验证"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-target"/></svg></span>
+          <div class="plan-text"><p class="plan-name">消息中心迭代验证</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">迭代</span></div>
+        <div class="col-checks"><span class="num">8</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="warn"><svg class="i"><use href="#i-clock"/></svg>验证不完整</span><span class="ratio">5/8</span></div>
+          <span class="when">12-02 15:30</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：3 次不完整，5 次通过"><i data-tone="warn"></i><i></i><i></i><i data-tone="warn"></i><i></i><i></i><i data-tone="warn"></i><i></i></div>
+        <div class="col-updated updated">12-02 11:05</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="regression" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 深色模式视觉回归"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+          <div class="plan-text"><p class="plan-name">深色模式视觉回归</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">持续回归</span></div>
+        <div class="col-checks"><span class="num">14</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">14/14</span></div>
+          <span class="when">12-01 11:08</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">12-01 09:12</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="release" data-state="passed">
+        <a class="entry-overlay" href="#" aria-label="打开计划 低端机兼容性验证"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-rocket"/></svg></span>
+          <div class="plan-text"><p class="plan-name">低端机兼容性验证</p><p class="plan-branch">release/2.3</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">发版</span></div>
+        <div class="col-checks"><span class="num">19</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="badge" data-tone="pass"><svg class="i"><use href="#i-check"/></svg>验证通过</span><span class="ratio">19/19</span></div>
+          <span class="when">11-29 09:50</span>
+        </div>
+        <div class="col-trend trend" title="最近 8 次：全部通过"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="col-updated updated">11-29 08:40</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+
+      <article class="plan-row" data-kind="regression" data-state="none">
+        <a class="entry-overlay" href="#" aria-label="打开计划 注销与账号安全回归"></a>
+        <div class="col-ident plan-ident">
+          <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+          <div class="plan-text"><p class="plan-name">注销与账号安全回归</p><p class="plan-branch">main</p></div>
+        </div>
+        <div class="col-kind"><span class="badge">持续回归</span></div>
+        <div class="col-checks"><span class="num">7</span></div>
+        <div class="col-recent recent">
+          <div class="line"><span class="none">尚未运行</span></div>
+        </div>
+        <div class="col-trend trend"><span class="none">—</span></div>
+        <div class="col-updated updated">11-28 14:22</div>
+        <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+      </article>
+    </div>
+    <p class="list-empty" id="plan-empty" hidden>没有匹配的计划。调整筛选或清除搜索。</p>
+  </div>
+</main>
+
+<!-- =====================================================================
+     C. Design specification
+     ===================================================================== -->
+<main class="spec" id="screen-spec" hidden>
+  <div class="spec-inner">
+    <h1>目录页设计说明</h1>
+    <p class="intro">项目目录保留卡片，测试计划改成紧凑列表。项目数量有限，卡片能同时承载身份与健康度；计划会持续增长，52px 行高、固定列和筛选更适合大量扫读，趋势列也让横向空间真正有信息。</p>
+
+    <div class="lead-grid">
+      <div class="lead-card"><strong>项目：对象少，用卡片</strong><p>每张卡是一个可点击的整体：身份、三项配置事实、通过率与打开动作。两三个项目也能撑起页面结构。</p></div>
+      <div class="lead-card"><strong>计划：数量多，用列表</strong><p>一屏显示 12 行以上，按更新时间排序；搜索、类型、状态三个筛选承担「很多计划」时的定位成本。</p></div>
+      <div class="lead-card"><strong>列表也要看结果</strong><p>每行带最近轮次结论、通过数与最近 8 次状态方块。目录不只回答「存在」，还回答「要不要处理」。</p></div>
+      <div class="lead-card"><strong>宽度有上限</strong><p>内容列最大 1240px 并居中。列表用趋势列利用横向空间，而不是把四个短字段拉成一条横线。</p></div>
+    </div>
+
+    <section>
+      <h2>问题诊断</h2>
+      <ul>
+        <li><b>表格与内容不匹配。</b>项目只有 4 个字段，计划只有 7 个短字段；在 1600px 以上视口里表格只占左半屏，右侧长期空白。</li>
+        <li><b>目录不回答关键问题。</b>表格里没有通过率、最近扫描、最近轮次结论；要判断「先看哪个」必须逐个点进去。</li>
+        <li><b>两页数量级不同，却共用一种容器。</b>项目是少量对象，计划会持续增长；一刀切用宽表或一刀切用卡片都不合适。</li>
+        <li><b>顶部汇总与页面内容重复。</b>topbar 已有全局数字，页面再放大统计区只会稀释层级；统计应该下沉到卡片和行里。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>两种容器</h2>
+      <h3>项目卡片</h3>
+      <div class="anatomy">
+        <article class="entry" style="min-height:186px">
+          <span class="entry-overlay" style="pointer-events:none"></span>
+          <div class="entry-top">
+            <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-folder-git"/></svg></span>
+            <div class="entry-ident">
+              <div class="entry-name"><h2>Flutter 注册表单</h2></div>
+              <p class="entry-repo">/…/local-preview/repository</p>
+            </div>
+            <span class="state"><i></i>已就绪</span>
+          </div>
+          <dl class="fact-row">
+            <div><dt>默认分支</dt><dd><svg class="i"><use href="#i-branch"/></svg>main</dd></div>
+            <div><dt>测试套件</dt><dd>3 个套件</dd></div>
+            <div><dt>自动运行</dt><dd class="is-muted">未启用</dd></div>
+          </dl>
+          <div class="entry-foot">
+            <div class="health">
+              <span class="label">通过率</span><strong>100%</strong>
+              <span class="meter"><i style="width:100%"></i></span><span class="meta">3/3 通过</span>
+            </div>
+            <span class="open">打开项目<svg class="i"><use href="#i-chevron-right"/></svg></span>
+          </div>
+        </article>
+        <ol class="anatomy-list">
+          <li><span class="n">1</span><span><b>身份区。</b>32px 图标底、15px 名称、等宽字体仓库路径；右上角一个就绪圆点，只有异常时才换颜色和文案。</span></li>
+          <li><span class="n">2</span><span><b>事实区。</b>等宽三列，标签在上、值在下，沿用 topbar 的 <code>workspace-facts</code> 结构：分支、套件、自动运行。</span></li>
+          <li><span class="n">3</span><span><b>结果区。</b>通过率 + 56px 健康条 + 通过数；无运行记录时整段替换为「尚无运行记录」。</span></li>
+          <li><span class="n">4</span><span><b>动作区。</b>整卡可点（覆盖式链接），右下角保留「打开项目」提示；管理员额外获得「创建项目」卡片位。</span></li>
+        </ol>
+      </div>
+
+      <h3 style="margin-top:28px">计划行</h3>
+      <div class="plan-list" style="margin:8px 0 14px">
+        <div class="plan-columns" aria-hidden="true">
+          <span class="col-ident">计划</span>
+          <span class="col-kind">类型</span>
+          <span class="col-checks">验证项</span>
+          <span class="col-recent">最近轮次</span>
+          <span class="col-trend">最近 8 次</span>
+          <span class="col-updated">更新时间 <svg class="i sort"><use href="#i-chevron-down"/></svg></span>
+          <span class="col-chev"></span>
+        </div>
+        <article class="plan-row" data-state="failed">
+          <a class="entry-overlay" href="#" aria-label="打开计划 登录与鉴权持续回归"></a>
+          <div class="col-ident plan-ident">
+            <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-repeat"/></svg></span>
+            <div class="plan-text"><p class="plan-name">登录与鉴权持续回归</p><p class="plan-branch">main</p></div>
+          </div>
+          <div class="col-kind"><span class="badge">持续回归</span></div>
+          <div class="col-checks"><span class="num">24</span></div>
+          <div class="col-recent recent">
+            <div class="line"><span class="badge" data-tone="fail"><svg class="i"><use href="#i-x"/></svg>有必测项失败</span><span class="ratio">21/24</span></div>
+            <span class="when">12-09 10:40</span>
+          </div>
+          <div class="col-trend trend" title="最近 8 次：6 次通过，2 次失败"><i></i><i></i><i></i><i></i><i></i><i></i><i data-tone="fail"></i><i data-tone="fail"></i></div>
+          <div class="col-updated updated">12-09 09:14</div>
+          <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+        </article>
+        <article class="plan-row" data-state="none">
+          <a class="entry-overlay" href="#" aria-label="打开计划 个人中心迭代验证"></a>
+          <div class="col-ident plan-ident">
+            <span class="icon-tile" aria-hidden="true"><svg class="i"><use href="#i-target"/></svg></span>
+            <div class="plan-text"><p class="plan-name">个人中心迭代验证</p><p class="plan-branch">feat/profile</p></div>
+          </div>
+          <div class="col-kind"><span class="badge">迭代</span></div>
+          <div class="col-checks"><span class="num">9</span></div>
+          <div class="col-recent recent">
+            <div class="line"><span class="none">尚未运行</span></div>
+          </div>
+          <div class="col-trend trend"><span class="none">—</span></div>
+          <div class="col-updated updated">12-08 17:40</div>
+          <div class="col-chev"><svg class="i row-chev"><use href="#i-chevron-right"/></svg></div>
+        </article>
+      </div>
+      <ol class="anatomy-list">
+        <li><span class="n">1</span><span><b>身份列。</b>28px 图标底、13.5px 名称、等宽 11px 分支；名称过长时省略，悬停可看完整内容。</span></li>
+        <li><span class="n">2</span><span><b>类型与验证项。</b>类型用中性徽章；验证项用表格数字，保持对齐，不参与状态着色。</span></li>
+        <li><span class="n">3</span><span><b>最近轮次。</b>结论胶囊 + 通过数一行，轮次时间第二行；未运行显示「尚未运行」，不显示空胶囊。</span></li>
+        <li><span class="n">4</span><span><b>最近 8 次。</b>8px 方块从旧到新排列：通过绿、失败红、不完整黄、未运行中性；悬停显示统计。</span></li>
+        <li><span class="n">5</span><span><b>动作与选中。</b>整行打开右侧详情；键盘焦点内缩 2px；选中行用 <code>--muted</code> 底色，不加外框或侧边条。</span></li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>尺寸与布局</h2>
+      <table class="spec-table">
+        <thead><tr><th>项</th><th>规格</th></tr></thead>
+        <tbody>
+          <tr><td>内容宽度</td><td><code>max-width: 1240px</code>，水平居中；左右内边距 28px（≤860px 时 18px）。topbar 继续通栏。</td></tr>
+          <tr><td>项目网格</td><td><code>repeat(auto-fill, minmax(300px, 1fr))</code>，间距 14px。≥1200px 三列；720–1199px 两列；&lt;720px 单列。</td></tr>
+          <tr><td>项目卡片</td><td>内边距 16px，圆角 10px，1px 中性描边，无投影，<code>min-height: 178px</code>；高度由网格拉伸对齐。</td></tr>
+          <tr><td>计划列表</td><td>圆角 8px，1px 中性描边；表头 32px，行高 52px，行间 1px 分隔线；整行可点。</td></tr>
+          <tr><td>列表列宽</td><td>计划自适应；类型 78、验证项 60、最近轮次 228、趋势 124、更新时间 100、箭头 20；列间距 14px。</td></tr>
+          <tr><td>字体</td><td>页面标题 18/650；计划名 13.5/600；事实值 13/550；行内元信息 11；lede 12；等宽仅用于仓库、分支与提交。</td></tr>
+          <tr><td>控件</td><td>按钮与筛选控件 28px 高、圆角 6px；topbar 控件 32px；计数胶囊沿用 <code>lane-count</code>（19px 高）。</td></tr>
+          <tr><td>间距</td><td>标题区到内容 18px；工具栏到列表 10px；卡片内 16px；列表左右内边距 14px。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>色彩与状态</h2>
+      <p>沿用现有语义 token，不新增颜色。颜色只承担状态：通过、失败、提醒；描边、底色和阴影保持中性，不用彩色边框、侧边条或分组下划线。</p>
+      <div class="swatches">
+        <div class="swatch"><span class="chip" style="background:var(--bg)"></span><span><b>页面背景</b><small>#F5F8F7 / #111513</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--card)"></span><span><b>卡片</b><small>#FFFFFF / #191D1A</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--border)"></span><span><b>描边</b><small>#D8E3E4 / #2C302D</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--muted-fg)"></span><span><b>次要文字</b><small>#586D7D / #B1B5B2</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--primary)"></span><span><b>主操作</b><small>#007F73 / #00BFA6</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--pass)"></span><span><b>通过</b><small>#138346 / #36D98A</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--fail)"></span><span><b>失败</b><small>#BF3C2E / #FF7B66</small></span></div>
+        <div class="swatch"><span class="chip" style="background:var(--warn)"></span><span><b>提醒</b><small>#996400 / #FFD84D</small></span></div>
+      </div>
+      <p class="note"><b>状态胶囊</b>使用 12%–14% 的状态色底 + 独立可读文字色，并始终带图标；<b>健康条</b> 4px 高，只在项目卡出现，96% 以上为绿、80%–95% 为黄、低于 80% 为红；<b>趋势方块</b> 8px 见方、圆角 2px，仅使用通过 / 失败 / 提醒与中性色，不承担装饰。</p>
+    </section>
+
+    <section>
+      <h2>响应式</h2>
+      <div class="wireframes">
+        <figure class="wire">
+          <figcaption>≥ 1200px · 项目三列，计划全列</figcaption>
+          <div class="frame cols-3"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </figure>
+        <figure class="wire">
+          <figcaption>720–1199px · 项目两列，计划收起趋势与类型</figcaption>
+          <div class="frame cols-2"><i></i><i></i><i></i><i></i></div>
+        </figure>
+        <figure class="wire">
+          <figcaption>&lt; 720px · 项目单列，计划只保留计划与最近轮次</figcaption>
+          <div class="frame cols-1"><i></i><i></i><i></i><i></i></div>
+        </figure>
+      </div>
+      <p class="note">计划列表逐列收起：≤1120px 隐藏「最近 8 次」；≤960px 隐藏「更新时间」；≤720px 隐藏「类型」「验证项」并压缩轮次列；≤560px 行改为上下堆叠，工具栏换行。在 ≤860px 时 topbar 的项目概况让位给搜索与项目切换。</p>
+    </section>
+
+    <section>
+      <h2>状态与交互</h2>
+      <ul>
+        <li><b>悬停：</b>卡片与列表行底色向文字色混入 2.5%；不位移、不增加阴影。项目卡的「打开项目」在悬停时变为主操作色。</li>
+        <li><b>键盘：</b>覆盖链接获得焦点时显示 2px 内缩焦点环；筛选输入与下拉使用自己的焦点样式，顺序在列表之前。</li>
+        <li><b>选中：</b>计划行被侧栏打开时，整行底色变为 <code>--muted</code>，不加外框，与测试用例页的选中票据一致。</li>
+        <li><b>筛选：</b>搜索与类型 / 状态筛选即时生效并写入 URL；无结果时在列表下方显示「没有匹配的计划」，保留筛选条件。</li>
+        <li><b>加载与错误：</b>计划列表按 52px 行骨架占位；错误在列表上方显示可重试的 Alert，已有行保持可见。</li>
+        <li><b>空目录：</b>项目页使用整块空状态面板；计划页显示表头 + 一句说明 + 主操作，避免整页空白。</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>落地与数据</h2>
+      <table class="spec-table">
+        <thead><tr><th>位置</th><th>改动</th></tr></thead>
+        <tbody>
+          <tr><td><code>Projects.tsx</code></td><td>把 <code>ProjectRow</code> 表格换成 <code>ProjectCard</code> 网格；保留搜索；管理员追加「创建项目」卡片位；创建项目按钮保留在标题区。</td></tr>
+          <tr><td><code>TestPlans.tsx</code></td><td>计划表格换成 <code>PlanList</code> 行：搜索 + 类型 / 状态筛选写入 URL；继续使用 <code>WorkspaceSplit</code> 在右侧打开详情；回归集复用同一行骨架，减少列。</td></tr>
+          <tr><td><code>WorkspaceHeader.tsx</code></td><td>目录页的项目概况改为「项目 / 测试套件 / 任务总数 / 通过率」，避免「默认分支 —」这种无意义字段。</td></tr>
+          <tr><td>样式</td><td>新增 <code>directory.css</code>（或并入 <code>workspace.css</code>）定义网格、列表与筛选工具条，只消费现有 token。</td></tr>
+          <tr><td>数据</td><td>项目目录需要聚合 <code>summary { ready, passRate, totalRuns, lastScanAt, running }</code>；计划列表项增加 <code>latestCycle { conclusion, passed, total, createdAt }</code> 与 <code>recentCycles[8]</code>（按旧→新）。缺失趋势数据时隐藏该列，不显示空方块。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>待确认</h2>
+      <ol class="questions">
+        <li>项目目录是否还需要一个「列表视图」开关，供项目数量达到几十个时快速扫读？本稿默认只保留卡片。</li>
+        <li>项目卡是否展示「就绪状态」与「通过率」？这需要为目录页新增一个轻量聚合接口，避免逐个项目请求 <code>/status</code>。</li>
+        <li>计划列表默认按更新时间排序；是否把「需要处理」置顶，或提供按类型分组？本稿采用排序 + 筛选。</li>
+        <li>计划详情继续走右侧分栏，还是改成整页？本稿保留现有分栏。</li>
+        <li>「最近 8 次」固定 8 格，还是允许 5 / 8 / 12 切换？本稿固定 8 格以保持列宽稳定。</li>
+      </ol>
+    </section>
+  </div>
+</main>
+
+<script>
+  const tabs = [...document.querySelectorAll('.doc-tabs button')];
+  function showScreen(id, updateHash = true) {
+    tabs.forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.screen === id)));
+    document.querySelectorAll('#screen-projects, #screen-plans, #screen-spec').forEach(screen => {
+      screen.hidden = screen.id !== id;
+    });
+    if (updateHash) history.replaceState(null, '', `#${id.replace('screen-', '')}`);
+    window.scrollTo({ top: 0 });
+  }
+  tabs.forEach(tab => tab.addEventListener('click', () => showScreen(tab.dataset.screen)));
+
+  const theme = document.getElementById('theme-toggle');
+  const themeIcon = document.getElementById('theme-icon');
+  const syncTheme = () => {
+    const dark = document.documentElement.classList.contains('dark');
+    theme.querySelector('span').textContent = dark ? '深色' : '浅色';
+    themeIcon.setAttribute('href', dark ? '#i-moon' : '#i-sun');
+    theme.setAttribute('aria-label', dark ? '切换到浅色主题' : '切换到深色主题');
+  };
+  theme.addEventListener('click', () => {
+    document.documentElement.classList.toggle('dark');
+    syncTheme();
+  });
+  if (new URLSearchParams(location.search).get('theme') === 'dark') document.documentElement.classList.add('dark');
+  syncTheme();
+
+  const hash = location.hash.replace('#', '');
+  if (hash === 'plans' || hash === 'spec') showScreen(`screen-${hash}`, false);
+
+  document.querySelectorAll('a[href="#"]').forEach(link => {
+    link.addEventListener('click', event => event.preventDefault());
+  });
+  document.querySelectorAll('.tabs button').forEach(button => {
+    button.addEventListener('click', () => {
+      button.closest('.tabs').querySelectorAll('button').forEach(item => {
+        item.setAttribute('aria-selected', String(item === button));
+      });
+    });
+  });
+
+  const planRows = [...document.querySelectorAll('#screen-plans .plan-row')];
+  const planSearch = document.getElementById('plan-search');
+  const planKind = document.getElementById('plan-kind');
+  const planStatus = document.getElementById('plan-status');
+  const planEmpty = document.getElementById('plan-empty');
+  if (planRows.length && planSearch && planKind && planStatus && planEmpty) {
+    const filterPlans = () => {
+      const query = planSearch.value.trim().toLowerCase();
+      let visible = 0;
+      planRows.forEach(row => {
+        const state = row.dataset.state;
+        const searchMatch = !query || row.textContent.toLowerCase().includes(query);
+        const kindMatch = planKind.value === 'all' || row.dataset.kind === planKind.value;
+        const statusMatch = planStatus.value === 'all'
+          || (planStatus.value === 'attention' ? state === 'failed' || state === 'incomplete' : state === planStatus.value);
+        const show = searchMatch && kindMatch && statusMatch;
+        row.hidden = !show;
+        if (show) visible++;
+      });
+      planEmpty.hidden = visible > 0;
+    };
+    [planSearch, planKind, planStatus].forEach(control => control.addEventListener('input', filterPlans));
+  }
+</script>
+</body>
+</html>

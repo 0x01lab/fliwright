@@ -1,0 +1,106 @@
+/* Plan directory: a dense list surface for a growing number of plans.
+ * Projects stay cards; plans read as rows so one screen shows a dozen plans
+ * with their latest conclusion and recent trend. */
+
+.plan-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px 12px; border-bottom: 1px solid var(--border);
+}
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+.plan-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-search { position: relative; display: flex; flex: none; align-items: center; }
+.plan-search > svg {
+  position: absolute; left: 9px; width: 14px; height: 14px;
+  color: var(--muted-foreground); pointer-events: none;
+}
+.plan-search input { width: 208px; padding-left: 28px; background: var(--card); }
+.plan-filter { display: flex; flex: none; width: 116px; }
+.plan-filter select { background: var(--card); }
+
+.plan-list { overflow: hidden; background: var(--card); }
+
+.plan-columns, .plan-row {
+  display: flex; align-items: center; gap: 14px; padding: 0 14px;
+}
+.plan-columns {
+  min-height: 32px; border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground); font-size: 11px;
+}
+.plan-row {
+  min-height: 52px; border-bottom: 1px solid var(--border);
+  color: inherit; text-decoration: none;
+  transition: background-color .1s ease;
+}
+.plan-row:last-child { border-bottom: 0; }
+.plan-row:hover { background: color-mix(in oklch, var(--card), var(--foreground) 2.5%); }
+.plan-row[aria-current='true'] { background: var(--muted); }
+.plan-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+
+.plan-ident { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; }
+.plan-icon {
+  display: grid; place-items: center; flex: none;
+  width: 28px; height: 28px; border-radius: 6px;
+  background: var(--muted); color: var(--muted-foreground);
+}
+.plan-icon svg { width: 14px; height: 14px; }
+.plan-text { display: grid; min-width: 0; gap: 1px; }
+.plan-name {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13.5px; line-height: 18px; font-weight: 600;
+}
+.plan-branch, .plan-note {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--muted-foreground); font-size: 11px; line-height: 15px;
+}
+.plan-branch { font-family: var(--font-mono); }
+
+.plan-kind { flex: none; width: 78px; }
+.plan-checks { flex: none; width: 60px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.plan-recent { display: grid; flex: none; width: 228px; gap: 1px; }
+.plan-recent-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.plan-ratio { color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plan-recent time, .plan-updated { color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.plan-recent time { line-height: 14px; }
+
+.plan-trend { flex: none; width: 124px; }
+.plan-trend-squares { display: flex; align-items: center; gap: 3px; }
+.plan-trend-squares i { width: 8px; height: 8px; border-radius: 2px; background: var(--pass); }
+.plan-trend-squares i[data-tone='fail'] { background: var(--fail); }
+.plan-trend-squares i[data-tone='warn'] { background: var(--warn); }
+
+.plan-updated { flex: none; width: 100px; white-space: nowrap; }
+.plan-action { display: flex; flex: none; width: 20px; justify-content: flex-end; }
+.plan-action svg { width: 14px; height: 14px; color: var(--muted-foreground); }
+
+.set-cases { flex: none; width: 72px; }
+.set-revision { flex: none; width: 64px; }
+.set-action { display: flex; flex: none; width: 64px; justify-content: flex-end; }
+
+/* The split workspace narrows the primary panel, so the container drives the
+ * column collapse rather than the viewport. */
+@container (max-width: 70rem) {
+  .plan-trend { display: none; }
+}
+@container (max-width: 60rem) {
+  .plan-updated { display: none; }
+}
+@container (max-width: 45rem) {
+  .plan-kind, .plan-checks { display: none; }
+  .plan-recent { width: 190px; }
+  .plan-toolbar { padding-inline: 10px; }
+  .plan-toolbar [role='tablist'] { flex: 1 0 100%; justify-content: flex-start; }
+  .plan-actions { flex: 1 1 100%; margin-left: 0; }
+  .plan-actions > button { margin-left: auto; }
+  .plan-filters { flex: 1 1 100%; }
+  .plan-search { flex: 1 1 140px; }
+  .plan-search input { width: 100%; }
+  .plan-filter { flex: 1 1 120px; width: auto; }
+}
+@container (max-width: 36rem) {
+  .plan-columns { display: none; }
+  .plan-row { flex-wrap: wrap; padding: 10px 12px; row-gap: 5px; }
+  .plan-ident { flex: 1 1 calc(100% - 34px); }
+  .plan-action { order: 2; margin-left: auto; }
+  .plan-recent { order: 3; flex: 1 1 100%; width: auto; }
+  .set-cases, .set-revision { display: none; }
+}

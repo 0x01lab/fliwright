@@ -109,6 +109,10 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
     ctx.team(req);
     return store.catalogs(param(req, 'id'));
   });
+  app.get('/api/test-cases', (req) => {
+    ctx.team(req);
+    return { items: store.testCaseDirectory() };
+  });
   app.get('/api/projects/:id/catalogs/:catalogId', (req) => {
     ctx.team(req);
     return store.catalog(param(req, 'id'), param(req, 'catalogId'));

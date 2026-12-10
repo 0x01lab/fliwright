@@ -3,4 +3,5 @@
 @import "sonner/dist/styles.css";
 @import "./theme.css";
 @import "./workspace.css";
+@import "./plan-list.css";
 @source "./**/*.{ts,tsx,html}";

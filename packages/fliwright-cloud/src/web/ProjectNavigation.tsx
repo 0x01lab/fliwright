@@ -28,6 +28,12 @@ export function boardDestination(projectId?: string, search?: string) {
     : { to: '/runs', search: { search } } as const;
 }
 
+export function casesDestination(projectId?: string) {
+  return projectId
+    ? { to: '/projects/$projectId/testcases', params: { projectId } } as const
+    : { to: '/test-cases' } as const;
+}
+
 export function plansDestination(projectId?: string) {
   return projectId
     ? { to: '/projects/$projectId/plans', params: { projectId } } as const
@@ -67,10 +73,12 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, view
   const panel = useRef<HTMLDivElement>(null);
   const search = useSearch({ strict: false });
   const path = useLocation({ select: location => location.pathname });
-  const includeAll = (page === 'board' || page === 'reports') && !filter.trim();
+  const allOption = page === 'board' || page === 'reports' || page === 'plans' || page === 'cases';
+  const includeAll = allOption && !filter.trim();
   const destination = (projectId?: string) => {
     if (page === 'plans') return plansDestination(projectId);
     if (page === 'reports') return reportsDestination(projectId);
+    if (page === 'cases' && !projectId) return casesDestination();
     if (page === 'board' || !projectId) return boardDestination(projectId, search.search);
     const currentView = projectId === selectedId && (page === 'cases' || page === 'project');
     const targetView = page === 'project' ? view ?? 'settings' : 'tests';
@@ -99,7 +107,7 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, view
       onClick={() => {
         setOpen(!open); setFilter('');
         const selectedIndex = projects?.findIndex(project => project.id === selectedId) ?? -1;
-        setIndex(selectedIndex < 0 ? 0 : selectedIndex + Number(page === 'board' || page === 'reports'));
+        setIndex(selectedIndex < 0 ? 0 : selectedIndex + Number(allOption));
       }}>
       <strong>{selected?.name ?? selectedId ?? '全部项目'}</strong><ChevronDown />
     </button>

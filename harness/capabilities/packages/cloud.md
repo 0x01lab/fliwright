@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "a363f691f6b009e08db21ea291a4b6d533b003206ec5be878c263c0bf1fa444c"
+source_fingerprint: "218b9b181b3df9dff0ab7c75d13351645ace13da3c4d269235ce9ed96b2bf928"
 generated: true
 ---
 
@@ -95,6 +95,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/BranchCatalogCases.tsx`
 - `packages/fliwright-cloud/src/web/Devices.tsx`
 - `packages/fliwright-cloud/src/web/ListCard.tsx`
+- `packages/fliwright-cloud/src/web/ListTable.tsx`
 - `packages/fliwright-cloud/src/web/PageBreadcrumb.tsx`
 - `packages/fliwright-cloud/src/web/ProjectNavigation.tsx`
 - `packages/fliwright-cloud/src/web/ProjectSecureFiles.tsx`
@@ -105,6 +106,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/RequestSubmission.tsx`
 - `packages/fliwright-cloud/src/web/ScenarioBuilder.tsx`
 - `packages/fliwright-cloud/src/web/TestBoard.tsx`
+- `packages/fliwright-cloud/src/web/TestCases.tsx`
 - `packages/fliwright-cloud/src/web/TestPlanEditor.tsx`
 - `packages/fliwright-cloud/src/web/TestPlans.tsx`
 - `packages/fliwright-cloud/src/web/TimeTimeline.tsx`
@@ -135,6 +137,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/components/ui/native-select.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/navigation-menu.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/resizable.tsx`
+- `packages/fliwright-cloud/src/web/components/ui/skeleton.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/slider.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/sonner.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/table.tsx`

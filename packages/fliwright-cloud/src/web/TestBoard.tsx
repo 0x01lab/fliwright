@@ -7,6 +7,7 @@ import type { BoardDepth, BoardItem, ResultColumn, TestColumn } from '../request
 import { repoPath } from './project-identity.js';
 import { Button } from './components/ui/button.js';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from './components/ui/dropdown-menu.js';
+import { Skeleton } from './components/ui/skeleton.js';
 
 export type BoardRequest = BoardItem;
 export type { TestColumn } from '../request-board.js';
@@ -118,7 +119,14 @@ export function TestBoard({ items, queue, targets, totals, loading = false, unav
               </div>
               <ul data-lane={column.id} className="lane-cards" tabIndex={0} aria-label={`${column.title}测试列表`} data-ui="test-column-cards">
                 {requests.map(request => <li key={request.id}><ExecutionCard request={request} lane={column.id} position={positions.get(request.id)} projectName={request.projectName ?? targets.find(target => target.id === request.input.projectId)?.name ?? request.input.projectId} /></li>)}
-                {!requests.length && !unavailable && <li className="lane-empty" data-ui="test-column-empty">{loading ? '正在加载…' : filtered ? '无匹配任务' : '暂无任务'}</li>}
+                {loading && Array.from({ length: 3 }, (_, index) => <li key={`skeleton-${index}`} aria-hidden="true" data-ui="test-column-skeleton">
+                  <div className="execution-card">
+                    <Skeleton className="h-4 w-4/5" />
+                    <div className="flex gap-1.5"><Skeleton className="h-3 w-14 rounded-full" /><Skeleton className="h-3 w-10 rounded-full" /></div>
+                    <div className="flex items-center justify-between"><Skeleton className="h-3 w-16" /><Skeleton className="h-3 w-10" /></div>
+                  </div>
+                </li>)}
+                {!requests.length && !loading && !unavailable && <li className="lane-empty" data-ui="test-column-empty">{filtered ? '无匹配任务' : '暂无任务'}</li>}
               </ul>
             </section>
           );

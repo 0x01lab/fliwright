@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardDestination, plansDestination, projectViewDestination, reportsDestination } from '../src/web/ProjectNavigation.js';
+import { boardDestination, casesDestination, plansDestination, projectViewDestination, reportsDestination } from '../src/web/ProjectNavigation.js';
 
 describe('canonical Cloud URL builders', () => {
   it('sends the global board to /runs and a project board to its project path', () => {
@@ -8,6 +8,14 @@ describe('canonical Cloud URL builders', () => {
       to: '/projects/$projectId/kanban',
       params: { projectId: 'project-1' },
       search: { search: 'queued' },
+    });
+  });
+
+  it('sends the global case directory to /test-cases and a project to its case board', () => {
+    expect(casesDestination()).toEqual({ to: '/test-cases' });
+    expect(casesDestination('project-1')).toEqual({
+      to: '/projects/$projectId/testcases',
+      params: { projectId: 'project-1' },
     });
   });
 

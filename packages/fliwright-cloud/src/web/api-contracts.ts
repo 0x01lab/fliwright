@@ -105,20 +105,55 @@ export interface PlanReport {
   reviews?: PlanReview[];
 }
 
+/** One cycle's directory-facing result: conclusion plus pass counts for the list trend. */
+export interface PlanCycleHealth {
+  id: string;
+  conclusion: 'passed' | 'failed' | 'incomplete';
+  passed: number;
+  total: number;
+  createdAt: number;
+}
+
 export interface PlanListEntry {
   id: string;
+  projectId: string;
+  projectName: string;
   name: string;
   kind: PlanRevision['kind'];
   branch?: string;
   revision: number;
   createdAt: number;
   checkCount: number;
+  latestCycle?: PlanCycleHealth;
+  /** Oldest to newest, at most eight entries; present only when the list requested health. */
+  recentCycles?: PlanCycleHealth[];
+}
+
+export interface TestCaseListEntry {
+  projectId: string;
+  projectName: string;
+  catalogId: string;
+  branch?: string;
+  commit: string;
+  createdAt: number;
+  suite: string;
+  caseId: string;
+  titlePath: string[];
+  duplicateIndex: number;
+  file: string;
+  status?: string;
+  lastRunAt?: number;
+}
+
+export interface TestCaseList {
+  items: TestCaseListEntry[];
 }
 
 export interface PlanReportList {
   items: Array<{
     id: string;
     projectId: string;
+    projectName: string;
     planName: string;
     cycleName: string;
     conclusion: CycleSummary['conclusion'];

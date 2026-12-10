@@ -2,6 +2,8 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyCont
 import { Alert } from './components/ui/alert.js';
 import { Card } from './components/ui/card.js';
 import { ListCard } from './ListCard.js';
+import { ListTable } from './ListTable.js';
+import { Skeleton } from './components/ui/skeleton.js';
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { matchesProject, ProjectNavigation, projectViewDestination, projectViews, type ProjectView } from './ProjectNavigation.js';
 import type { ProjectDirectory } from './WorkspaceHeader.js';
@@ -25,7 +27,7 @@ import { Textarea } from './components/ui/textarea.js';
 import { CloudDialog as Dialog, DialogFooter } from './components/ui/dialog.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs.js';
 import { Badge } from './components/ui/badge.js';
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './components/ui/table.js';
+import { TableRow, TableCell } from './components/ui/table.js';
 import { ScenarioBuilder } from './ScenarioBuilder.js';
 import { WorkspaceAlertPortal, WorkspaceWarning } from './WorkspaceAlerts.js';
 import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
@@ -143,7 +145,7 @@ const statusNames: Record<string, string> = {
   superseded: '已被替代', infrastructure_failed: '执行异常',
 };
 const dateTime = (value: number) => new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-function StatusBadge({ value }: { value: string }) {
+export function StatusBadge({ value }: { value: string }) {
   const good = value === 'passed' || value === 'ready';
   const bad = value === 'failed' || value === 'infrastructure_failed';
   const active = ['queued', 'running', 'preparing', 'assigned', 'finalizing', 'cancel_requested'].includes(value);
@@ -181,6 +183,17 @@ function ProjectRow({ project }: { project: Project }) {
   </TableRow>;
 }
 
+/** Mirrors the case deck lanes so the test catalog loads in place instead of shifting the page. */
+function CaseDeckSkeleton() {
+  return <div className="case-deck" aria-busy="true" data-ui="case-deck-skeleton">
+    <span role="status" className="sr-only">正在加载测试目录…</span>
+    {Array.from({ length: 3 }, (_, lane) => <section className="case-lane" key={lane} aria-hidden="true">
+      <header><Skeleton className="size-4 rounded-full" /><Skeleton className="h-3.5 w-28" /><Skeleton className="ml-auto h-5 w-24" /></header>
+      <div className="case-list">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-14 rounded-md" />)}</div>
+    </section>)}
+  </div>;
+}
+
 export function Projects({ directory, role, view, createRequested = false, creationHandled }: { directory: ProjectDirectory; role?: string; view?: ProjectView; createRequested?: boolean; creationHandled?: () => void }) {
   const { projectId } = useParams({ strict: false });
   const search = useSearch({ strict: false });
@@ -198,29 +211,33 @@ export function Projects({ directory, role, view, createRequested = false, creat
   const matching = projects?.filter(project => matchesProject(project, query)) ?? [];
   return <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
     {error && <Alert asChild variant="destructive"><p role="alert">{error}<Button variant="ghost" onClick={reload}>重试</Button></p></Alert>}
-    {!projects && !error && <p role="status" className="p-6 text-muted-foreground">正在加载项目…</p>}
-    {projects && (selected ? <ProjectDetail key={selected.id} project={selected} role={role ?? 'member'} tab={view ?? 'tests'} changed={() => void refreshProjects()} /> : <section className="project-directory" aria-labelledby="project-directory-heading">
+    {selected ? <ProjectDetail key={selected.id} project={selected} role={role ?? 'member'} tab={view ?? 'tests'} changed={() => void refreshProjects()} /> : <section className="project-directory" aria-labelledby="project-directory-heading">
       <ListCard
         pageHeading
-        heading={<h1 id="project-directory-heading" className="text-sm">项目目录 <span className="lane-count">{matching.length}</span></h1>}
+        heading={<h1 id="project-directory-heading" className="text-sm">项目目录 {projects && <span className="lane-count">{matching.length}</span>}</h1>}
         controls={role === 'admin' && <Button variant="outline" aria-label="创建项目" onClick={() => setCreating(true)}><Plus />创建项目</Button>}
       >
-        {projectId ? <EmptyState title="项目不存在" action={<Link to="/projects" search={{}}>所有项目</Link>} /> : !projects.length ? <EmptyState title="暂无项目">{role !== 'admin' && '请联系管理员创建项目。'}</EmptyState> : matching.length ? (
-          <Table aria-label="项目目录" className="project-listing min-w-[34rem]">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-1/4">项目名称</TableHead>
-                <TableHead>仓库</TableHead>
-                <TableHead className="w-1/5">默认分支</TableHead>
-                <TableHead className="w-24">测试套件</TableHead>
-                <TableHead className="w-8"><span className="sr-only">操作</span></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>{matching.map(project => <ProjectRow key={project.id} project={project} />)}</TableBody>
-          </Table>
-        ) : <EmptyState title="没有匹配的项目" action={<Link to="/projects" search={{}}>清除筛选</Link>} />}
+        <ListTable
+          labelledBy="project-directory-heading"
+          className="project-listing min-w-[34rem]"
+          loading={!projects && !error}
+          loadingLabel="正在加载项目…"
+          columns={[
+            { header: '项目名称', className: 'w-1/4' },
+            { header: '仓库' },
+            { header: '默认分支', className: 'w-1/5' },
+            { header: '测试套件', className: 'w-24' },
+            { header: <span className="sr-only">操作</span>, className: 'w-8', skeletonWidth: 'w-4' },
+          ]}
+          items={projectId ? [] : matching}
+          renderRow={project => <ProjectRow key={project.id} project={project} />}
+          empty={!projects ? null : projectId
+            ? <EmptyState title="项目不存在" action={<Link to="/projects" search={{}}>所有项目</Link>} />
+            : !projects.length ? <EmptyState title="暂无项目">{role !== 'admin' && '请联系管理员创建项目。'}</EmptyState>
+            : <EmptyState title="没有匹配的项目" action={<Link to="/projects" search={{}}>清除筛选</Link>} />}
+        />
       </ListCard>
-    </section>)}
+    </section>}
     {creating && <Dialog title="创建项目" wide busy={saving} onClose={() => setCreating(false)}><ProjectEditor project={emptyProject()} creating saved={() => { reload(); setCreating(false); }} cancel={() => setCreating(false)} busyChanged={setSaving} /></Dialog>}
   </div>;
 }
@@ -369,7 +386,7 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
       secondaryPanelProps={{ defaultSize: 33 }} primaryClassName="flex flex-col p-0 max-sm:p-0">
       <div className="case-workbody" data-scroll-restoration-id={`project-${project.id}-${tab}`}>
         {statusAlert}
-          {catalogsError ? <Alert asChild variant="destructive"><p role="alert" className="m-3">{catalogsError}<Button variant="ghost" onClick={reloadCatalogs}>重试</Button></p></Alert> : !catalogs ? <p role="status" className="p-6 text-muted-foreground">正在加载测试目录…</p> : !current ? <EmptyState
+          {catalogsError ? <Alert asChild variant="destructive"><p role="alert" className="m-3">{catalogsError}<Button variant="ghost" onClick={reloadCatalogs}>重试</Button></p></Alert> : !catalogs ? <CaseDeckSkeleton /> : !current ? <EmptyState
             loading={isScanning}
             title={isScanning ? '正在发现测试用例' : '暂无测试目录'}
             action={canScan && <Button variant="outline" onClick={() => isScanning ? setTab('scans') : setDialog('scan')}>{isScanning ? '查看扫描进度' : '扫描仓库'}</Button>}
@@ -412,15 +429,15 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
         </>}
       >
         {catalogsError && <Alert asChild variant="destructive"><p role="alert" className="m-3">{catalogsError}<Button variant="ghost" onClick={reloadCatalogs}>重试</Button></p></Alert>}
-        {current?.scenarios.length ? (
-          <Table aria-label="运行场景列表">
-            <TableHeader><TableRow><TableHead>场景名称</TableHead></TableRow></TableHeader>
-            <TableBody>
-              {current.scenarios.map(scenario => <TableRow key={scenario.name}><TableCell className="font-medium wrap-anywhere">{scenario.name}</TableCell></TableRow>)}
-            </TableBody>
-          </Table>
-        ) : !catalogs && !catalogsError ? <p role="status" className="p-6 text-muted-foreground">正在加载扫描版本…</p>
-          : (current || !catalogsError) && <EmptyState title={current ? '该版本暂无场景' : '暂无扫描版本'} />}
+        <ListTable
+          label="运行场景列表"
+          loading={!catalogs && !catalogsError}
+          loadingLabel="正在加载扫描版本…"
+          columns={[{ header: '场景名称' }]}
+          items={current?.scenarios ?? []}
+          renderRow={scenario => <TableRow key={scenario.name}><TableCell className="font-medium wrap-anywhere">{scenario.name}</TableCell></TableRow>}
+          empty={(current || !catalogsError) && <EmptyState title={current ? '该版本暂无场景' : '暂无扫描版本'} />}
+        />
       </ListCard>}
       {tab === 'runs' && <RunHistory history={history} error={historyError} loading={!requests} retry={reloadRequests} />}
     </div>}
@@ -588,41 +605,41 @@ function ScanHistory({ scans, error, canCancel, projectId, changed, retry, creat
     footer={filtered.length > limit && <Button variant="ghost" onClick={() => setLimit(limit + 10)}>显示更多（剩余 {filtered.length - limit} 条）</Button>}
   >
     {(error || actionError) && <Alert asChild variant="destructive"><p role="alert" className="m-3">{error || actionError}{error && <Button variant="ghost" onClick={retry}>重试</Button>}</p></Alert>}
-    {!scans && !error ? <p role="status" className="p-6 text-muted-foreground">正在加载扫描记录…</p> : filtered.length ? (
-      <Table aria-label="扫描记录列表" className="min-w-[35rem]">
-        <TableHeader>
-          <TableRow>
-            <TableHead className="min-w-36">分支 / 提交</TableHead>
-            <TableHead className="w-20">配置</TableHead>
-            <TableHead className="w-52">状态 / Worker</TableHead>
-            <TableHead className="w-28">发起时间</TableHead>
-            <TableHead className="w-24"><span className="sr-only">操作</span></TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {filtered.slice(0, limit).map(scan => <TableRow key={scan.scanId}>
-            <TableCell>
-              <span className="block font-medium wrap-anywhere">{scan.branch ?? '指定提交'}</span>
-              {/[1-9a-f]/.test(scan.commit) ? <code className="text-muted-foreground" title={scan.commit}>{scan.commit.slice(0, 12)}</code> : <span className="text-muted-foreground">尚未解析提交</span>}
-              {scan.errorSummary && <details className="mt-2 max-w-xs text-[10px] [&_summary]:text-destructive [&_p]:mt-2 [&_p]:whitespace-pre-wrap [&_p]:wrap-anywhere [&_p]:rounded-md [&_p]:bg-muted [&_p]:p-2 [&_p]:text-muted-foreground"><summary>查看失败原因</summary><p>{scan.errorSummary}</p></details>}
-            </TableCell>
-            <TableCell>v{scan.configRevision}</TableCell>
-            <TableCell className="whitespace-normal">
-              <StatusBadge value={scan.status} />
-              {scan.queue && <p className="mt-1 text-xs text-muted-foreground">{scanQueueLabels[scan.queue.reason]}</p>}
-              {scan.workerId && <p className="mt-1 text-xs text-muted-foreground break-all">{scan.workerId}</p>}
-              {scan.queue?.reason === 'scanner_disconnected' && <p className="mt-1 text-xs text-muted-foreground break-all">
-                {scan.queue.workerIds.slice(0, 2).join('、')}{scan.queue.workerIds.length > 2 && ` 等 ${scan.queue.workerIds.length} 台`}
-              </p>}
-            </TableCell>
-            <TableCell className="whitespace-nowrap text-muted-foreground">{dateTime(scan.createdAt)}</TableCell>
-            <TableCell className="text-right">
-              {canCancel && ['queued', 'running'].includes(scan.status) && <Button size="sm" variant="ghost" disabled={Boolean(busyId)} onClick={() => void cancelScan(scan.scanId)}>{busyId === scan.scanId ? '取消中…' : '取消扫描'}</Button>}
-            </TableCell>
-          </TableRow>)}
-        </TableBody>
-      </Table>
-    ) : (!error || scans) && <EmptyState title={filter === 'all' ? '暂无扫描记录' : '暂无匹配的扫描记录'} />}
+    <ListTable
+      label="扫描记录列表"
+      className="min-w-[35rem]"
+      loading={!scans && !error}
+      loadingLabel="正在加载扫描记录…"
+      columns={[
+        { header: '分支 / 提交', className: 'min-w-36' },
+        { header: '配置', className: 'w-20' },
+        { header: '状态 / Worker', className: 'w-52' },
+        { header: '发起时间', className: 'w-28' },
+        { header: <span className="sr-only">操作</span>, className: 'w-24', skeletonWidth: 'w-4' },
+      ]}
+      items={filtered.slice(0, limit)}
+      renderRow={scan => <TableRow key={scan.scanId}>
+        <TableCell>
+          <span className="block font-medium wrap-anywhere">{scan.branch ?? '指定提交'}</span>
+          {/[1-9a-f]/.test(scan.commit) ? <code className="text-muted-foreground" title={scan.commit}>{scan.commit.slice(0, 12)}</code> : <span className="text-muted-foreground">尚未解析提交</span>}
+          {scan.errorSummary && <details className="mt-2 max-w-xs text-[10px] [&_summary]:text-destructive [&_p]:mt-2 [&_p]:whitespace-pre-wrap [&_p]:wrap-anywhere [&_p]:rounded-md [&_p]:bg-muted [&_p]:p-2 [&_p]:text-muted-foreground"><summary>查看失败原因</summary><p>{scan.errorSummary}</p></details>}
+        </TableCell>
+        <TableCell>v{scan.configRevision}</TableCell>
+        <TableCell className="whitespace-normal">
+          <StatusBadge value={scan.status} />
+          {scan.queue && <p className="mt-1 text-xs text-muted-foreground">{scanQueueLabels[scan.queue.reason]}</p>}
+          {scan.workerId && <p className="mt-1 text-xs text-muted-foreground break-all">{scan.workerId}</p>}
+          {scan.queue?.reason === 'scanner_disconnected' && <p className="mt-1 text-xs text-muted-foreground break-all">
+            {scan.queue.workerIds.slice(0, 2).join('、')}{scan.queue.workerIds.length > 2 && ` 等 ${scan.queue.workerIds.length} 台`}
+          </p>}
+        </TableCell>
+        <TableCell className="whitespace-nowrap text-muted-foreground">{dateTime(scan.createdAt)}</TableCell>
+        <TableCell className="text-right">
+          {canCancel && ['queued', 'running'].includes(scan.status) && <Button size="sm" variant="ghost" disabled={Boolean(busyId)} onClick={() => void cancelScan(scan.scanId)}>{busyId === scan.scanId ? '取消中…' : '取消扫描'}</Button>}
+        </TableCell>
+      </TableRow>}
+      empty={(!error || scans) && <EmptyState title={filter === 'all' ? '暂无扫描记录' : '暂无匹配的扫描记录'} />}
+    />
   </ListCard>;
 }
 function RunDialog({ project, catalog, selection, ready, close, submitted }: { project: Project; catalog: TestCatalog; selection: RunSelection; ready: boolean; close: () => void; submitted: (id: string) => void }) {
@@ -669,37 +686,36 @@ function RunHistory({ history, error, loading, retry }: { history: TestRequest[]
     footer={!error && filtered.length > limit && <Button variant="ghost" onClick={() => setLimit(limit + 15)}>显示更多（剩余 {filtered.length - limit} 条）</Button>}
   >
     {error ? <Alert asChild variant="destructive"><p role="alert" className="m-3">{error}<Button variant="ghost" onClick={retry}>重试</Button></p></Alert>
-      : loading ? <p role="status" className="p-6 text-muted-foreground">正在加载运行记录…</p>
-      : !filtered.length ? <EmptyState title={filter === 'all' ? '还没有运行记录' : '没有匹配的运行记录'} /> : (
-        <Table aria-label="运行记录列表" className="min-w-[35rem]">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-36">测试任务</TableHead>
-              <TableHead className="w-24 sm:w-1/4">版本</TableHead>
-              <TableHead className="w-28">状态</TableHead>
-              <TableHead className="w-28">发起时间</TableHead>
-              <TableHead className="w-24"><span className="sr-only">查看详情</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filtered.slice(0, limit).map(request => <TableRow key={request.id}>
-              <TableCell className="wrap-anywhere">
-                <Link className="font-medium" to="/requests/$id" params={{ id: request.id }}>{request.selection?.titlePath?.join(' › ') || request.input.suite}</Link>
-                <p className="text-xs leading-[1.45] text-muted-foreground">{request.input.scenario ?? '直接运行'} · {request.source?.kind === 'push' ? 'GitLab Push' : '手动运行'}</p>
-                {request.supersededBy && <Link to="/requests/$id" params={{ id: request.supersededBy }}>查看替代任务</Link>}
-              </TableCell>
-              <TableCell><code title={request.input.commit}>{request.input.commit.slice(0, 10)}</code></TableCell>
-              <TableCell><StatusBadge value={request.state === 'completed' ? request.verdict : request.state} /></TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">{dateTime(request.createdAt)}</TableCell>
-              <TableCell className="text-right">
-                <Button asChild size="icon" variant="ghost">
-                  <Link to="/requests/$id" params={{ id: request.id }} aria-label={`查看任务 ${request.id}`}><ArrowUpRight className="size-4" /></Link>
-                </Button>
-              </TableCell>
-            </TableRow>)}
-          </TableBody>
-        </Table>
-      )}
+      : <ListTable
+        label="运行记录列表"
+        className="min-w-[35rem]"
+        loading={loading}
+        loadingLabel="正在加载运行记录…"
+        columns={[
+          { header: '测试任务', className: 'min-w-36' },
+          { header: '版本', className: 'w-24 sm:w-1/4' },
+          { header: '状态', className: 'w-28' },
+          { header: '发起时间', className: 'w-28' },
+          { header: <span className="sr-only">查看详情</span>, className: 'w-24', skeletonWidth: 'w-4' },
+        ]}
+        items={filtered.slice(0, limit)}
+        renderRow={request => <TableRow key={request.id}>
+          <TableCell className="wrap-anywhere">
+            <Link className="font-medium" to="/requests/$id" params={{ id: request.id }}>{request.selection?.titlePath?.join(' › ') || request.input.suite}</Link>
+            <p className="text-xs leading-[1.45] text-muted-foreground">{request.input.scenario ?? '直接运行'} · {request.source?.kind === 'push' ? 'GitLab Push' : '手动运行'}</p>
+            {request.supersededBy && <Link to="/requests/$id" params={{ id: request.supersededBy }}>查看替代任务</Link>}
+          </TableCell>
+          <TableCell><code title={request.input.commit}>{request.input.commit.slice(0, 10)}</code></TableCell>
+          <TableCell><StatusBadge value={request.state === 'completed' ? request.verdict : request.state} /></TableCell>
+          <TableCell className="whitespace-nowrap text-muted-foreground">{dateTime(request.createdAt)}</TableCell>
+          <TableCell className="text-right">
+            <Button asChild size="icon" variant="ghost">
+              <Link to="/requests/$id" params={{ id: request.id }} aria-label={`查看任务 ${request.id}`}><ArrowUpRight className="size-4" /></Link>
+            </Button>
+          </TableCell>
+        </TableRow>}
+        empty={<EmptyState title={filter === 'all' ? '还没有运行记录' : '没有匹配的运行记录'} />}
+      />}
   </ListCard>;
 }
 function DeleteProjectDialog({ project, close, deleted }: { project: Project; close: () => void; deleted: () => void }) {

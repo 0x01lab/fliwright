@@ -4,6 +4,8 @@ import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import { cn } from '../../lib/utils.js';
 
 const DropdownMenu = MenuPrimitive.Root;
+const DropdownMenuLinkItem = MenuPrimitive.LinkItem;
+const DropdownMenuSeparator = MenuPrimitive.Separator;
 
 function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
   return <MenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
@@ -31,4 +33,4 @@ function DropdownMenuItem({ className, variant = 'default', ...props }: MenuPrim
   )} {...props} />;
 }
 
-export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem };
+export { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLinkItem, DropdownMenuSeparator };
