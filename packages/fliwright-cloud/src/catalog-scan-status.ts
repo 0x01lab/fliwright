@@ -11,6 +11,14 @@ export type WorkerServiceSummary = NonNullable<ExecutionWorker['service']> & {
   process: Pick<WorkerServiceReport, 'pid' | 'nodeVersion' | 'startedAt' | 'uptimeMs' | 'rssBytes' | 'eventLoopLagMs' | 'components'>;
 };
 
+export type SlotRecoveryStatus = {
+  id: string;
+  slotId: string;
+} & (
+  | { state: 'running' | 'succeeded' }
+  | { state: 'failed'; reason: 'worker_disconnected' | 'timed_out' | 'local_recovery_failed' | 'slot_changed' }
+);
+
 export type WorkerStatus = ExecutionWorker & {
   service?: WorkerServiceSummary;
   catalogScannerConnected: boolean;
@@ -21,6 +29,8 @@ export type WorkerStatus = ExecutionWorker & {
 // A running Cloud process can serve a rebuilt frontend before its own code is restarted.
 export type WorkerStatusResponse = ExecutionWorker & Partial<Pick<WorkerStatus, 'catalogScannerConnected' | 'projectIds' | 'activeCatalogScan'>> & {
   service?: NonNullable<ExecutionWorker['service']> & Partial<Pick<WorkerServiceSummary, 'process'>>;
+  slotRecoveryConnected?: boolean;
+  slotRecoveries?: Record<string, SlotRecoveryStatus>;
 };
 
 export type ProjectWorkerBinding = Pick<ExecutionWorker, 'id' | 'health' | 'paused'> & { bound: boolean };

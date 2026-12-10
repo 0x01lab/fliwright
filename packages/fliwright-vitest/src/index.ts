@@ -57,6 +57,7 @@ export { FliwrightRunner, createFliwrightRunner } from './runner.js';
 export type { FliwrightRunnerOptions, FliwrightRunnerConstructor } from './runner.js';
 export { fliwrightPreset } from './preset.js';
 export { FliwrightRecoveryReporter } from './RecoveryReporter.js';
+export { getIosSimulatorDiagnostics, type IosSimulatorDiagnostics } from './IosSimulatorDiagnostics.js';
 export type { FliwrightVitestPresetOptions } from './preset.js';
 export type { NativeDeviceProvider } from './TaskNativeSession.js';
 
@@ -69,6 +70,13 @@ export interface FliwrightLogConfig {
   outputs?: FliwrightLogOutput[];
   filePath?: string;
   jsonlPath?: string;
+}
+
+declare module 'vitest' {
+  interface TaskMeta {
+    /** Plain-text description displayed in the Fliwright Cloud case catalog. */
+    fliwrightDescription?: string;
+  }
 }
 
 export interface FliwrightConfig {
@@ -573,7 +581,7 @@ function configureRunSessionEvidence(timeline: FliwrightTimelineContext, page: P
       const suffix = `${request.operationId ?? 'checkpoint'}-${request.reason}`;
       const sources = {
         screenshot: async () => {
-          const screenshot = await page.screenshot({ waitForAnimations: true });
+          const screenshot = await page.screenshot({ pixelRatio: 1, waitForAnimations: true });
           signal?.throwIfAborted();
           return timeline.artifactStore.writeScreenshot(suffix, screenshot);
         },
@@ -593,6 +601,7 @@ function configureRunSessionEvidence(timeline: FliwrightTimelineContext, page: P
       const channel = result.channels[request.kind];
       const artifact = channel.value as { path: string } | undefined;
       return { status: channel.status, ...(artifact ? { artifactPaths: [artifact.path] } : {}),
+        ...(artifact && request.kind === 'screenshot' ? { artifactMetadata: { pixelRatio: 1 } } : {}),
         ...(channel.error ? { error: channel.error } : {}) };
   });
 }

@@ -13,6 +13,7 @@ it('runs a paired host with no manually supplied worker, device or slot IDs', ()
   const config = hostConfigSchema.parse({ serverUrl: 'https://cloud.test', credentialFile: '/private/credentials.json' });
   const resolved = executorSettings(config, device, '/private/runtime');
   expect(resolved).toMatchObject({ workerId: 'mac', deviceId: 'simulator-uuid', slotId: 'device-registry', root: '/private/runtime/slots/device-registry', credentialFile: '/private/credentials.json' });
+  expect(resolved.reusePlanSimulator).toBe(true);
   expect(resolved.resetCommands).toEqual([
     { program: 'xcrun', args: ['simctl', 'shutdown', '{deviceId}'], acceptExitCodes: [0, 149] },
     { program: 'xcrun', args: ['simctl', 'boot', '{deviceId}'] },
@@ -24,7 +25,7 @@ it('keeps physical device reset policy explicit and never accepts server-supplie
   const config = hostConfigSchema.parse({ serverUrl: 'https://cloud.test', tokenEnv: 'TOKEN' });
   expect(() => executorSettings(config, { ...device, observation: { ...device.observation, kind: 'physical' } }, '/runtime')).toThrow(/resetCommands/);
   const custom = hostConfigSchema.parse({ ...config, resetCommands: [{ program: 'local-reset', args: ['{deviceId}'] }] });
-  expect(executorSettings(custom, device, '/runtime').resetCommands).toEqual(custom.resetCommands);
+  expect(executorSettings(custom, device, '/runtime')).toMatchObject({ resetCommands: custom.resetCommands, reusePlanSimulator: false });
 });
 
 it('propagates validated spool retention limits from the paired host to each slot', () => {

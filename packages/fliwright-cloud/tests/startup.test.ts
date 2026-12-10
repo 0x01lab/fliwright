@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
 import ts from 'typescript';
@@ -16,11 +16,21 @@ beforeAll(() => {
   writeFileSync(join(root, 'package.json'), '{"type":"module"}');
   symlinkSync(fileURLToPath(new URL('../node_modules', import.meta.url)), join(root, 'node_modules'));
   const source = fileURLToPath(new URL('../src', import.meta.url));
-  for (const name of readdirSync(source).filter((name) => name.endsWith('.ts'))) {
-    writeFileSync(join(root, name.replace(/\.ts$/, '.js')), ts.transpileModule(readFileSync(join(source, name), 'utf8'), {
-      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
-    }).outputText);
-  }
+  const copy = (dir: string, prefix = '') => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === 'web') continue;
+      const relative = join(prefix, entry.name);
+      if (entry.isDirectory()) copy(join(dir, entry.name), relative);
+      else if (entry.name.endsWith('.ts')) {
+        const target = join(root, relative.replace(/\.ts$/, '.js'));
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, ts.transpileModule(readFileSync(join(dir, entry.name), 'utf8'), {
+          compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+        }).outputText);
+      }
+    }
+  };
+  copy(source);
   cli = join(root, 'main.js');
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));

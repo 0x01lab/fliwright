@@ -1,5 +1,6 @@
 import type * as vscode from 'vscode';
 import type { RunResult } from '../types.js';
+import type { TestDiagnosticProgress } from '@fliwright/core';
 import type { TestProgress } from '@fliwright/cli/run';
 
 export interface RunParams {
@@ -13,6 +14,7 @@ export interface RunParams {
   signal?: AbortSignal;
   configPath?: string;
   onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void;
+  onDiagnosticProgress?: (progress: TestDiagnosticProgress) => void;
   onTestProgress?: (progress: TestProgress) => void;
 }
 

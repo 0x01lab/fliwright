@@ -21,6 +21,7 @@ export interface SerializableRun {
   runId: string;
   screenshotBaseUrl: string;
   traceBaseUrl: string;
+  hasIosSimulatorLog?: boolean;
   logsTruncated?: boolean;
   logsTotal?: number;
 }
@@ -35,6 +36,7 @@ export type ViewerInbound =
 export type ViewerOutbound =
   | { type: 'ready' }
   | { type: 'generateReport' }
+  | { type: 'openIosSimulatorLog' }
   | { type: 'openSource'; file: string; line: number; column?: number }
   | { type: 'copy'; text: string }
   | { type: 'requestSnapshot'; path: string };

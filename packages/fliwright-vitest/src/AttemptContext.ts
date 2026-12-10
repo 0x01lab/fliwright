@@ -19,6 +19,7 @@ export class AttemptContext {
   managedAppDriver?: Promise<import('@fliwright/core').FliwrightDriver>;
   cleanupManagedAppDriver?: (signal: AbortSignal) => Promise<void>;
   devicePreparation?: ScenarioDevicePreparation;
+  iosSimulatorDiagnostics?: import('./IosSimulatorDiagnostics.js').IosSimulatorDiagnostics;
   recorder: TimelineRecorder;
   artifactStore: TimelineArtifactStore;
   runStore: RunArtifactStore;
@@ -185,6 +186,12 @@ export class AttemptContext {
       if (this.failures.has(original)) continue;
       this.failures.add(original);
       const error = this.session.redactReport(original);
+      const activeSimulatorStep = this.iosSimulatorDiagnostics?.activeStep;
+      if (activeSimulatorStep && error.message) {
+        const stage = this.session.redactReport(`iOS Simulator step in progress: ${activeSimulatorStep}`);
+        error.message += `\n${stage}`;
+        if (error.stack) error.stack += `\n${stage}`;
+      }
       errors[index] = error;
       this.failures.add(error);
       this.runnerErrors.push({ message: error.message ?? String(error), stack: error.stack, phase });

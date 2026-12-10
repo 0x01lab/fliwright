@@ -57,7 +57,7 @@ CLI 会在终端安全地提示输入配对码，并在新建的私有目录中�
 
 所有命令均从环境变量读取凭据。`discover` 配置见 `deploy/discovery.example.json`，可选 `deviceTools: { adb, emulator, xcrun }` 指定扫描工具路径。扫描包含 iOS/Android 真机与模拟器，不自动启动或擦除设备。
 
-最小配对配置可直接用于 `run`。工作目录默认是配置文件旁的 `runtime/`，每个槽位的生成配置、锁和 spool 位于 `runtime/slots/<slotId>/`。网页修改应用范围无需重启 Worker；取消纳管或禁用设备会停止对应执行器。已有纳管设备缺少槽位时，同步会自动补齐。iOS 模拟器自动启动，默认在任务前后 shutdown → boot → bootstatus，保留数据，不执行 erase；真机及其他平台需在主机配置 `resetCommands`。显式设备配置仍用于自定义执行及 `recover` / `retry-uploads`；恢复自动槽位时将其生成的 `worker.json` 传给 `recover`。隔离槽位和保留的锁不会被自动清除或重放。原生设备不得被多个槽位占用。
+最小配对配置可直接用于 `run`。工作目录默认是配置文件旁的 `runtime/`，每个槽位的生成配置、锁和 spool 位于 `runtime/slots/<slotId>/`。网页修改应用范围无需重启 Worker；取消纳管或禁用设备会停止对应执行器。已有纳管设备缺少槽位时，同步会自动补齐。默认的 iOS 模拟器重置依次执行 shutdown、boot 和 bootstatus，并保留设备数据。每次提交的测试计划按配置分组，同组用例在同一台模拟器上依次运行，首条用例前重启一次，逐条清理 App 和所属进程。Worker 或设备槽位发生切换后会重新确认设备状态并重置。独立任务在执行前后重置设备，真机及其他平台使用主机配置的 `resetCommands`。显式设备配置仍用于自定义执行及 `recover` / `retry-uploads`；恢复自动槽位时将其生成的 `worker.json` 传给 `recover`。隔离槽位和保留的锁不会被自动清除或重放。原生设备不得被多个槽位占用。
 
 `run` 启动独立的仓库目录扫描控制循环。项目绑定后，该主机可以扫描对应仓库，扫描无需设备槽位。只有该 Worker 的只读凭据映射可用时，才在 `repositoryCredentialHomes` 中加入引用，例如 `{ "gitlab-readonly": "/private/worker/git-home" }`。目录收集器使用临时最小环境、独立进程组、固定 SHA、无 hook 的 checkout、5 分钟超时和 4 MiB 输出上限；测试模块顶层代码仍属于可信仓库代码，会在此隔离进程内导入。扫描器不接收 Cloud bearer token 或设备地址。`discover` 是明确的仅设备发现模式，不扫描或执行任务。
 
@@ -158,7 +158,7 @@ Worker 默认采用独立 clone。在受信任的项目上，可在 Worker 配�
 清理失败会保留槽位锁，需要排查磁盘权限或进程状态后显式恢复。`retry-uploads` 与执行、恢复共用槽位锁，
 应在槽位未执行且已恢复时运行。运行目录属于本机数据，不应提交 Git。
 
-终端启动后 Worker 常驻，SIGINT/SIGTERM 请求停止；正在执行的任务按原有取消、证据导出和清理流程结束。崩溃、失联或清理失败会保留 `slot.lock`，需要显式 `recover`，不要手动删锁。
+终端启动后 Worker 常驻，SIGINT/SIGTERM 请求停止；正在执行的任务按原有取消、证据导出和清理流程结束。崩溃、失联或清理失败会保留 `slot.lock`。配对的主机可在 Cloud 的「Worker 主机 → 主机详情 → 设备与槽位」接收恢复请求。主机按本地配置清理和重置设备，成功后才通知 Cloud 解除隔离。手动部署的独立槽位使用 `recover`；不要手动删锁。
 
 macOS 使用 `deploy/com.fliwright.cloud.worker.plist` 模板交给 launchd。替换 Node、Worker 目录、Flutter、PATH、配置、日志和凭据；在可使用 Simulator 的登录用户会话运行。Linux 可由 systemd 运行同一个 CLI；iOS Worker 必须部署在 Mac 上。进程管理器负责开机启动与异常重启，Worker 本身不安装后台服务。
 

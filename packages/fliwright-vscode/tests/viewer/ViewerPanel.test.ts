@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { env, Uri, window } from 'vscode';
+import { env, Uri, window, workspace } from 'vscode';
 import type { LoadedRun } from '../../src/runviewer/RunViewerService.js';
 import { RunViewerService } from '../../src/runviewer/RunViewerService.js';
 import { ViewerPanel } from '../../src/viewer/ViewerPanel.js';
@@ -132,6 +132,21 @@ describe('ViewerPanel', () => {
       restore: () => { (window as any).createWebviewPanel = originalCreate; },
     };
   }
+
+  it('opens the selected attempt’s raw iOS Simulator log in the editor', async () => {
+    const loaded = makeLoadedRun({ hasIosSimulatorLog: true });
+    const { panel, sendMessage, restore, getPostedMessages } = createPanel(loaded);
+    const doc = { getText: () => 'START Boot simulator' };
+    const open = vi.spyOn(workspace, 'openTextDocument').mockResolvedValue(doc as never);
+    const show = vi.spyOn(window, 'showTextDocument');
+    try {
+      await panel.openForRun(loaded.runDir);
+      expect(getPostedMessages()).toContainEqual(expect.objectContaining({ type: 'run', run: expect.objectContaining({ hasIosSimulatorLog: true }) }));
+      sendMessage({ type: 'openIosSimulatorLog', path: '/ignored/arbitrary-path' });
+      await vi.waitFor(() => expect(show).toHaveBeenCalledWith(doc));
+      expect(open).toHaveBeenCalledWith(Uri.joinPath(loaded.runDir, 'logs/ios-simulator.log'));
+    } finally { open.mockRestore(); show.mockRestore(); restore(); }
+  });
 
   it('creates a webview panel with scripting and run dir + extension roots', async () => {
     const loaded = makeLoadedRun();

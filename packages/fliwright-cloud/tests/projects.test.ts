@@ -3,17 +3,19 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createCloudRouter } from '../src/web/app.js';
+import { CloudProviders } from '../src/web/query.js';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { projectSchema } from '@fliwright/cloud-protocol';
 
 function RoutedProjects() {
-  const [router] = React.useState(() => createCloudRouter(createMemoryHistory({ initialEntries: ['/projects/app'] })));
-  return React.createElement(RouterProvider, { router });
+  const [router] = React.useState(() => createCloudRouter(createMemoryHistory({ initialEntries: ['/projects/app/testcases'] })));
+  return React.createElement(CloudProviders, null, React.createElement(RouterProvider, { router }));
 }
 
 let root: Root;
 let container: HTMLDivElement;
 let submitted: Record<string, unknown> | undefined;
+const casePanel = 'section[aria-label="用例详情"]';
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -56,7 +58,7 @@ it('creates a project from a URL with inferred name and collapsed optional defau
   expect(submitted).toMatchObject({
     name: 'my-app', repository: 'https://gitlab.example.com/team/subgroup/my-app.git',
     defaultBranch: 'main', projectPath: '.', entry: 'lib/main.dart',
-    suites: { smoke: '.fliwright/tests/**/*.test.ts' }, scenarios: [],
+    suites: {}, suiteMode: 'directories', scenarios: [],
   });
   for (const field of ['id', 'configRevision', 'webhookSecretDigest', 'webhookStatus', 'autoRun']) {
     expect(submitted).not.toHaveProperty(field);
@@ -109,7 +111,7 @@ it('runs cases directly by default and offers repository scenarios as optional p
     if (path === '/api/me') return { role: 'member' };
     if (String(path).endsWith('/status')) return { ready: true, blockers: [], latestScan: null };
     if (String(path).endsWith('/catalogs')) return [catalog];
-    if (String(path).endsWith('/case-runs')) return { catalogId: catalog.catalogId, items: [{ suite: 'smoke', caseId: 'case', id: 'previous-case-run', status: 'failed' }] };
+    if (String(path).endsWith('/case-runs')) return { catalogId: catalog.catalogId, items: [{ suite: 'smoke', caseId: 'case', id: 'previous-case-run', status: 'failed', createdAt: 2 }] };
     if (String(path).startsWith('/api/requests')) return { items: [] };
     return [];
   } }) as Response);
@@ -120,8 +122,9 @@ it('runs cases directly by default and offers repository scenarios as optional p
   expect(document.body.textContent).toContain('discovered case');
   expect(document.body.querySelector<HTMLButtonElement>('.case-ticket')?.disabled).toBe(false);
   await act(async () => document.body.querySelector<HTMLButtonElement>('.case-ticket')!.click());
-  expect(document.querySelector('[role=dialog] a[href="/requests/previous-case-run"]')).not.toBeNull();
+  expect(document.querySelector(`${casePanel} a[href="/requests/previous-case-run"]`)).not.toBeNull();
   await clickText('运行用例');
+  expect(document.querySelector(casePanel)).toBeNull();
   expect(document.body.querySelector<HTMLSelectElement>('select[aria-label="运行场景"]')?.value).toBe('');
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')?.disabled).toBe(false);
   await act(async () => document.body.querySelector('[role=dialog] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
@@ -145,10 +148,94 @@ it('runs cases directly by default and offers repository scenarios as optional p
   expect(document.body.querySelector('[role=dialog]')).toBeNull();
 });
 
+it('keeps the case list and resizable details side by side while switching cases and scans', async () => {
+  const project = projectSchema.parse({ id: 'app', name: 'App', repository: 'ssh://git@git.example.com:2222/team/mobile/app.git', projectPath: 'apps/My App', suites: { smoke: '*.test.ts' } });
+  const file = '.fliwright/tests/cooldown #1.test.ts';
+  const first = { caseId: 'case-1', file, titlePath: ['Cooldown', 'expired'], duplicateIndex: 0 };
+  const second = { ...first, caseId: 'case-2', duplicateIndex: 1 };
+  const createdAt = Date.UTC(2026, 10, 25, 5, 30);
+  const submittedAt = createdAt + 60_000;
+  const catalog = { catalogId: 'main-scan', branch: 'main', commit: 'a'.repeat(40), configRevision: 1, status: 'ready', createdAt, scenarios: [], suites: [{ id: 'smoke', cases: [first, second] }] };
+  const older = { ...catalog, catalogId: 'older-scan', branch: undefined, commit: 'b'.repeat(40), createdAt: createdAt - 60_000 };
+  vi.mocked(fetch).mockImplementation(async path => ({ ok: true, json: async () => {
+    if (String(path).startsWith('/api/requests')) return { items: [] };
+    switch (path) {
+      case '/api/projects': return [project];
+      case '/api/me': return { role: 'member' };
+      case '/api/projects/app/status': return { ready: true, blockers: [], latestScan: null };
+      case '/api/projects/app/catalogs': return [catalog, older];
+      case '/api/projects/app/catalogs/main-scan/case-runs': return { catalogId: catalog.catalogId, items: [
+        { suite: 'smoke', caseId: first.caseId, id: 'first-run', status: 'passed', createdAt: submittedAt },
+        { suite: 'smoke', caseId: second.caseId, id: 'second-run', status: 'failed', createdAt: submittedAt, scenario: 'guest' },
+      ] };
+      case '/api/projects/app/catalogs/older-scan/case-runs': return { catalogId: older.catalogId, items: [] };
+      default: return [];
+    }
+  } }) as Response);
+  await act(async () => root.render(React.createElement(RoutedProjects, { key: 'case-details' })));
+  const caseButton = () => document.body.querySelectorAll<HTMLButtonElement>('.case-ticket')[1]!;
+  const group = document.querySelector('main [data-slot="resizable-panel-group"]')!;
+  const list = group.querySelector('.case-list');
+  const separator = '[role="separator"][aria-label="调整左右栏宽度"]';
+  expect(group.querySelector(separator)).toBeNull();
+  const openCase = async () => {
+    await act(async () => caseButton().click());
+    return group.querySelector<HTMLElement>(casePanel)!;
+  };
+  const panel = await openCase();
+  expect(Number(panel.style.flexGrow)).toBe(33);
+  expect(group.querySelector(separator)).not.toBeNull();
+  expect(group.querySelector('.case-list')).toBe(list);
+  expect(caseButton().getAttribute('aria-current')).toBe('true');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(panel.querySelector('h2')?.textContent).toBe('Cooldown › expired（同名 #2）');
+  expect(panel.textContent).toContain(catalog.branch);
+  expect(panel.querySelector(`time[datetime="${new Date(createdAt).toISOString()}"]`)).not.toBeNull();
+  expect(panel.querySelector(`time[datetime="${new Date(submittedAt).toISOString()}"]`)).not.toBeNull();
+  expect(panel.textContent).toContain('guest');
+  expect(panel.textContent).toContain('失败');
+  expect(panel.querySelector('a[href="/requests/second-run"]')).not.toBeNull();
+  expect(panel.querySelector('a[href^="/requests/first-run"]')).toBeNull();
+  expect(panel.querySelector(`a[href="https://git.example.com/team/mobile/app/-/blob/${catalog.commit}/apps/My%20App/.fliwright/tests/cooldown%20%231.test.ts"]`)?.getAttribute('target')).toBe('_blank');
+
+  const firstCaseButton = document.body.querySelector<HTMLButtonElement>('.case-ticket')!;
+  await act(async () => { firstCaseButton.focus(); firstCaseButton.click(); });
+  expect(document.querySelector(casePanel)).toBe(panel);
+  expect(firstCaseButton.getAttribute('aria-current')).toBe('true');
+  expect(caseButton().hasAttribute('aria-current')).toBe(false);
+  expect(panel.querySelector('h2')?.textContent).toBe('Cooldown › expired');
+  expect(panel.querySelector('a[href="/requests/first-run"]')).not.toBeNull();
+  await act(async () => caseButton().click());
+  await selectOption('已扫描版本', older.catalogId);
+  expect(document.querySelector(casePanel)).toBe(panel);
+  expect(panel.querySelector('a[href="/requests/second-run"]')).not.toBeNull();
+  expect(caseButton().hasAttribute('aria-current')).toBe(false);
+  expect(caseButton().textContent).toContain('未运行');
+
+  await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="关闭用例详情"]')!.click());
+  expect(document.querySelector(casePanel)).toBeNull();
+  expect(group.querySelector(separator)).toBeNull();
+  expect(group.querySelector('.case-list')).toBe(list);
+  expect(document.activeElement).toBe(caseButton());
+  const olderPanel = await openCase();
+  expect(olderPanel.textContent).toContain('该版本暂无单独运行记录');
+  expect(olderPanel.querySelector('a[href^="/requests/second-run"]')).toBeNull();
+  expect(olderPanel.querySelector(`a[href="https://git.example.com/team/mobile/app/-/commit/${older.commit}"]`)).not.toBeNull();
+  await act(async () => olderPanel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  expect(document.querySelector(casePanel)).toBeNull();
+});
+
 async function clickText(text: string, scope: ParentNode = document.body) {
   const button = [...scope.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.trim() === text)!;
   expect(button, text).toBeDefined();
   await act(async () => button.click());
+}
+async function selectSettingsTab(label: string) {
+  const tab = [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="项目设置分区"] [role="tab"]')]
+    .find(button => button.textContent === label);
+  expect(tab, label).toBeDefined();
+  await act(async () => tab!.focus());
+  expect(tab!.getAttribute('aria-selected')).toBe('true');
 }
 async function selectOption(label: string, value: string) {
   const element = document.body.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
@@ -186,19 +273,50 @@ async function showProject(role = 'admin') {
   return project;
 }
 
+it('edits project configuration in the split workspace and returns focus when closed', async () => {
+  await showProject();
+  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  const trigger = [...document.querySelectorAll('button')].find(button => button.textContent === '编辑配置')!;
+  const panel = 'section[aria-label="编辑项目"]';
+  expect(document.querySelector('[aria-label="调整左右栏宽度"]')).toBeNull();
+  await act(async () => trigger.click());
+  expect(document.querySelector('[aria-label="调整左右栏宽度"]')).not.toBeNull();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await fill('项目名称', 'Draft');
+  await clickText('取消', document.querySelector(panel)!);
+  expect(document.querySelector(panel)).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  await act(async () => trigger.click());
+  expect(document.querySelector<HTMLInputElement>(`${panel} input[aria-label="项目名称"]`)?.value).toBe('App');
+  await fill('默认分支', 'release');
+  await clickText('保存项目配置', document.querySelector(panel)!);
+  const call = vi.mocked(fetch).mock.calls.find(([url, options]) => url === '/api/projects/app' && options?.method === 'PUT');
+  expect(JSON.parse(String(call?.[1]?.body))).toMatchObject({ defaultBranch: 'release' });
+  expect(document.querySelector(panel)).toBeNull();
+});
+
 it('selects and saves Workers from project settings', async () => {
   await showProject();
   await act(async () => document.body.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  const tabs = document.querySelector('[role="tablist"][aria-label="项目设置分区"]');
+  expect(tabs?.getAttribute('aria-orientation')).toBe('vertical');
+  expect([...tabs!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
+    '仓库与运行配置', '绑定 Worker', '安全文件', 'Push 自动运行', '项目就绪检查', '删除项目',
+  ]);
+  expect(tabs!.querySelector('[aria-selected="true"]')?.textContent).toBe('仓库与运行配置');
+  await clickText('编辑配置');
+  await selectSettingsTab('绑定 Worker');
+  expect(document.querySelector('section[aria-label="编辑项目"]')).toBeNull();
+  expect(document.querySelector('[role="tabpanel"]:not([hidden]) h3')?.textContent).toBe('绑定 Worker');
   const section = document.body.querySelector('[aria-label="绑定 Worker"]')!;
-  expect([...section.parentElement!.querySelectorAll(':scope > section > div > h3')].slice(0, 2).map(heading => heading.textContent)).toEqual(['仓库与运行配置', '绑定 Worker']);
   expect(section.textContent).toContain('尚未绑定 Worker');
   await clickText('选择 Worker', section);
   await act(async () => document.body.querySelector<HTMLButtonElement>('[role="checkbox"][aria-label="mac"]')!.click());
-  await act(async () => document.body.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await act(async () => document.body.querySelector('section[aria-label="选择 Worker"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   const [, options] = vi.mocked(fetch).mock.calls.find(([url, init]) => url === '/api/projects/app/workers' && init?.method === 'PUT')!;
   expect(JSON.parse(String(options?.body))).toEqual({ workerIds: ['mac'], expectedWorkerIds: [] });
   expect(section.textContent).toContain('mac');
-  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.body.querySelector('section[aria-label="选择 Worker"]')).toBeNull();
 });
 
 it('browses only usable catalog versions and searches cases and projects without changing selection', async () => {
@@ -265,8 +383,9 @@ it('preserves dialog input and reports a failed request inside the dialog', asyn
 it('requires name confirmation before deleting and makes settings read-only for members', async () => {
   await showProject();
   await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
-  expect(document.body.querySelectorAll('[aria-label="项目状态"] [data-ui~=project-summary]')).toHaveLength(4);
-  await clickText('删除项目');
+  expect(document.body.querySelector('[aria-label="项目状态"]')).toBeNull();
+  await selectSettingsTab('删除项目');
+  await clickText('删除项目', document.querySelector('[role="tabpanel"]:not([hidden])')!);
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')?.disabled).toBe(true);
   await fill('确认项目名称', 'App');
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')?.disabled).toBe(false);
@@ -286,6 +405,7 @@ it('requires name confirmation before deleting and makes settings read-only for 
 it('configures automatic direct runs without selecting a named scenario', async () => {
   await showProject();
   await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await selectSettingsTab('Push 自动运行');
   await clickText('配置自动运行');
   const choice = [...document.body.querySelectorAll('label')].find(label => label.textContent?.includes('smoke / 直接运行（无场景）'))!;
   expect(choice).toBeDefined();
@@ -294,16 +414,17 @@ it('configures automatic direct runs without selecting a named scenario', async 
   const call = vi.mocked(fetch).mock.calls.find(([url, options]) => String(url).endsWith('/auto-run') && options?.method === 'PUT')!;
   expect(JSON.parse(String(call[1]?.body)).selections).toEqual([{ suite: 'smoke' }]);
   expect(document.querySelector('[aria-label^="操作通知"] [data-sonner-toast]')?.textContent).toBe('自动运行策略已保存。');
-  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('自动运行策略已保存。');
+  expect(document.querySelector('section[aria-label="配置自动运行"]')).not.toBeNull();
 });
 
 it('keeps the one-time webhook token visible across project refreshes', async () => {
   await showProject();
   await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await selectSettingsTab('Push 自动运行');
   await clickText('配置自动运行');
   await clickText('生成 / 轮换 Secret Token');
   expect(document.body.querySelector<HTMLInputElement>('[aria-label="一次性 Webhook Secret Token"]')?.value).toBe('one-time-test-token');
-  expect(document.body.querySelector('[role=dialog][data-state=open]')).not.toBeNull();
+  expect(document.body.querySelector('section[aria-label="配置自动运行"]')).not.toBeNull();
 });
 
 it('blocks Escape during submission, then dismisses with focus and background scrolling restored', async () => {

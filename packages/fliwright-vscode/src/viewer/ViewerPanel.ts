@@ -1,3 +1,4 @@
+import { IOS_SIMULATOR_LOG_PATH } from '@fliwright/core';
 // packages/fliwright-vscode/src/viewer/ViewerPanel.ts
 import * as vscode from 'vscode';
 import { RunViewerService, type LoadedRun, type RunSelection } from '../runviewer/RunViewerService.js';
@@ -172,6 +173,16 @@ export class ViewerPanel {
       }
       return;
     }
+    if (msg.type === 'openIosSimulatorLog') {
+      if (!this.runDir || !this.lastRun?.hasIosSimulatorLog) return;
+      try {
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(this.runDir, IOS_SIMULATOR_LOG_PATH));
+        await vscode.window.showTextDocument(document);
+      } catch {
+        void vscode.window.showWarningMessage('Could not open the iOS Simulator log for this attempt.');
+      }
+      return;
+    }
     if (msg.type === 'openSource') {
       await this.openSource(msg.file, msg.line, msg.column);
       return;
@@ -238,6 +249,7 @@ export class ViewerPanel {
       traceBaseUrl: webview.asWebviewUri(vscode.Uri.joinPath(loaded.runDir, TIMELINE_TRACE_DIR)).toString(),
     };
     if (loaded.trace) run.trace = loaded.trace;
+    if (loaded.hasIosSimulatorLog) run.hasIosSimulatorLog = true;
     if (total > LOG_CAP) {
       run.logsTruncated = true;
       run.logsTotal = total;

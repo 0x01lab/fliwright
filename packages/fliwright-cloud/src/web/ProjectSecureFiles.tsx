@@ -1,7 +1,7 @@
 import React, { useState, type FormEvent } from 'react';
 import { Trash2, Upload } from 'lucide-react';
 import { secureFileMaxBytes, secureFilePathSchema, type ProjectSecureFile } from '@fliwright/cloud-protocol/secure-files';
-import { useData } from './data.js';
+import { useResource } from './query.js';
 import { Alert } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
 import { Card } from './components/ui/card.js';
@@ -10,7 +10,7 @@ import { Input } from './components/ui/input.js';
 
 export function ProjectSecureFiles({ projectId }: { projectId: string }) {
   const apiPath = `/api/projects/${encodeURIComponent(projectId)}/secure-files`;
-  const files = useData<ProjectSecureFile[]>(apiPath);
+  const files = useResource<ProjectSecureFile[]>(apiPath);
   const [dialog, setDialog] = useState<'upload' | ProjectSecureFile>();
   const [path, setPath] = useState('');
   const [file, setFile] = useState<File>();

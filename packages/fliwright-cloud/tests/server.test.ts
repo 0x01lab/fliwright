@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CloudStore, digest } from '../src/CloudStore.js';
@@ -20,7 +20,7 @@ const clean: Array<() => Promise<unknown> | void> = [];
 afterEach(async () => {
   for (const f of clean.splice(0).reverse()) await f();
 });
-function setup() {
+function setup(project: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), 'server-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
   const store = new CloudStore(join(root, 'db'));
@@ -33,6 +33,7 @@ function setup() {
         repository: '/private',
         suites: { smoke: '*.test.ts' },
         scenarios: ['clean'],
+        ...project,
       },
     ],
     [
@@ -73,11 +74,11 @@ function setup() {
     'x-cloud-user': user,
     origin,
   });
-  return { server, store, browser };
+  return { server, store, browser, root };
 }
 it('serves independently sized board columns with full filtered counts and global queue ranks', async () => {
   const { server, store, browser } = setup();
-  const ids = Array.from({length:8}, (_,i) => store.submit({targetId:'app', suite:'smoke',commit:String(i).repeat(40)},'alice',`board-${i}`).id);
+  const ids = Array.from({length:8}, (_,i) => store.submit({projectId:'app', suite:'smoke',commit:String(i).repeat(40)},'alice',`board-${i}`).id);
   for (const [i,id] of ids.entries()) {
     const r = store.getRequest(id);
     if (i === 5) r.selection = { mode: 'case', suite: 'smoke', caseId: 'case', titlePath: ['Checkout', '确认支付'] };
@@ -97,26 +98,105 @@ it('serves independently sized board columns with full filtered counts and globa
   expect((await read(`search=${ids[0]}`)).totals.pending).toBe(1);
   expect((await read('search=SMOKE')).totals).toEqual(page.totals);
   expect((await read(`search=${encodeURIComponent('checkout › 确认')}`)).items.map((r: { id: string }) => r.id)).toEqual([ids[5]]);
-  expect((await read('search=checkout&targetId=other')).items).toEqual([]);
+  expect((await read('search=checkout&projectId=other')).items).toEqual([]);
   expect((await server.inject({url:'/api/board',headers:{authorization:'Bearer ci-token'}})).statusCode).toBe(403);
+  const { json: totals } = await server.inject({ url: '/api/board/totals?projectId=app', headers: browser() });
+  expect(totals()).toEqual(page.totals);
+  expect((await server.inject({ url: '/api/board/totals?projectId=other', headers: browser() })).json())
+    .toEqual({ pending: 0, running: 0, passed: 0, failed: 0, other: 0 });
+  expect((await server.inject({ url: '/api/board/totals', headers: { authorization: 'Bearer ci-token' } })).statusCode).toBe(403);
 });
 
-it('lists each published, unexpired report for team members', async () => {
+it('persistently clears every matching result beyond the board page and deletes execution evidence', async () => {
+  const { server, store, browser, root } = setup();
+  const seed = (id: string, state: string, verdict: string, projectId = 'app') => {
+    const request = store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', id);
+    store.db.prepare('UPDATE requests SET state=?,data=? WHERE id=?').run(state,
+      JSON.stringify({ ...request, state, verdict, projectId, input: { ...request.input, projectId },
+        selection: { titlePath: ['Checkout', id] } }), request.id);
+    return request.id;
+  };
+  const passed = Array.from({ length: 18 }, (_, index) => seed(`matching-${index}`, 'completed', 'passed'));
+  const survivors = [seed('unmatched', 'completed', 'passed'), seed('matching-foreign', 'completed', 'passed', 'foreign'),
+    seed('matching-queued', 'queued', 'unknown'), seed('matching-active', 'finalizing', 'passed')];
+  const failed = [seed('failed', 'completed', 'failed'), seed('infrastructure', 'infrastructure_failed', 'passed')];
+  const other = [seed('cancelled', 'cancelled', 'passed'), seed('skipped', 'completed', 'skipped')];
+  const requestId = passed[0];
+  store.db.prepare('INSERT INTO attempts VALUES(?,?,?)').run('attempt', requestId, '{}');
+  store.db.prepare('INSERT INTO worker_timeline_events VALUES(?,?,?,?)').run('attempt', 1, 1, '{}');
+  store.db.prepare('INSERT INTO publications VALUES(?,?,?,?,?,?,?)').run('bundle', 'attempt', requestId, 'published', 1, store.now() + 60000, '{}');
+  store.db.prepare('INSERT INTO shares VALUES(?,?,?,?,?,?)').run('share', 'bundle', 'digest', store.now() + 60000, 0, 0);
+  store.db.prepare('INSERT INTO share_sessions VALUES(?,?,?)').run('session', 'share', store.now() + 60000);
+  const bundle = join(root, 'reports', 'bundles', 'bundle');
+  const staging = join(root, 'reports', 'staging', 'bundle');
+  mkdirSync(bundle);
+  mkdirSync(staging);
+
+  const clear = (column: string, scope = '', headers = browser('ops')) => server.inject({
+    method: 'DELETE', url: `/api/board/columns/${column}${scope}`, headers,
+  });
+  const scope = '?projectId=app&search=Checkout%20%E2%80%BA%20matching';
+  expect((await server.inject({ url: `/api/board${scope}`, headers: browser() })).json().totals.passed).toBe(18);
+  expect((await clear('passed', scope, browser())).statusCode).toBe(403);
+  expect((await clear('passed', scope, browser('ops', 'https://other.test'))).statusCode).toBe(403);
+  expect((await clear('running')).statusCode).toBe(400);
+  const result = await clear('passed', scope);
+  expect(result.statusCode, result.body).toBe(200);
+  expect(result.json()).toEqual({ deleted: 18 });
+  expect((await clear('passed', scope)).json()).toEqual({ deleted: 0 });
+  expect((await clear('failed')).json()).toEqual({ deleted: 2 });
+  expect((await clear('other')).json()).toEqual({ deleted: 2 });
+  for (const id of [...passed, ...failed, ...other]) expect(() => store.getRequest(id)).toThrow(/not found/i);
+  for (const id of survivors) expect(store.getRequest(id).id).toBe(id);
+  expect(store.attempts(requestId)).toEqual([]);
+  expect(store.events(requestId, 0)).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM worker_timeline_events').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM publications').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM shares').all()).toEqual([]);
+  expect(store.db.prepare('SELECT * FROM share_sessions').all()).toEqual([]);
+  expect(existsSync(bundle)).toBe(false);
+  expect(existsSync(staging)).toBe(false);
+  expect((await server.inject({ url: `/api/requests/${requestId}`, headers: browser() })).statusCode).toBe(404);
+  const reopened = new CloudStore(join(root, 'db'));
+  try {
+    expect(reopened.requestBoardTotals('app')).toEqual({ pending: 1, running: 1, passed: 1, failed: 0, other: 0 });
+  } finally { reopened.close(); }
+});
+
+it('lists published, unexpired reports and applies the project filter before pagination', async () => {
   const { server, store, browser } = setup();
   const sha = 'a'.repeat(40);
-  const request = store.submit({ targetId: 'app', suite: 'smoke', commit: sha }, 'alice', 'report-list');
+  const request = store.submit({ projectId: 'app', suite: 'smoke', commit: sha }, 'alice', 'report-list');
   const now = store.now();
   const insert = store.db.prepare('INSERT INTO publications(id,attempt_id,request_id,state,created_at,expires_at,data) VALUES(?,?,?,?,?,?,?)');
   for (const [i, state] of ['published', 'published', 'staging', 'published'].entries()) {
     insert.run(`report-${i}`, `attempt-${i}`, request.id, state, now + i, now + (i === 3 ? -1 : 60000), '{}');
   }
-  const result = await server.inject({ url: '/api/reports', headers: browser() });
+  const result = await server.inject({ url: '/api/run-reports', headers: browser() });
   expect(result.statusCode).toBe(200);
   expect(result.json()).toEqual({ hasMore: false, items: [1, 0].map(i => ({
     id: `report-${i}`, title: 'smoke', sha, projectName: 'App', createdAt: now + i,
   })) });
-  expect((await server.inject({ url: '/api/reports', headers: { authorization: 'Bearer ci-token' } })).statusCode).toBe(403);
-  expect((await server.inject({ url: '/api/reports' })).statusCode).toBe(401);
+  const other = { ...request, id: 'other-request', projectId: 'other', input: { ...request.input, projectId: 'other' } };
+  store.db.prepare(`INSERT INTO requests (id, actor, idem, fingerprint, created_at, queued_at, state, data)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(other.id, 'alice', 'other-report', '', now, now, other.state, JSON.stringify(other));
+  for (let index = 0; index < 26; index++) {
+    insert.run(`other-${index}`, `other-attempt-${index}`, other.id, 'published', now + 10 + index, now + 60000, '{}');
+  }
+  const project = await server.inject({ url: '/api/run-reports?projectId=app&offset=1', headers: browser() });
+  expect(project.json()).toEqual({ hasMore: false, items: [result.json().items[1]] });
+  const otherPage = await server.inject({ url: '/api/run-reports?projectId=other&offset=25', headers: browser() });
+  expect(otherPage.json()).toMatchObject({ hasMore: false, items: [{ id: 'other-0' }] });
+  expect((await server.inject({ url: '/api/run-reports', headers: { authorization: 'Bearer ci-token' } })).statusCode).toBe(403);
+  expect((await server.inject({ url: '/api/run-reports' })).statusCode).toBe(401);
+
+  const alias = await server.inject({ url: '/api/reports?targetId=app&offset=1', headers: browser() });
+  expect(alias.json()).toEqual(project.json());
+  expect(alias.headers).toMatchObject({
+    deprecation: 'true',
+    sunset: '2027-06-30',
+    link: '</api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"',
+  });
 });
 
 it('accepts device inventories only from the owning worker and keeps discovery separate from slots', async () => {
@@ -244,19 +324,56 @@ it('approves scenario-free catalogs and accepts direct case and suite runs', asy
     store.submitProject({ projectId: 'app', catalogId: catalog.catalogId, commit: catalog.commit, mode: 'suite', suite: 'smoke', source: { kind: 'manual' } }, 'alice', `suite-${i}`);
   }
   const caseRuns = (await server.inject({ url: `/api/projects/app/catalogs/${catalog.catalogId}/case-runs`, headers: browser() })).json();
-  expect(caseRuns.items).toEqual([{ id: caseRequestId, suite: 'smoke', caseId: catalog.suites[0]!.cases[0]!.caseId, status: 'queued' }]);
+  expect(caseRuns.items).toEqual([{ id: caseRequestId, suite: 'smoke', caseId: catalog.suites[0]!.cases[0]!.caseId, status: 'queued', createdAt: store.getRequest(caseRequestId).createdAt }]);
   publish('b'.repeat(40), [{ name: 'guest', fingerprint: digest('guest') }]);
   const newer = store.catalogs('app')[0]!;
   expect((await server.inject({ url: `/api/projects/app/catalogs/${newer.catalogId}/case-runs`, headers: browser() })).json().items).toEqual([]);
   expect((await server.inject({ method: 'POST', url: '/api/projects/app/ready', headers: browser('admin'), payload: {} })).statusCode).toBe(200);
   expect((await server.inject({ url: '/api/projects/app/status', headers: browser() })).json().ready).toBe(true);
+  const caseId = newer.suites[0]!.cases[0]!.caseId;
+  const run = store.submitProject({ projectId: 'app', catalogId: newer.catalogId, commit: newer.commit, mode: 'case', suite: 'smoke', caseId, scenario: 'guest', source: { kind: 'manual' } }, 'alice', 'with-scenario');
+  const newerCaseRuns = (await server.inject({ url: `/api/projects/app/catalogs/${newer.catalogId}/case-runs`, headers: browser() })).json();
+  expect(newerCaseRuns.items).toEqual([{ id: run.id, suite: 'smoke', caseId, status: 'queued', createdAt: run.createdAt, scenario: 'guest' }]);
+});
+it('accepts directory-derived suites without a configured suite map', async () => {
+  const { server, store, browser } = setup({ suites: {}, suiteMode: 'directories', scenarios: [] });
+  const commit = 'f'.repeat(40);
+  const pattern = '.fliwright/tests/app/**/*.test.ts';
+  const file = '.fliwright/tests/app/nav.test.ts', titlePath = ['nav'];
+  store.createCatalogScan('app', commit);
+  const lease = store.claimCatalogScan('mac')!;
+  store.finishCatalogScan('mac', lease.scan.scanId, lease.token, {
+    catalogId: lease.scan.scanId, projectId: 'app', commit, configRevision: 1,
+    status: 'ready', createdAt: Date.now(), scannerVersion: 'test', fliwrightVersion: 'test', scenarios: [], mocks: [],
+    suites: [{ id: 'app', pattern, files: [file], cases: [{ file, titlePath, duplicateIndex: 0, caseId: digest(JSON.stringify([file, titlePath, 0])) }] }],
+  });
+  expect((await server.inject({ url: '/api/projects/app/status', headers: browser() })).json().blockers).toEqual(['等待管理员确认项目就绪']);
+  expect((await server.inject({ url: '/api/targets', headers: browser() })).json()[0].suites).toEqual(['app']);
+  expect((await server.inject({ method: 'POST', url: '/api/projects/app/ready', headers: browser('admin'), payload: {} })).statusCode).toBe(200);
+  const catalog = store.catalogs('app')[0]!;
+  const request = await server.inject({ method: 'POST', url: '/api/projects/app/requests', headers: { ...browser(), 'idempotency-key': 'directory-suite' }, payload: { projectId: 'app', commit, catalogId: catalog.catalogId, mode: 'suite', suite: 'app' } });
+  expect(request.statusCode, JSON.stringify(request.json())).toBe(201);
+  expect(store.getRequest(request.json().id).selection).toEqual({ mode: 'suite', suite: 'app', pattern });
+  const unknown = await server.inject({ method: 'POST', url: '/api/projects/app/requests', headers: { ...browser(), 'idempotency-key': 'directory-unknown' }, payload: { projectId: 'app', commit, catalogId: catalog.catalogId, mode: 'suite', suite: 'unknown' } });
+  expect(unknown.statusCode).toBe(400);
+});
+it('keeps the legacy target projection behind a deprecation header and retires admin targets', async () => {
+  const { server, browser } = setup();
+  const targets = await server.inject({ url: '/api/targets', headers: browser() });
+  expect(targets.statusCode).toBe(200);
+  expect(targets.headers).toMatchObject({
+    deprecation: 'true',
+    sunset: '2027-06-30',
+    link: '</api/projects>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"',
+  });
+  expect((await server.inject({ url: '/api/admin/targets', headers: browser('admin') })).statusCode).toBe(404);
 });
 it('creates a project from only its repository URL and keeps identifiers server generated', async () => {
   const { server, browser } = setup();
   const create = (payload: unknown) => server.inject({ method: 'POST', url: '/api/projects', headers: browser('admin'), payload });
   const first = await create({ repository: ' https://git.example.com/group/subgroup/my-app.git/ ' });
   expect(first.statusCode).toBe(201);
-  expect(first.json()).toMatchObject({ name: 'my-app', repository: 'https://git.example.com/group/subgroup/my-app.git', defaultBranch: 'main', projectPath: '.', entry: 'lib/main.dart', suites: { smoke: '.fliwright/tests/**/*.test.ts' }, scenarios: [], autoRun: { enabled: false, branch: 'main' } });
+  expect(first.json()).toMatchObject({ name: 'my-app', repository: 'https://git.example.com/group/subgroup/my-app.git', defaultBranch: 'main', projectPath: '.', entry: 'lib/main.dart', suites: {}, suiteMode: 'directories', scenarios: [], autoRun: { enabled: false, branch: 'main' } });
   const second = await create({ repository: 'git@git.example.com:other/my-app.git', name: 'Custom name', defaultBranch: 'develop' });
   expect(second.statusCode).toBe(201);
   expect(second.json()).toMatchObject({ name: 'Custom name', repository: 'ssh://git@git.example.com/other/my-app.git', defaultBranch: 'develop', autoRun: { branch: 'develop' } });
@@ -280,7 +397,7 @@ it('separates proxy, CI and worker identities and protects mutations against CSR
       .repository,
   ).toBeUndefined();
   const input = {
-    targetId: 'app',
+    projectId: 'app',
     commit: 'a'.repeat(40),
     suite: 'smoke',
     scenario: 'clean',
@@ -305,15 +422,14 @@ it('separates proxy, CI and worker identities and protects mutations against CSR
     payload: input,
   });
   expect(submitted.statusCode).toBe(201);
+  expect(submitted.headers).toMatchObject({
+    deprecation: 'true',
+    sunset: '2027-06-30',
+    link: '</api/projects>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"',
+  });
   const id = submitted.json().id;
-  const unboundRequests = await server.inject({ url: '/api/requests?projectId=app', headers: browser() });
-  expect(unboundRequests.json().items.map((item: { id: string }) => item.id)).not.toContain(id);
-  const legacyFilter = await server.inject({ url: '/api/requests?targetId=app', headers: browser() });
-  expect(legacyFilter.json().items.map((item: { id: string }) => item.id)).toContain(id);
-  const bound = await server.inject({ method: 'POST', url: '/api/requests', headers: { ...browser(), 'idempotency-key': 'bound-key' }, payload: { ...input, projectId: 'app' } });
-  expect(bound.statusCode).toBe(201);
   const projectRequests = await server.inject({ url: '/api/requests?projectId=app', headers: browser() });
-  expect(projectRequests.json().items).toEqual(expect.arrayContaining([expect.objectContaining({ id: bound.json().id, projectId: 'app' })]));
+  expect(projectRequests.json().items).toEqual(expect.arrayContaining([expect.objectContaining({ id, projectId: 'app' })]));
   expect((await workerRpc(server, 'ci-token', '/api/worker/claim', { slotId: 'ios', deviceId: 'device' })).statusCode).toBe(401);
   const claimed = await workerRpc(server, 'worker-token', '/api/worker/claim', { slotId: 'ios', deviceId: 'device' });
   expect(claimed.json().request.id).toBe(id);
@@ -339,7 +455,7 @@ it('separates proxy, CI and worker identities and protects mutations against CSR
 it('CI submits idempotently and cannot cancel another actor’s task', async () => {
   const { server, browser } = setup();
   const input = {
-    targetId: 'app',
+    projectId: 'app',
     commit: 'b'.repeat(40),
     suite: 'smoke',
     scenario: 'clean',

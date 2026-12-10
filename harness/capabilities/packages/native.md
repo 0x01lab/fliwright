@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/native"
 path: "packages/fliwright-native"
-source_fingerprint: "46209e5ba438be02c42f731b31e57aa19fda5df9c70a59105fef115541c75ceb"
+source_fingerprint: "b3edff3ef06dadcd7fa0d9a860082f7b4af82f7f6a1cb57f84ab89d57e2ddde6"
 generated: true
 ---
 
@@ -45,6 +45,7 @@ Own host platform adapters, native sessions and runners for UI automation and de
 - `AndroidRecoveryOptions`
 - `AndroidRecoveryReceipt`
 - `AndroidRecoveryRequest`
+- `collectIosSimulatorLogs`
 - `createNativeSession`
 - `CreateNativeSessionOptions`
 - `DeviceLease`
@@ -62,6 +63,8 @@ Own host platform adapters, native sessions and runners for UI automation and de
 - `IosRunnerRecoveryOptions`
 - `IosRunnerRecoveryReceipt`
 - `IosRunnerRecoveryRequest`
+- `IosSimulatorLog`
+- `IosSimulatorLogRequest`
 - `NATIVE_DEVICE_LEASE_ENV`
 - `NativeDeviceSession`
 - `NativeDoctorOptions`
@@ -108,6 +111,7 @@ Own host platform adapters, native sessions and runners for UI automation and de
 - `packages/fliwright-native/src/ios/IosRunnerRecovery.ts`
 - `packages/fliwright-native/src/ios/IosRunnerRecoveryApi.ts`
 - `packages/fliwright-native/src/ios/IosSimulatorIdentity.ts`
+- `packages/fliwright-native/src/ios/IosSimulatorLogs.ts`
 - `packages/fliwright-native/src/ios/PrepareIosRunner.ts`
 - `packages/fliwright-native/src/ios/RunnerBroker.ts`
 - `packages/fliwright-native/src/ios/RunnerRecoveryClient.ts`

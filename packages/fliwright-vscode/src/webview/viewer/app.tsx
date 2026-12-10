@@ -164,6 +164,7 @@ export function ViewerApp(): JSX.Element {
                 <ResizablePanel defaultSize={35} minSize={24}>
                   <DetailTabs run={run} selection={selection} activeTab={viewerState.activeTab} onTabChange={activeTab => update({ activeTab })}
                     onOpenSource={(file, line, column) => vscode.postMessage({ type: 'openSource', file, line, column })}
+                    onOpenIosSimulatorLog={() => vscode.postMessage({ type: 'openIosSimulatorLog' })}
                     onCopy={text => vscode.postMessage({ type: 'copy', text })} />
                 </ResizablePanel>
               </ResizablePanelGroup>

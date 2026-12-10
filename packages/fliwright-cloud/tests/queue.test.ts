@@ -59,7 +59,7 @@ function setup() {
   const submit = (key: string) =>
     store.submit(
       {
-        targetId: 'app',
+        projectId: 'app',
         commit: 'a'.repeat(40),
         suite: 'smoke',
         scenario: 'clean',
@@ -110,7 +110,7 @@ describe('durable exclusive queue', () => {
     expect(() =>
       store.submit(
         {
-          targetId: 'app',
+          projectId: 'app',
           commit: 'b'.repeat(40),
           suite: 'smoke',
           scenario: 'clean',
@@ -198,7 +198,7 @@ describe('durable exclusive queue', () => {
     const a = submit('one');
     expect(() =>
       store.submit(
-        { targetId: 'app', commit: 'main', suite: 'smoke', scenario: 'clean' },
+        { projectId: 'app', commit: 'main', suite: 'smoke', scenario: 'clean' },
         'alice',
         'bad',
       ),
@@ -206,7 +206,7 @@ describe('durable exclusive queue', () => {
     expect(() =>
       store.submit(
         {
-          targetId: 'app',
+          projectId: 'app',
           commit: 'a'.repeat(40),
           suite: 'arbitrary',
           scenario: 'clean',

@@ -11,3 +11,4 @@ export { inspectNativeEnvironment, type NativeDoctorResult, type NativeDoctorOpt
 export { prepareIosRunner, type PrepareIosRunnerOptions, type PreparedIosRunner } from './ios/PrepareIosRunner.js';
 export { restoreIosRunner, type IosRunnerRecoveryRequest, type IosRunnerRecoveryOptions, type IosRunnerRecoveryReceipt } from './ios/IosRunnerRecoveryApi.js';
 export { restoreAndroidApp, type AndroidRecoveryRequest, type AndroidRecoveryOptions, type AndroidRecoveryReceipt } from './android/AndroidRecoveryApi.js';
+export { collectIosSimulatorLogs, type IosSimulatorLog, type IosSimulatorLogRequest } from './ios/IosSimulatorLogs.js';
