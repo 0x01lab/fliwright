@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "31c76c82896d4b0afeb61e574c98137241a5f4e7d820215ca7b27801422d0123"
+source_fingerprint: "95451f1af1b5376bfdeb750443e84c5c1c11ee5c881cb36d3a03632f05878edc"
 generated: true
 ---
 
@@ -80,6 +80,9 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `AiTimeoutError`
 - `AiVisibleOptions`
 - `AiVisionOptions`
+- `ApiResponse`
+- `ApiResponseAssertion`
+- `ApiResponseVerifier`
 - `AppCapabilityDescriptor`
 - `AppCapabilityProxy`
 - `AppEnvironment`
@@ -216,6 +219,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `FLIWRIGHT_FLOWS_DIR`
 - `FLIWRIGHT_RUNS_ROOT_ENV`
 - `FLIWRIGHT_RUNTIME_ROOT_ENV`
+- `FLIWRIGHT_TEST_PROGRESS_FILE`
 - `FLIWRIGHT_WORKSPACE_CONFIG_PATH`
 - `FliwrightAgentError`
 - `fliwrightConfigSchema`
@@ -311,6 +315,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `IconSelector`
 - `InferenceEvidence`
 - `invalidateStaleRecordingVerification`
+- `IOS_SIMULATOR_LOG_PATH`
 - `isActionMethod`
 - `JsonlLogSink`
 - `JsonLogFormatter`
@@ -392,6 +397,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `ParsedMockRuleRouteId`
 - `parseFigmaUrl`
 - `parseRecordingManifest`
+- `parseScreenshotInteraction`
 - `parseSelectorJson`
 - `parseTimelineData`
 - `PassiveAgent`
@@ -524,6 +530,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `ScenarioStartupIsolation`
 - `ScenarioStateLayer`
 - `ScenarioStorageLayer`
+- `ScreenshotInteraction`
 - `SeedLoggedInInput`
 - `SelectController`
 - `Selector`
@@ -558,6 +565,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `SupportSettingsSnapshot`
 - `SupportSettingsValues`
 - `SupportSettingValue`
+- `TestDiagnosticProgress`
 - `TestResult`
 - `TestScenario`
 - `TimedTimelineNode`
@@ -688,6 +696,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/RunArtifactStore.ts`
 - `packages/fliwright-core/src/RunAttemptRecovery.ts`
 - `packages/fliwright-core/src/RunContracts.ts`
+- `packages/fliwright-core/src/RunDiagnostics.ts`
 - `packages/fliwright-core/src/RunProgressJournal.ts`
 - `packages/fliwright-core/src/RunSession.ts`
 - `packages/fliwright-core/src/RunSessionRegistry.ts`
@@ -770,6 +779,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/runArtifacts.ts`
 - `packages/fliwright-core/src/strategies/MultiDimensionalHealingStrategy.ts`
 - `packages/fliwright-core/src/timeline/FlowRuntime.ts`
+- `packages/fliwright-core/src/timeline/ScreenshotInteraction.ts`
 - `packages/fliwright-core/src/timeline/TimelineArtifactStore.ts`
 - `packages/fliwright-core/src/timeline/TimelineNodeLifecycle.ts`
 - `packages/fliwright-core/src/timeline/TimelineReader.ts`

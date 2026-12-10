@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { WorkerDiagnosticsView, WorkerServiceReport } from '@fliwright/cloud-protocol';
-import { useData } from './data.js';
+import { useResource } from './query.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
 import { Input } from './components/ui/input.js';
@@ -33,7 +33,7 @@ export function WorkerDiagnosticsPanel({ workerId }: { workerId: string }) {
   if (search) query.set('search', search);
   if (before) query.set('before', String(before));
   const path = `/api/workers/${encodeURIComponent(workerId)}/diagnostics${query.size ? `?${query}` : ''}`;
-  const { data, error, reload } = useData<WorkerDiagnosticsView>(path, before ? 0 : 10000, open);
+  const { data, error, reload } = useResource<WorkerDiagnosticsView>(path, before ? 0 : 10000, open);
   return <div className="space-y-3">
     <Button variant="secondary" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>服务诊断与日志</Button>
     {open && <section className="space-y-3" aria-label={`${workerId} 服务诊断`}>

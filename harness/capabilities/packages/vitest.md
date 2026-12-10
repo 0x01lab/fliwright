@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/vitest"
 path: "packages/fliwright-vitest"
-source_fingerprint: "1b682bd64035766c48261728b48c749332dd5d5681d80415a54c82a49f42a148"
+source_fingerprint: "a30dc35911e054bfed307fa2a30acfb19a25f7bd693f8a514d27875069361291"
 generated: true
 ---
 
@@ -60,6 +60,8 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 - `FliwrightRunnerOptions`
 - `FliwrightTest`
 - `FliwrightVitestPresetOptions`
+- `getIosSimulatorDiagnostics`
+- `IosSimulatorDiagnostics`
 - `NativeDeviceProvider`
 - `resolveRunsRoot`
 - `ScenarioEnabledFliwrightTest`
@@ -71,6 +73,7 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 
 - `packages/fliwright-vitest/src/AttemptContext.ts`
 - `packages/fliwright-vitest/src/FinalizationBudget.ts`
+- `packages/fliwright-vitest/src/IosSimulatorDiagnostics.ts`
 - `packages/fliwright-vitest/src/RecoveryReporter.ts`
 - `packages/fliwright-vitest/src/TaskEndpointLease.ts`
 - `packages/fliwright-vitest/src/TaskManagedApp.ts`

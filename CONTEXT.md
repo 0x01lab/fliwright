@@ -194,6 +194,32 @@ Successful runs produce it as a candidate; it becomes a version-controlled CI te
 A Fliwright component that turns parsed requirements plus app context into a TestPlan.
 The managed Planner serves TeamTestQueue natural-language and IssueTestRequests, using authorized source context and PlanningObservations; external code-editing agents may use the same plan types in DevAssistMode.
 
+## Cloud 测试管理
+
+### TestSuite（测试套件）
+
+项目用例目录中的功能模块分类，例如登录、购物车或订单。
+
+### Cloud Test Plan（Cloud 测试计划）
+
+围绕一个迭代、发版或持续回归目标维护的验证范围。计划修订记录需求、缺陷、回归用例和相应的验收条件。
+
+### Regression Set（回归集）
+
+供多个测试计划复用的回归用例清单。同一用例可以加入多个回归集。
+
+### Test Cycle（测试轮次）
+
+针对一份计划修订和一组候选构建开展的验证。一个轮次可以有多次执行提交和多条人工验证记录。
+
+### Planned Check（验证项）
+
+计划中要求在指定运行配置上验证的一条用例。一个验证项可以同时覆盖多个验收标准和回归来源。
+
+### Test Report（测试报告）
+
+对测试计划在指定轮次中的验证覆盖、结果和剩余风险的汇总。报告中的结果可追溯到相应的执行记录和证据。
+
 ## Relationships
 
 - An IssueTestRequest supplies authorized GitLab issue content to the managed Planner.

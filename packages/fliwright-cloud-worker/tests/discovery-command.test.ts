@@ -7,6 +7,7 @@ import {
   rmSync,
   readdirSync,
   readFileSync,
+  existsSync,
   writeFileSync,
   symlinkSync,
   statSync,
@@ -134,9 +135,11 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
       const tool = join(root, 'native-tool');
       writeFileSync(
         tool,
-        `#!${process.execPath}\nconst arg=process.argv[2]; console.log(arg==='-list-avds'?'Pixel_API':arg==='simctl'?JSON.stringify({devices:{}}):arg==='xcdevice'?'[]':'List of devices attached');`,
+        `#!${process.execPath}\nconst arg=process.argv[2]; const devices=${JSON.stringify(command === 'host' ? { 'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [{ udid: 'sim-uuid', name: 'iPhone', state: 'Booted', isAvailable: true }] } : {})}; console.log(arg==='-list-avds'?'Pixel_API':arg==='simctl'?JSON.stringify({devices}):arg==='xcdevice'?'[]':'List of devices attached');`,
         { mode: 0o700 },
       );
+      const resetMarker = join(root, 'reset-device.txt');
+      const resetGate = join(root, 'permit-reset');
       let pairedConfig: Record<string, unknown> | undefined;
       if (command === 'discover' || command === 'host') {
         const response = await server.inject({ method: 'POST', url: '/api/worker-pairings', headers: { 'x-cloud-proxy-secret': 'test-proxy', 'x-cloud-user': 'admin', origin: 'http://localhost' }, payload: { workerId: 'host' } });
@@ -176,6 +179,10 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
                 ],
               }
             : {}),
+          ...(command === 'host' ? { resetCommands: [{ program: process.execPath, args: [
+            '-e', 'const fs = require("node:fs"); if (!fs.existsSync(process.argv[3])) process.exit(1); fs.writeFileSync(process.argv[1], process.argv[2]);',
+            resetMarker, '{deviceId}', resetGate,
+          ] }] } : {}),
         }),
       );
       child = spawn(
@@ -211,7 +218,7 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
           ).unref(),
         ),
       ]);
-      expect(store.listDevices()[0]).toMatchObject({
+      expect(store.listDevices().find(device => device.observation.avdName === 'Pixel_API')).toMatchObject({
         workerId: 'host',
         settings: { managed: false },
         observation: { avdName: 'Pixel_API', state: 'shutdown' },
@@ -227,6 +234,37 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
         const calls = [claim.mock.calls.length, scanClaim.mock.calls.length];
         await delay(2200);
         expect([claim.mock.calls.length, scanClaim.mock.calls.length]).toEqual(calls);
+      }
+      if (command === 'host') {
+        const headers = { 'x-cloud-proxy-secret': 'test-proxy', 'x-cloud-user': 'admin', origin: 'http://localhost' };
+        const sim = store.listDevices().find(device => device.nativeId === 'sim-uuid')!;
+        store.setProjectWorkers('app', ['host'], [], 'admin');
+        const { settings } = store.updateDevice(sim.id, { ...sim.settings, managed: true, enabled: true, targets: ['app'] }, 'admin');
+        const slotId = settings.slotId!;
+        const status = async () => (await server.inject({ url: '/api/workers', headers })).json()[0];
+        await vi.waitFor(async () => {
+          expect(await status()).toMatchObject({ slotRecoveryConnected: true });
+          expect(store.getDevice(sim.id).ready).toBe(true);
+        }, { timeout: 5000 });
+        store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'admin', 'recovery');
+        const lease = store.claim('host', slotId, 'sim-uuid')!;
+        store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
+        const recover = async () => {
+          const response = await server.inject({ method: 'POST', url: `/api/workers/host/slots/${slotId}/recover`, headers, payload: { generation: lease.generation } });
+          expect(response.statusCode).toBe(202);
+        };
+        await recover();
+        await vi.waitFor(async () => expect(await status()).toMatchObject({ slotRecoveries: { [slotId]: { state: 'failed', reason: 'local_recovery_failed' } } }), { timeout: 5000 });
+        expect(store.slot('host', slotId)?.state).toBe('quarantined');
+        const lock = join(root, 'runtime', 'slots', slotId, 'slot.lock');
+        expect(existsSync(lock)).toBe(true);
+        writeFileSync(resetGate, '');
+        await recover();
+        await vi.waitFor(async () => expect(await status()).toMatchObject({ slotRecoveries: { [slotId]: { state: 'succeeded' } } }), { timeout: 5000 });
+        expect(readFileSync(resetMarker, 'utf8')).toBe('sim-uuid');
+        expect(existsSync(lock)).toBe(false);
+        expect(store.slot('host', slotId)?.state).toBe('idle');
+        await vi.waitFor(() => expect(store.getDevice(sim.id).ready).toBe(true));
       }
       const exited = once(child, 'exit');
       child.kill('SIGTERM');

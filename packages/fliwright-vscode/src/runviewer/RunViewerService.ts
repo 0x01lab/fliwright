@@ -1,6 +1,7 @@
 // packages/fliwright-vscode/src/runviewer/RunViewerService.ts
 import * as vscode from 'vscode';
 import {
+  IOS_SIMULATOR_LOG_PATH,
   parseTimelineData,
   summarizeTimeline,
   type TimelineData,
@@ -42,6 +43,7 @@ export interface LoadedRun {
   timeline: TimelineData;
   logs: FliwrightLogEvent[];
   trace?: TraceData;
+  hasIosSimulatorLog?: boolean;
   runDir: vscode.Uri;
 }
 
@@ -109,7 +111,8 @@ export class RunViewerService {
         for (const test of manifest.tests) {
           for (const attempt of test.attempts) {
             const attemptDir = vscode.Uri.joinPath(runDir, attempt.resultPath, '..');
-            const attemptTimeline = await this.loadTimeline(attemptDir);
+            const attemptTimeline = await this.loadTimeline(attemptDir)
+              ?? (await this.simulatorLogStat(attemptDir) ? await this.loadDiagnosticsTimeline(attemptDir) : undefined);
             if (attemptTimeline) {
               const summary = summarizeTimeline(attemptTimeline);
               summaries.push({
@@ -156,11 +159,13 @@ export class RunViewerService {
    */
   async loadRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<LoadedRun | undefined> {
     const resolvedDir = await this.resolveTimelineDir(runDir, selection);
-    const timeline = resolvedDir ? await this.loadTimeline(resolvedDir) : undefined;
+    const hasIosSimulatorLog = resolvedDir ? Boolean(await this.simulatorLogStat(resolvedDir)) : false;
+    const timeline = resolvedDir ? await this.loadTimeline(resolvedDir)
+      ?? (hasIosSimulatorLog ? await this.loadDiagnosticsTimeline(resolvedDir) : undefined) : undefined;
     if (!resolvedDir || !timeline) return undefined;
     const logs = await this.loadLogs(resolvedDir);
     const trace = await this.loadRunTrace(resolvedDir);
-    return { timeline, logs, ...(trace ? { trace } : {}), runDir: resolvedDir };
+    return { timeline, logs, ...(trace ? { trace } : {}), ...(hasIosSimulatorLog ? { hasIosSimulatorLog } : {}), runDir: resolvedDir };
   }
 
   /**
@@ -304,7 +309,7 @@ export class RunViewerService {
   }
 
   private async resolveTimelineDir(runDir: vscode.Uri, selection: RunSelection): Promise<vscode.Uri | undefined> {
-    if (await this.loadTimeline(runDir)) return runDir;
+    if (await this.loadTimeline(runDir) || await this.simulatorLogStat(runDir)) return runDir;
     const manifest = await this.loadManifest(runDir);
     if (!manifest) return undefined;
     let tests = selection.testId
@@ -325,7 +330,27 @@ export class RunViewerService {
       .filter((attempt) => !selection.attemptId || attempt.attemptId === selection.attemptId)
       .map((attempt) => vscode.Uri.joinPath(runDir, attempt.resultPath, '..')));
     if (attempts.length !== 1) return undefined;
-    return (await this.loadTimeline(attempts[0])) ? attempts[0] : undefined;
+    return (await this.loadTimeline(attempts[0]) || await this.simulatorLogStat(attempts[0])) ? attempts[0] : undefined;
+  }
+
+  private async simulatorLogStat(runDir: vscode.Uri): Promise<vscode.FileStat | undefined> {
+    try {
+      const stat = await vscode.workspace.fs.stat(vscode.Uri.joinPath(runDir, IOS_SIMULATOR_LOG_PATH));
+      if (stat.type === vscode.FileType.File) return stat;
+    } catch { return undefined; }
+  }
+
+  private async loadDiagnosticsTimeline(runDir: vscode.Uri): Promise<TimelineData | undefined> {
+    const result = await this.readResultJson(runDir);
+    if (!result || typeof result.runId !== 'string' || typeof result.testName !== 'string') return undefined;
+    const stat = await this.simulatorLogStat(runDir);
+    if (!stat) return undefined;
+    return {
+      version: 2, runId: result.runId, testName: result.testName, mode: 'test', nodes: [],
+      status: result.status === 'interrupted' ? 'interrupted' : result.status === 'passed' ? 'passed'
+        : result.status === 'running' || result.status === 'skipped' ? result.status : 'failed',
+      startedAt: new Date(stat.ctime).toISOString(),
+    };
   }
 
   private async loadTimeline(runDir: vscode.Uri): Promise<TimelineData | undefined> {

@@ -88,6 +88,43 @@ it('preserves business failure when upload fails and resets before releasing', a
   expect(calls.indexOf('reset')).toBeLessThan(calls.indexOf('finish'));
 });
 
+it('reboots once per plan group while still cleaning up every case', async () => {
+  const { root, deps, calls, lease } = setup();
+  const agent = new WorkerAgent({ ...lease, root, reusePlanSimulator: true }, deps);
+  const run = async (groupId: string, generation: number, verdict: Outcome['verdict'], confirmed: boolean) => {
+    deps.claim = async () => ({ ...lease, attemptId: `attempt-${generation}`, generation,
+      request: { ...lease.request, planExecution: { groupId, cycleId: 'cycle', platform: 'ios' } } });
+    deps.execute = async (_lease, _dir, _signal, _onStage, _timeline, resetBefore) => {
+      if (resetBefore) calls.push('reboot');
+      return { verdict, ...(resetBefore && confirmed ? { deviceReset: 'succeeded' as const } : {}) };
+    };
+    expect(await agent.runOnce()).toBe(true);
+  };
+  deps.releaseNative = async () => { calls.push('release'); };
+  await run('plan-a', 1, 'failed', true);
+  await run('plan-a', 2, 'passed', true);
+  await run('plan-b', 3, 'unknown', false);
+  await run('plan-b', 4, 'passed', true);
+  await run('plan-b', 6, 'passed', true);
+  expect(calls.filter(call => ['reboot', 'reset', 'release'].includes(call))).toEqual([
+    'reboot', 'release', 'release', 'reboot', 'release', 'reboot', 'release', 'reboot', 'release',
+  ]);
+});
+
+it.each([
+  { deviceReset: 'failed' },
+  { appCleanupFailed: true },
+] as const)('isolates a plan slot after incomplete device or app cleanup (%j)', async failure => {
+  const { root, deps, lease, calls } = setup();
+  lease.request.planExecution = { groupId: 'plan', cycleId: 'cycle', platform: 'ios' };
+  deps.execute = async () => ({ verdict: 'unknown', infrastructure: 'permanent', ...failure });
+  deps.releaseNative = async () => { calls.push('release'); };
+  const agent = new WorkerAgent({ ...lease, root, reusePlanSimulator: true }, deps);
+  await expect(agent.runOnce()).rejects.toThrow('Device cleanup failed');
+  expect(calls).toEqual(['stop', 'release', 'finish']);
+  expect(existsSync(join(root, 'slot.lock'))).toBe(true);
+});
+
 it('reclaims checkout, dependencies, raw runs and uploaded bundles only after finish is acknowledged', async () => {
   const { worker, root, deps } = setup();
   const attempt = join(root, 'spool', 'attempt');

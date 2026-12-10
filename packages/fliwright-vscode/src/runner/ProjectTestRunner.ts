@@ -19,7 +19,7 @@ export class ProjectTestRunner implements TestRunner {
       runsRoot: params.runsRoot,
       signal: params.signal,
       print: false,
-    }, { onTestProgress: params.onTestProgress });
+    }, { onTestProgress: params.onTestProgress, onDiagnosticProgress: params.onDiagnosticProgress });
     const results: TestCaseResult[] = result.results.map(test => ({ ...test, filePath: test.file }));
     if (!result.passed && !results.some(test => !test.passed && test.status !== 'skipped')) {
       results.push({ name: 'Fliwright run', passed: false, duration: 0,

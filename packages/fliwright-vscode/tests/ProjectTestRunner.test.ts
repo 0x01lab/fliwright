@@ -13,9 +13,10 @@ it('honors changes to the runner setting and keeps CLI run identity and cancella
   const runner = new ProjectTestRunner(() => selected);
   const signal = new AbortController().signal;
   const onTestProgress = vi.fn();
+  const onDiagnosticProgress = vi.fn();
   const params = { workspaceRoot: Uri.file('/project'), testFile: Uri.file('/project/.fliwright/tests/form.test.ts'),
     failureContextDir: Uri.file('/project/.fliwright/failures'), runsRoot: '/runs', vmServiceUrl: 'ws://unused',
-    testNamePattern: 'save form', signal, onTestProgress };
+    testNamePattern: 'save form', signal, onTestProgress, onDiagnosticProgress };
   mocks.vitest.mockResolvedValue({ passed: true });
   await runner.run(params);
   expect(mocks.vitest).toHaveBeenCalledWith(params);
@@ -26,7 +27,7 @@ it('honors changes to the runner setting and keeps CLI run identity and cancella
   expect(await runner.run(params)).toMatchObject({ passed: true, runId: 'canonical-run', passedTests: 1,
     results: [expect.objectContaining({ filePath: '/project/.fliwright/tests/form.test.ts' })] });
   expect(mocks.cli).toHaveBeenCalledWith(expect.objectContaining({ cwd: '/project',
-    testPattern: '/project/.fliwright/tests/form.test.ts', testName: 'save form', signal, runsRoot: '/runs', print: false }), { onTestProgress });
+    testPattern: '/project/.fliwright/tests/form.test.ts', testName: 'save form', signal, runsRoot: '/runs', print: false }), { onTestProgress, onDiagnosticProgress });
 });
 
 it('makes a CLI collection error visible when zero test bodies ran', async () => {

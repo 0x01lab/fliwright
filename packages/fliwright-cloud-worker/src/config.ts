@@ -34,6 +34,7 @@ const workerConfigObject = z
         }),
       )
       .min(1),
+    reusePlanSimulator: z.boolean().optional(),
     repositoryCredentialHomes: z.record(z.string().min(1)).default({}),
     catalogCheckout: z.enum(['clone', 'worktree']).default('clone'),
     allowedEnv: z.array(z.string()).default([]),

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Check, CircleCheck, Clock3, Copy, History, Plus, Terminal } from 'lucide-react';
 import type { ExecutionWorker, WorkerPairingStatus } from '@fliwright/cloud-protocol';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 import { Button } from './components/ui/button.js';
 import { CloudDialog, DialogFooter } from './components/ui/dialog.js';
 import { Input } from './components/ui/input.js';
@@ -48,7 +49,7 @@ function PairingControls({ workers }: { workers?: ExecutionWorker[] }) {
   const [confirm, setConfirm] = useState<WorkerPairingStatus>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const { data: records, update, error: loadError } = useData<WorkerPairingStatus[]>('/api/worker-pairings', 3000, !!panel || !!enrollment);
+  const { data: records, update, error: loadError } = useResource<WorkerPairingStatus[]>('/api/worker-pairings', 3000, !!panel || !!enrollment);
   const current = records?.find(row => row.id === enrollment?.id) ?? enrollment;
   const [, tick] = useState(0);
   const now = Date.now();

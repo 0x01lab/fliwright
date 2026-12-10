@@ -20,7 +20,7 @@ function setup() {
   store.configure([{ id: 'app', name: 'App', repository: '/app', suites: { smoke: '*.test.ts' }, scenarios: ['clean'] }],
     [{ id: 'mac', slots: [{ id: 'ios', deviceId: 'device', targets: ['app'] }] }]);
   store.recordDeviceInventory('mac', { scannedAt: originAt, devices: [{ id: 'device', name: 'Phone', platform: 'ios', kind: 'physical', state: 'online' }], diagnostics: [] });
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
   const lease = store.claim('mac', 'ios', 'device')!;
   const start = event(1, 0, { type: 'span.started', spanId: 'launch', phase: 'app.launch' });
   const end = event(2, 120, { type: 'span.finished', spanId: 'launch', status: 'failed', error: { code: 'launch_failed', message: 'secret ws://private/token' } });

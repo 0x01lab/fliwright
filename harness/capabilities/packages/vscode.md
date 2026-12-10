@@ -1,7 +1,7 @@
 ---
 package: "fliwright-vscode"
 path: "packages/fliwright-vscode"
-source_fingerprint: "b95a91d5ec52120bbf0b737035399f666676423bc83212285062d02beec315f1"
+source_fingerprint: "362da34bae803e3d0dacd9c9bb000dbd75f499e8e7b4525f96050c3b43550064"
 generated: true
 ---
 

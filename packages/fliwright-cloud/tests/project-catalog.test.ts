@@ -63,8 +63,10 @@ it('retains catalogs without scenarios and runs only scenarios discovered in the
   store.createCatalogScan('app', sha('a'));
   const lease = store.claimCatalogScan('worker')!;
   const value = { ...catalog(lease), scenarios: [] };
+  value.suites[0]!.cases[0]!.description = '1. Open Home.\n2. Check the selected tab.';
   store.finishCatalogScan('worker', lease.scan.scanId, lease.token, value);
   expect(store.catalogs('app')[0]?.suites[0]?.cases).toHaveLength(2);
+  expect(store.catalogs('app')[0]?.suites[0]?.cases[0]?.description).toBe('1. Open Home.\n2. Check the selected tab.');
   const input = { projectId: 'app', commit: sha('a'), catalogId: value.catalogId, mode: 'suite', suite: 'smoke', scenario: 'clean' };
   expect(() => store.submitProject(input, 'member', 'empty')).toThrow(/Unknown catalog/);
 
@@ -141,7 +143,7 @@ it('assigns the local checkout only to its scan Worker and holds it until cleanu
   store.finishCatalogScan('worker', scan.scan.scanId, scan.token, value);
   const input = { projectId: 'app', commit: value.commit, catalogId: value.catalogId, mode: 'suite', suite: 'smoke' };
   const first = store.submitProject(input, 'member', 'first');
-  const second = store.submit({ targetId: 'app', commit: value.commit, suite: 'smoke' }, 'member', 'second');
+  const second = store.submit({ projectId: 'app', commit: value.commit, suite: 'smoke' }, 'member', 'second');
   expect(second.catalogId).toBe(value.catalogId);
   expect(store.claim('other', 'slot', 'phone3')).toBeNull();
   const active = store.claim('worker', 'slot', 'phone')!;
@@ -168,22 +170,16 @@ it('freezes exact duplicate selection and makes retries independent of subsequen
   expect(() => store.submitProject({ ...input, suite: 'toString' }, 'member', 'prototype')).toThrow(/Unknown/);
   expect(() => store.deleteProject('app')).toThrow(/active/);
 });
-it('allows unbound target submissions and binds only when a project ID is provided', () => {
+it('binds every submission to its project', () => {
   const { store } = setup();
-  const request = store.submit({ targetId: 'app', commit: sha('a'), suite: 'smoke', scenario: 'clean' }, 'member', 'legacy');
-  expect(request).not.toHaveProperty('projectId');
-  expect(request).toMatchObject({ selection: { mode: 'suite', suite: 'smoke', scenario: 'clean' }, source: { kind: 'manual' } });
-  expect(store.listRequests({ projectId: 'app' }).items.map(item => item.id)).not.toContain(request.id);
-  expect(store.listRequests({ targetId: 'app' }).items.map(item => item.id)).toContain(request.id);
-  const rerun = store.rerun(request.id, 'member', 'rerun');
-  expect(rerun).not.toHaveProperty('projectId');
-  const bound = store.submit({ targetId: 'app', commit: sha('b'), suite: 'smoke', scenario: 'clean' }, 'member', 'bound', 'app');
-  expect(bound).toMatchObject({ projectId: 'app', configRevision: 1 });
-  expect(() => store.submit({ targetId: 'app', commit: sha('b'), suite: 'smoke', scenario: 'clean' }, 'member', 'bound'))
+  const request = store.submit({ projectId: 'app', commit: sha('a'), suite: 'smoke', scenario: 'clean' }, 'member', 'legacy');
+  expect(request).toMatchObject({ projectId: 'app', configRevision: 1, selection: { mode: 'suite', suite: 'smoke', scenario: 'clean' }, source: { kind: 'manual' } });
+  expect(store.listRequests({ projectId: 'app' }).items.map(item => item.id)).toContain(request.id);
+  expect(store.rerun(request.id, 'member', 'rerun')).toMatchObject({ projectId: 'app' });
+  expect(() => store.submit({ projectId: 'app', commit: sha('b'), suite: 'smoke', scenario: 'clean' }, 'member', 'legacy'))
     .toThrow(/Idempotency conflict/);
-  expect(store.listRequests({ projectId: 'app' }).items.map(item => item.id)).toContain(bound.id);
-  expect(() => store.submit({ targetId: 'app', commit: sha('c'), suite: 'smoke', scenario: 'clean' }, 'member', 'unknown-project', 'missing'))
-    .toThrow(/Project not found/);
+  expect(() => store.submit({ projectId: 'missing', commit: sha('c'), suite: 'smoke', scenario: 'clean' }, 'member', 'unknown-project'))
+    .toThrow(/Unknown registered target/);
 });
 it('coalesces only queued auto requests, deduplicates commit/policy and ignores delayed old HEAD', () => {
   const { store, advance } = setup();

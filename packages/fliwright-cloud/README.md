@@ -17,16 +17,24 @@
 项目与场景弹窗由 shadcn Dialog 组合，统一管理焦点、Escape、背景滚动锁定和提交期间的关闭限制。
 明暗主题沿用 `data-theme` 和 `cloud-theme` 本地偏好；状态颜色独立于测试结论。
 
-顶栏提供项目切换、搜索、执行看板、项目管理、测试报告和提交测试。「更多」可进入运行概览、设备管理和 Worker 主机，也可以切换明暗主题。
-在执行看板选择项目后，任务列表、项目管理入口和提交表单使用同一项目。搜索支持用例名称、套件、分支、提交和任务 ID。顶栏在项目和测试套件旁显示当前筛选范围内的任务总数与通过率。通过率为已成功数除以已成功和已失败数之和，两者都为零时显示「—」。每列独立滚动加载，列头显示筛选总数，排队位置采用全局调度顺序。底栏显示刷新状态与最近更新时间。
+顶栏提供执行看板、测试用例、测试计划和测试报告，各入口沿用当前项目，提交测试也会预选该项目。「更多」包含项目管理、运行概览、设备管理、Worker 主机和主题切换。
+项目入口为 `/projects/<projectId>/kanban`、`/projects/<projectId>/testcases`、`/projects/<projectId>/plans` 和 `/projects/<projectId>/plan-reports`；场景、运行记录、扫描记录和设置使用 `/scenarios`、`/runs`、`/scans` 和 `/settings` 路径段。全部项目看板位于 `/runs`，计划报告位于 `/plan-reports`，执行证据位于 `/run-reports`。`/queue`、`/reports`、`/execution-reports`、`/targets` 和带 `targetId` 的旧入口会重定向到对应规范路径，并保留看板搜索词。
+顶栏持续显示当前项目的默认分支、测试套件数、任务总数和通过率。选择「全部项目」时，默认分支显示「—」，数量和通过率汇总所有项目。未选定项目时，可从「测试用例」进入项目目录并选择项目。通过率为已成功数除以已成功和已失败数之和，两者都为零时显示「—」。
+执行看板搜索支持用例名称、套件、分支、提交和任务 ID。每列独立滚动加载，列头显示搜索后的数量，排队位置采用全局调度顺序。底栏显示刷新状态与最近更新时间。测试报告按当前项目列出已发布的报告，切换项目后从第一页开始。
+看板、报告和任务接口的项目筛选统一使用 `projectId`；提交请求的 `input` 同样以 `projectId` 标识项目。旧数据库启动时自动把 `input.targetId` 迁移为 `input.projectId`，旧 URL 中的 `targetId` 只用于重定向。
+操作员和管理员可从「已成功」「已失败」「其他结果」列头的菜单选择「清空列表」。确认后，Cloud 永久删除当前项目范围内该列符合搜索条件的全部执行记录及回放证据，包含尚未滚动加载的记录。选择「全部项目」时，清空范围覆盖全部项目。测试计划保留验证结论，已删除的执行证据链接会移除。
 项目目录按行展示仓库、分支和套件数。项目工作区的横向分区导航连接用例、场景、运行记录、扫描记录和设置。切换项目时保留当前分区，用例搜索和扫描版本回到新项目的默认值。
-报告详情不受侧栏或最大内容宽度限制，步骤回放沿用响应式布局。
+计划报告先显示轮次总览，结果行连接具体执行证据和回放。任务执行证据入口保留历史发布记录。
 
 站内路由由 TanStack Router 管理，路由树位于 `src/web/app.tsx`，
 `src/web/main.tsx` 负责挂载应用。内部导航使用 `Link`，提交、重跑及分享兑换
 使用 `useNavigate`，切换页面时保留布局，不刷新整页。搜索参数由路由校验并
 响应浏览器前进/后退；服务端继续为页面深层链接返回入口 HTML。
 外部 Pipeline、报告产物下载及页面内锚点保留原生链接语义。
+
+页面数据统一由 TanStack Query 缓存，`src/web/query.tsx` 以请求路径作为资源键，
+`useResource` 按需轮询并把保存结果写回缓存。SSE 事件到达时只刷新仍在使用的查询，
+同一请求进行中收到的多个事件合并为一次后续读取，避免刷新风暴。
 
 ## 本地设备检测
 
@@ -193,7 +201,9 @@ Cloud 可部署公网 HTTPS 域名，内网打包机的 Worker 主动连接 `/ap
 - 断言失败不自动重试。只有明确上报 transient 基础设施失败且清理成功时最多一次自动重试；默认 Worker 的未知准备/构建故障归为 permanent。人工重新运行产生新请求。
 - 本地 `slot.lock` 和 spool 保存资源归属；崩溃/失联/清理失败保留锁，重启不会擅自复用设备。
 
-先停止 launchd Worker，再执行：
+操作员或管理员可在「Worker 主机 → 主机详情 → 设备与槽位」选择已隔离的槽位，点击「恢复槽位」并确认。在线且支持网页恢复的主机会检查旧执行进程，按本机配置重置设备。网页显示进度和结果。恢复失败时槽位保持隔离，可展开「服务诊断与日志」查看主机错误。
+
+需要在主机手动处理时，先停止持有槽位的 Worker，再用对应槽位的配置执行：
 
 ```sh
 node packages/fliwright-cloud-worker/dist/main.js recover /PRIVATE/PATH/worker-ios.json
@@ -204,11 +214,31 @@ recover 检查原 Worker 已退出，核对并终止原进程组，执行配置�
 
 上传保留 publication capability，可在 clean finish 后重传同一不可变报告；已失联执行不能继续写入。retry-uploads 不重新运行测试，不改变原始 verdict。spool 含日志与 checkout，需运维按报告已发布和终态确认后清理；不要在未确认上传时删除。
 
+## 测试计划和持续回归
+
+从项目的「测试计划」创建迭代、发版或持续回归计划。可导入 GitLab 的 schema v2 `plan.json`，或者手动建立需求、缺陷和验收标准。用例可以从已扫描目录中选取，也可以添加人工验证。回归集可跨 Suite 复用，计划已采用的修订可在编辑计划时显式更新。
+
+打开计划后点击「运行测试」，确认候选版本和可运行项数，再点击「启动测试」。Cloud 会采用与计划分支、当前项目配置和运行场景匹配的最近成功扫描，自动生成轮次名称与自动化构建标识，并将可执行项提交给 Worker。空计划通过「添加用例」进入编辑。缺少扫描时，操作员或管理员可在计划中扫描分支。
+
+高级选项支持更换候选版本、自定义名称和构建标识、沿用同构建同范围的通过项，以及只创建轮次。每轮固定计划修订，只需为有验证项的配置提供候选版本。纯人工配置填写实际构建标识与完整 Git SHA。Worker 使用选定的提交和项目配置构建应用，按平台匹配设备，并在选定的命名场景下执行。
+
+轮次中可以提交自动化项、录入人工结果和证据链接，以及选择单项重测。发布时保存当前结果，包括必测覆盖缺口和执行阻塞。报告评审可以附加独立决定，具体结果提供任务或 Player 链接。
+
+GitLab CI 可配置在主干 Pipeline 或定时 Pipeline 中使用 Cloud CI Token 触发持续回归。以下路径中的 `projectId` 及 `planId` 来自 Cloud 项目和计划链接。
+
+| 操作 | 方法和路径 | 参数 |
+| --- | --- | --- |
+| 扫描候选提交 | `POST /api/projects/:projectId/test-plans/:planId/candidate-scans` | `commit` 为完整 Git SHA，返回 `scanId` |
+| 等待扫描 | `GET /api/projects/:projectId/scans/:scanId` | `status` 到达 `ready` 后使用 `scanId` 作为 `catalogId` |
+| 创建并执行轮次 | `POST /api/projects/:projectId/test-plans/:planId/cycles` | `name`、计划 `revision`、`execute: true`、`candidates`，每项包含 `configurationId`、`catalogId`、`build` |
+| 读取轮次 | `GET /api/projects/:projectId/test-plans/:planId/cycles/:cycleId` | `counts.running` 归零后可发布，`conclusion` 表示计划结论 |
+| 发布轮次报告 | `POST /api/projects/:projectId/test-plans/:planId/cycles/:cycleId/reports` | JSON 对象，可包含 `note`，返回计划报告的 `id` |
+
+创建轮次和发布分别携带稳定的 `Idempotency-Key`。同一个定时任务可以对每个候选构建生成独立轮次，并在「测试轮次」查看计划报告历史。执行或发布失败时仍可用轮次详情定位未完成项和诊断。
+
 ## 报告回放
 
-报告详情使用单行工具栏。左侧可分享报告或打开「运行」，查看运行信息、执行尝试、运行动态和 Worker 执行。选定用例和尝试后，可从「尝试数据」查看完整日志、Trace 和全部归档文件。关闭这些面板后继续查看原步骤和截图。
-
-左侧步骤树支持筛选和折叠，中间显示原始截图，右侧提供当前步骤的详情、日志、源码和产物。底部时间轴按真实经过时间展示操作，重叠操作分轨显示。点击操作或截图缩略图、拖动游标可联动步骤和截图，支持 1×–8× 缩放。未采集时间的操作可从步骤树查看。只读分享使用相同布局，按分享范围展示归档证据。
+报告详情顶部提供按真实经过时间排列的执行时间轴，操作条展示耗时及状态，重叠操作分轨显示。点击时间条或拖动游标可联动步骤、截图和证据详情，支持 1×–8× 缩放。未采集时间的操作仍可从步骤列表查看；没有截图时明确提示。只读分享使用相同回放界面。
 
 ## GitLab 接入
 
@@ -242,9 +272,9 @@ node packages/fliwright-cloud/dist/main.js backup /PRIVATE/PATH/server.json /NEW
 
 ## 项目、测试目录与自动运行
 
-管理员在「项目」创建和编辑仓库配置；项目设置是后续唯一的 Cloud 写入配置源。旧 SQLite `targets` 记录在 migration 中转成同 ID Project，历史任务和报告保持原有快照。旧 `/api/admin/targets` 写接口已移除；`/api/targets` 仅提供脱敏只读视图供旧运行表单使用。初始部署 JSON `targets` 只用于引导新数据库迁移，之后可从 server 配置移除。
+管理员在「项目」创建和编辑仓库配置；项目设置是后续唯一的 Cloud 写入配置源。旧 SQLite `targets` 记录在 migration 中转成同 ID Project，历史任务和报告保持原有快照。`/api/admin/targets` 已移除；`/api/targets` 仅提供脱敏只读视图供旧运行表单使用，并带弃用响应头指向 `/api/projects`。报告接口以 `/api/run-reports` 为准，旧 `/api/reports*` 只作为带弃用头的转发别名保留一个发布周期。初始部署 JSON `targets` 只用于引导新数据库迁移，之后可从 server 配置移除。
 
-创建项目只需填写 GitLab 项目主页或 HTTPS / SSH 克隆地址。服务端自动生成项目 ID，名称从 URL 中的仓库名推导；默认配置为 `main` 分支、仓库根目录、`lib/main.dart` 入口、`smoke` 套件，不预设场景。展开可选配置可以调整名称、分支等设置；这些是预填默认值，不会通过 GitLab API 自动读取仓库元数据。
+创建项目只需填写 GitLab 项目主页或 HTTPS / SSH 克隆地址。服务端自动生成项目 ID，名称从 URL 中的仓库名推导；默认配置为 `main` 分支、仓库根目录、`lib/main.dart` 入口、按测试目录自动分组套件，不预设场景。按目录分组时，`.fliwright/tests` 下每个一级目录自动成为一个套件，目录根部文件归入 `default`；仍可在「显式套件」中填写 glob 优先覆盖指定文件。项目设置中的「套件分组」可在手动套件与按目录分组之间切换，切换后需要重新扫描仓库。展开可选配置可以调整名称、分支等设置；这些是预填默认值，不会通过 GitLab API 自动读取仓库元数据。
 
 配对后在主机运行 `fliwright-worker run worker.json`。管理员在「项目管理 → 项目设置 → 绑定 Worker」为项目选择主机。保存后 Worker 可以领取该项目的扫描和测试任务，变更通过控制通道推送。扫描无需设备。测试执行使用已纳管且启用的设备，设备可进一步限制可执行项目。设备槽位自动分配，本机自动创建执行目录并同步执行器。解绑只影响新任务。iOS 模拟器默认重启并保留数据，其他设备使用主机配置的重置命令。Cloud 的 `repositoryHosts` 列出允许访问的 Git 主机。Worker 的 `repositoryCredentialHomes` 将项目凭据引用映射到本机只读 Git/SSH 配置。Cloud 保存凭据引用与 Webhook token 摘要。
 

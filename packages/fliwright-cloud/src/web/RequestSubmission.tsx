@@ -8,7 +8,8 @@ import { CloudDialog, DialogFooter } from './components/ui/dialog.js';
 import { Input } from './components/ui/input.js';
 import { Label } from './components/ui/label.js';
 import { NativeSelect } from './components/ui/native-select.js';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { useResource } from './query.js';
 
 type Target = {
   id: string;
@@ -17,17 +18,17 @@ type Target = {
   scenarios: string[];
 };
 
-function NewRequestDialog({ initialTargetId, close }: { initialTargetId?: string; close: () => void }) {
+function NewRequestDialog({ projectId, close }: { projectId?: string; close: () => void }) {
   const navigate = useNavigate();
-  const { data: targets, error: loadError, reload } = useData<Target[]>('/api/targets');
-  const [targetId, setTargetId] = useState(initialTargetId);
+  const { data: targets, error: loadError, reload } = useResource<Target[]>('/api/targets');
+  const [selectedId, setSelectedId] = useState(projectId);
   const [suite, setSuite] = useState('');
   const [scenario, setScenario] = useState('');
   const [commit, setCommit] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const lastSubmission = useRef<{ fingerprint: string; key: string }>();
-  const target = targetId ? targets?.find(item => item.id === targetId) : targets?.[0];
+  const target = selectedId ? targets?.find(item => item.id === selectedId) : targets?.[0];
   const selectedSuite = target?.suites.includes(suite) ? suite : target?.suites[0];
   const selectedScenario = target?.scenarios.includes(scenario) ? scenario : '';
 
@@ -35,7 +36,7 @@ function NewRequestDialog({ initialTargetId, close }: { initialTargetId?: string
     event.preventDefault();
     if (busy || !target || !selectedSuite) return;
     const input = {
-      targetId: target.id,
+      projectId: target.id,
       commit,
       suite: selectedSuite,
       ...(selectedScenario ? { scenario: selectedScenario } : {}),
@@ -83,7 +84,7 @@ function NewRequestDialog({ initialTargetId, close }: { initialTargetId?: string
                 value={target?.id ?? ''}
                 disabled={!targets?.length}
                 onChange={event => {
-                  setTargetId(event.target.value);
+                  setSelectedId(event.target.value);
                   setSuite('');
                   setScenario('');
                 }}
@@ -129,7 +130,7 @@ function NewRequestDialog({ initialTargetId, close }: { initialTargetId?: string
   );
 }
 
-export function RequestSubmission({ targetId }: { targetId?: string }) {
+export function RequestSubmission({ projectId }: { projectId?: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button
@@ -145,6 +146,6 @@ export function RequestSubmission({ targetId }: { targetId?: string }) {
     >
       <Plus /><span>提交测试</span>
     </Button>
-    {open && <NewRequestDialog initialTargetId={targetId} close={() => setOpen(false)} />}
+    {open && <NewRequestDialog projectId={projectId} close={() => setOpen(false)} />}
   </>;
 }

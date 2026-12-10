@@ -11,7 +11,9 @@ import type {
   DeviceBlocker,
   DeviceSettings,
 } from '@fliwright/cloud-protocol';
-import { api, useData } from './data.js';
+import { api } from './data.js';
+import { InvalidationStream, useResource } from './query.js';
+import { PageBreadcrumb } from './PageBreadcrumb.js';
 import { Card } from './components/ui/card.js';
 import { Input } from './components/ui/input.js';
 import { Button } from './components/ui/button.js';
@@ -123,7 +125,7 @@ function Readiness({
   );
 }
 export function Devices() {
-  const { data, error } = useData<ManagedDevice[]>('/api/devices', 0, true, '/api/device-events');
+  const { data, error } = useResource<ManagedDevice[]>('/api/devices');
   const filters = deviceFilters(useSearch({ strict: false }));
   const navigate = useNavigate();
   const workers = [...new Set(data?.map((d) => d.workerId))];
@@ -167,6 +169,7 @@ export function Devices() {
   });
   return (
     <>
+      <InvalidationStream url="/api/device-events" match="/api/devices" />
       <div>
         <h1 className="text-lg font-semibold tracking-tight">设备管理</h1>
         <p className="text-xs text-muted-foreground" data-ui="lede">
@@ -336,20 +339,17 @@ export function Devices() {
 }
 export function DeviceDetail() {
   const { id } = useParams({ strict: false }) as { id: string };
-  const { data, error, update } = useData<ManagedDevice>(
+  const { data, error, update } = useResource<ManagedDevice>(
     `/api/devices/${encodeURIComponent(id)}`,
-    0,
-    true,
-    '/api/device-events',
   );
-  const { data: me } = useData<{ role: string }>('/api/me');
+  const { data: me } = useResource<{ role: string }>('/api/me');
   const { data: targets } =
-    useData<Array<{ id: string; name: string }>>('/api/targets');
+    useResource<Array<{ id: string; name: string }>>('/api/projects');
   return (
     <>
-      <Link to="/devices" className="font-medium text-primary hover:underline">
-        ← 设备列表
-      </Link>
+      <InvalidationStream url="/api/device-events" match="/api/devices" />
+      <PageBreadcrumb parents={[{ label: '设备列表', destination: { to: '/devices' } }]}
+        current={data ? name(data) : id} />
       {error && (
         <Alert asChild variant="destructive"><div role="alert" data-ui="error">
           {error}
@@ -448,7 +448,7 @@ export function DeviceDetail() {
             <p className="text-xs leading-[1.45] text-muted-foreground">
               iOS 模拟器自动启动，测试前后重启并保留设备数据。其他设备使用主机配置的重置策略。
               若一直等待执行进程，请确认主机运行的是 run，而非仅发现设备的 discover。
-              隔离槽位仍需在主机清理并恢复。
+              槽位已隔离时，可在 Worker 主机详情发起恢复。
             </p>
           </Card>
         </>

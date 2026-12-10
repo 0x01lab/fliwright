@@ -17,7 +17,7 @@ async function setup() {
   store.configure([{ id: 'app', name: 'App', repository: '/synthetic', suites: { smoke: '*.test.ts' }, scenarios: ['clean'] }],
     [{ id: 'mac', catalogProjects: ['app'], slots: [{ id: 'ios', deviceId: 'device', targets: ['app'] }] }]);
   store.recordDeviceInventory('mac', { scannedAt: new Date().toISOString(), devices: [{ id: 'device', name: 'Phone', platform: 'ios', kind: 'physical', state: 'online' }], diagnostics: [] });
-  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { admin: 'admin', operator: 'operator' }, ciTokens: [{ name: 'ci', hash: digest('ci-token') }], workerTokens: [{ workerId: 'mac', hash: digest('worker-token') }], minFreeBytes: 0 });
+  const server = createCloudServer({ store, dataRoot: join(root, 'reports'), publicUrl: 'https://cloud.test', proxySecret: 'proxy', publicationSecret: 'publication', users: { admin: 'admin', operator: 'operator', member: 'member' }, ciTokens: [{ name: 'ci', hash: digest('ci-token') }], workerTokens: [{ workerId: 'mac', hash: digest('worker-token') }], minFreeBytes: 0 });
   cleanup.push(() => server.close());
   const peers = new Set<import('node:net').Socket>();
   server.server.on('connection', socket => { peers.add(socket); socket.on('close', () => peers.delete(socket)); });
@@ -32,7 +32,7 @@ it('wakes an idle Worker on submission and pushes cancellation over the authenti
   const revision = client.revision;
   expect(await client.request('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } })).toBeNull();
   const wake = client.waitForWork(revision, AbortSignal.timeout(2000));
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'key');
   await wake;
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   expect(lease.request.id).toBe(request.id);
@@ -77,7 +77,7 @@ it('pins uploaded secure files to an execution lease and returns only metadata t
   const { ciphertext } = store.db.prepare('SELECT ciphertext FROM project_secure_files WHERE id=?').get(id)!;
   expect(Buffer.from(ciphertext as Uint8Array).equals(payload)).toBe(false);
   store.updateProject('app', { ...store.project('app'), flutterArgs: [`--dart-define-from-file=${path}`] });
-  const request = store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke' }, 'alice', 'secure-files');
+  const request = store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke' }, 'alice', 'secure-files');
   expect(request.secureFiles).toEqual([{ id, path }]);
   expect(JSON.stringify(request)).not.toContain('private-file-content');
   const remove = () => server.inject({ method: 'DELETE', url: `/api/projects/app/secure-files/${id}`, headers });
@@ -103,12 +103,68 @@ it('only returns assignments belonging to the authenticated host, ignoring a sup
   expect(result.devices).toHaveLength(1);
   expect(result.devices.every(device => device.workerId === 'mac')).toBe(true);
 });
+it('lets an operator recover an isolated slot only after the assigned host confirms cleanup', async () => {
+  const { store, server, client, url } = await setup();
+  const slot = { slotId: 'ios', deviceId: 'device' };
+  const headers = { 'x-cloud-user': 'operator', 'x-cloud-proxy-secret': 'proxy', origin: 'https://cloud.test' };
+  const requestRecovery = (generation: number, requestHeaders: Record<string, string> = headers) => server.inject({
+    method: 'POST', url: '/api/workers/mac/slots/ios/recover', headers: requestHeaders, payload: { generation },
+  });
+  const assignments = (sender = client) => sender.request<{ recovery?: { id: string } }>('/api/worker/assignments', { body: { supportsSlotRecovery: true } });
+  const status = async () => (await server.inject({ url: '/api/workers', headers })).json()[0];
+  const record = () => store.slot('mac', 'ios')!;
+  const finish = (id: string, success: boolean, sender = client) => sender.request('/api/worker/recovery/result', { body: { id, success } });
+  await client.request('/api/worker/claim', { body: slot });
+  store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'isolated');
+  const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: slot });
+  expect((await requestRecovery(record().generation)).statusCode).toBe(409);
+  store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
+  const generation = record().generation;
+  expect(record().state).toBe('quarantined');
+  expect((await requestRecovery(generation)).statusCode).toBe(409);
+  await assignments();
+  expect((await requestRecovery(generation, { ...headers, origin: 'https://other.test' })).statusCode).toBe(403);
+  expect((await requestRecovery(generation - 1)).statusCode).toBe(409);
+  expect((await requestRecovery(generation, { ...headers, 'x-cloud-user': 'member' })).statusCode).toBe(403);
+  expect((await requestRecovery(generation, { authorization: 'Bearer ci-token' })).statusCode).toBe(403);
+  const wake = client.waitForWork(client.revision, AbortSignal.timeout(2000));
+  const requested = await requestRecovery(generation);
+  expect(requested.statusCode).toBe(202);
+  await wake;
+  const repeated = await requestRecovery(generation);
+  expect(repeated.json().id).toBe(requested.json().id);
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'running' } } });
+  expect((await assignments()).recovery).toMatchObject({ id: requested.json().id, workerId: 'mac', ...slot, platform: 'ios', kind: 'physical' });
+  expect((await assignments()).recovery).toBeUndefined();
+  expect(record().state).toBe('quarantined');
+  await expect(client.request('/api/worker/recover', { body: { slotId: 'ios', evidence: 'legacy recovery' } })).rejects.toMatchObject({ statusCode: 409 });
+  const duplicatePeer = new WorkerControlClient(url, 'worker-token');
+  cleanup.push(() => duplicatePeer.close());
+  await expect(finish(requested.json().id, true, duplicatePeer)).rejects.toMatchObject({ statusCode: 409 });
+  await finish(requested.json().id, false);
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'failed', reason: 'local_recovery_failed' } } });
+  expect(record().state).toBe('quarantined');
+  const interrupted = await requestRecovery(generation);
+  expect(interrupted.json().id).not.toBe(requested.json().id);
+  expect((await assignments()).recovery?.id).toBe(interrupted.json().id);
+  client.close();
+  await expect.poll(status).toMatchObject({ slotRecoveryConnected: false, slotRecoveries: { ios: { state: 'failed', reason: 'worker_disconnected' } } });
+  expect(record().state).toBe('quarantined');
+  await assignments(duplicatePeer);
+  const retry = await requestRecovery(generation);
+  expect(retry.statusCode).toBe(202);
+  expect((await assignments(duplicatePeer)).recovery?.id).toBe(retry.json().id);
+  await expect(finish(interrupted.json().id, true, duplicatePeer)).rejects.toMatchObject({ statusCode: 409 });
+  await finish(retry.json().id, true, duplicatePeer);
+  expect(record()).toMatchObject({ state: 'idle', generation: generation + 1, attemptId: null });
+  expect(await status()).toMatchObject({ slotRecoveries: { ios: { state: 'succeeded' } } });
+});
 it('only wakes Workers for committed scheduling changes and fresh device transitions', async () => {
   const { store, client } = await setup();
   await client.request('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const revision = client.revision;
   expect(() => store.transaction(() => {
-    store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'rollback');
+    store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'rollback');
     throw new Error('rollback');
   })).toThrow('rollback');
   // A recurring unchanged inventory refresh must not cause idle task claims.
@@ -141,6 +197,23 @@ it('publishes a scan with more than 100 discovered scenarios over Worker control
   } });
   expect(store.catalogs('app')[0]?.scenarios).toEqual(scenarios);
 });
+it('returns a safe actionable reason when a scan result is rejected', async () => {
+  const { store, client } = await setup();
+  const scan = store.createCatalogScan('app', 'b'.repeat(40));
+  const lease = await client.request<{ token: string }>('/api/worker/scans/claim');
+  const catalog = {
+    catalogId: scan.scanId, projectId: scan.projectId, commit: scan.commit, configRevision: scan.configRevision,
+    createdAt: scan.createdAt, status: 'ready', scenarios: [],
+    suites: [{ id: 'smoke', pattern: '*.test.ts', files: [], cases: [
+      { caseId: 'a', file: 'proof.test.ts', titlePath: ['case'], duplicateIndex: 0, unexpected: true },
+    ] }],
+    scannerVersion: 'fixture', fliwrightVersion: 'fixture',
+  };
+  const error = await client.request('/api/worker/scans/result', { body: { scanId: scan.scanId, token: lease.token, catalog } })
+    .catch((error: unknown) => error);
+  expect(error).toMatchObject({ statusCode: 400, message: expect.stringContaining("Unrecognized key(s) in object: 'unexpected'") });
+  expect(store.catalogScan('app', scan.scanId).status).toBe('running');
+});
 it('uses a project binding for both scan and test leases and allows an active run to finish after unbinding', async () => {
   const { store, server, client } = await setup();
   const headers = { 'x-cloud-user': 'admin', 'x-cloud-proxy-secret': 'proxy', origin: 'https://cloud.test' };
@@ -153,7 +226,7 @@ it('uses a project binding for both scan and test leases and allows an active ru
   const device = store.listDevices()[0];
   store.updateDevice(device.id, { ...device.settings, targets: [] }, 'ops');
   const scan = store.createCatalogScan('app', 'c'.repeat(40));
-  const request = store.submit({ targetId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'binding');
+  const request = store.submit({ projectId: 'app', commit: 'c'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'binding');
   const slot = { body: { slotId: 'ios', deviceId: 'device' } };
   expect(await client.request('/api/worker/scans/claim')).toBeNull();
   expect(await client.request('/api/worker/claim', slot)).toBeNull();
@@ -216,7 +289,7 @@ it('reports why a catalog scan waits and identifies the Worker that claimed it',
 });
 it('preserves lease fencing and completion semantics over WSS control operations', async () => {
   const { store, client } = await setup();
-  const request = store.submit({ targetId: 'app', commit: 'e'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'complete');
+  const request = store.submit({ projectId: 'app', commit: 'e'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'complete');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const key = { workerId: lease.workerId, slotId: lease.slotId, attemptId: lease.attemptId, generation: lease.generation };
   await expect(client.request('/api/worker/heartbeat', { body: { ...key, workerId: 'other', stage: 'running' } })).rejects.toThrow();
@@ -229,7 +302,7 @@ it('preserves lease fencing and completion semantics over WSS control operations
 
 it('publishes Worker timeline evidence over WSS and restricts reads to its team request', async () => {
   const { store, client, server } = await setup();
-  const request = store.submit({ targetId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'timeline');
+  const request = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'timeline');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const key = { workerId: lease.workerId, slotId: lease.slotId, attemptId: lease.attemptId, generation: lease.generation };
   const originAt = '2026-10-21T00:00:00.000Z';
@@ -244,7 +317,7 @@ it('publishes Worker timeline evidence over WSS and restricts reads to its team 
   expect(view.statusCode).toBe(200);
   expect(view.json()).toMatchObject({ executionAttemptId: lease.attemptId, spans: [{ phase: 'app.launch', status: 'running' }] });
   expect((await server.inject({ url: `${url}/events?after=0`, headers })).json()).toMatchObject({ nextSeq: 1, hasMore: false });
-  const another = store.submit({ targetId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'another');
+  const another = store.submit({ projectId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'ci:ci', 'another');
   expect((await server.inject({ url: `/api/requests/${another.id}/attempts/${lease.attemptId}/worker-timeline`, headers })).statusCode).toBe(404);
   expect((await server.inject({ method: 'POST', url: '/api/worker/timeline', headers: { authorization: 'Bearer worker-token' }, payload: key })).statusCode).toBe(404);
 });
@@ -262,7 +335,7 @@ it('wakes waiting scanners when an expired scan unblocks the project without cla
 });
 it('reconnects without replaying mutations or taking ownership of an interrupted lease', async () => {
   const { store, client, peers } = await setup();
-  store.submit({ targetId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'retry');
+  store.submit({ projectId: 'app', commit: 'b'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'alice', 'retry');
   const lease = await client.request<ExecutionLease>('/api/worker/claim', { body: { slotId: 'ios', deviceId: 'device' } });
   const lost = new Promise<void>((resolve) => client.watchLease(lease, reason => { if (reason === 'lost') resolve(); }));
   const revision = client.revision;

@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { CloudError, WorkerControlClient, idSchema, type ManagedDevice } from '@fliwright/cloud-protocol';
+import { CloudError, WorkerControlClient, idSchema, workerSlotRecoverySchema, type ManagedDevice } from '@fliwright/cloud-protocol';
 import { credential, hostConfigSchema, workerConfigSchema } from './config.js';
 import { createWorker } from './worker.js';
 import { reportWorkerDevices } from './device-reporting.js';
@@ -11,18 +11,23 @@ import type { WorkerDiagnostics } from './diagnostics.js';
 
 type HostConfig = z.infer<typeof hostConfigSchema>;
 
-export function executorSettings(config: HostConfig, device: ManagedDevice, root: string): z.infer<typeof workerConfigSchema> {
+type SlotDevice = Pick<ManagedDevice, 'workerId' | 'nativeId'> & {
+  settings: Pick<ManagedDevice['settings'], 'slotId'>;
+  observation: Pick<ManagedDevice['observation'], 'platform' | 'kind'>;
+};
+
+export function executorSettings(config: HostConfig, device: SlotDevice, root: string): z.infer<typeof workerConfigSchema> {
   const slotId = idSchema.parse(device.settings.slotId);
   const xcrun = config.deviceTools?.xcrun ?? 'xcrun';
-  const resetCommands = config.resetCommands ?? (
-    device.observation.platform === 'ios' && device.observation.kind === 'simulator' ? [
+  const iosSimulator = device.observation.platform === 'ios' && device.observation.kind === 'simulator';
+  const resetCommands = config.resetCommands ?? (iosSimulator ? [
       { program: xcrun, args: ['simctl', 'shutdown', '{deviceId}'], acceptExitCodes: [0, 149] },
       { program: xcrun, args: ['simctl', 'boot', '{deviceId}'] },
       { program: xcrun, args: ['simctl', 'bootstatus', '{deviceId}', '-b'] },
     ] : undefined);
   if (!resetCommands) throw new Error('Configure local resetCommands for this device platform');
   return workerConfigSchema.parse({ ...config, workerId: device.workerId, slotId, deviceId: device.nativeId,
-    root: join(root, 'slots', slotId), resetCommands });
+    root: join(root, 'slots', slotId), resetCommands, reusePlanSimulator: iosSimulator && !config.resetCommands });
 }
 
 async function runExecutor(config: z.infer<typeof workerConfigSchema>, device: ManagedDevice, signal: AbortSignal, catalogRoot: string, diagnostics?: WorkerDiagnostics) {
@@ -84,12 +89,42 @@ export async function runHostWorker(config: HostConfig, configPath: string, sign
     scans = supervise('catalog', runCatalogScanner(control, { root: catalogRoot, signal: runningSignal, credentialHomes: config.repositoryCredentialHomes, checkout: config.catalogCheckout, diagnostics }));
     while (!runningSignal.aborted) {
       const revision = control.revision;
-      let assignments: { workerId: string; devices: ManagedDevice[] };
-      try { assignments = await control.request('/api/worker/assignments', { signal: runningSignal }); }
+      let assignments: { workerId: string; devices: ManagedDevice[]; recovery?: unknown };
+      try { assignments = await control.request('/api/worker/assignments', { body: { supportsSlotRecovery: true }, signal: runningSignal }); }
       catch (error) {
         if (runningSignal.aborted || control.connected) throw error;
         diagnostics?.record('warn', 'control.disconnected', error);
         await control.ready(runningSignal);
+        continue;
+      }
+      if (assignments.recovery && !runningSignal.aborted) {
+        const recovery = workerSlotRecoverySchema.parse(assignments.recovery);
+        const { id, workerId, slotId, deviceId, platform, kind } = recovery;
+        const context = { slotId };
+        let success = false;
+        try {
+          if (workerId !== assignments.workerId) throw new Error('Recovery does not match the assigned Worker');
+          const executor = executors.get(slotId);
+          if (executor) {
+            executor.stop.abort();
+            await executor.done;
+            executors.delete(slotId);
+          }
+          runningSignal.throwIfAborted();
+          const settings = executorSettings(config, { workerId, nativeId: deviceId, settings: { slotId }, observation: { platform, kind } }, root);
+          diagnostics?.record('info', 'recovery.started', 'Recovering isolated execution slot', context);
+          // Clear the local lock before Cloud can make the slot eligible for scheduling.
+          await createWorker(settings, control, diagnostics, catalogRoot).recover({ reportToCloud: false });
+          success = true;
+        } catch (error) {
+          diagnostics?.record('error', 'recovery.failed', error, context);
+        }
+        try {
+          await control.request('/api/worker/recovery/result', { body: { id, success }, signal: runningSignal });
+          if (success) diagnostics?.record('info', 'recovery.succeeded', 'Execution slot recovered', context);
+        } catch (error) {
+          diagnostics?.record('warn', 'recovery.report_failed', error, context);
+        }
         continue;
       }
       const desired = new Map(assignments.devices.map(device => [idSchema.parse(device.settings.slotId), device]));

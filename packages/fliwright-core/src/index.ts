@@ -208,6 +208,7 @@ export type {
 export { FliwrightDriver } from './Driver.js';
 export type { DriverOptions } from './Driver.js';
 export { RunSession, getCurrentOperationId } from './RunSession.js';
+export { parseScreenshotInteraction, type ScreenshotInteraction } from './timeline/ScreenshotInteraction.js';
 export type {
   EvidenceRequest,
   EvidenceResult,
@@ -570,6 +571,9 @@ export type {
 } from './mocks/MockRuleController.js';
 export type { FliwrightMockServiceOptions } from './mocks/MockService.js';
 export type {
+  ApiResponse,
+  ApiResponseAssertion,
+  ApiResponseVerifier,
   ActivateMockRule,
   ActivateMockRulesOptions,
   MockBackend,
@@ -589,3 +593,4 @@ export { defineSupportSettings, loadSupportSettings, readSupportSettings, saveSu
   SupportSettingsError, MissingSupportSettingError, missingSupportSettingMessage } from './SupportSettings.js';
 export type { SupportSettingField, SupportSettingsDefinition, SupportSettingValue, SupportSettingsValues,
   SupportSettingsProjectOptions, SupportSettingsSnapshot } from './SupportSettings.js';
+export { IOS_SIMULATOR_LOG_PATH, FLIWRIGHT_TEST_PROGRESS_FILE, type TestDiagnosticProgress } from './RunDiagnostics.js';

@@ -15,7 +15,7 @@ import {
   closeSync,
 } from 'node:fs';
 import { dirname, extname, join, posix } from 'node:path';
-import { runManifestSchema, type RunManifest } from '@fliwright/core';
+import { parseScreenshotInteraction, runManifestSchema, type RunManifest } from '@fliwright/core';
 import { CloudStore, digest, identifier } from './CloudStore.js';
 import {
   CloudError,
@@ -95,6 +95,12 @@ function sanitizedTimeline(timeline: JsonObject): JsonObject {
     nodes: Array.isArray(timeline.nodes)
       ? timeline.nodes.map((v: unknown) => {
           const n = record(v);
+          const { interaction: rawInteraction, lifecycle } = record(n.metadata);
+          const interaction = parseScreenshotInteraction(rawInteraction);
+          const metadata = {
+            ...(interaction ? { interaction } : {}),
+            ...(lifecycle === 'start' || lifecycle === 'finish' ? { lifecycle } : {}),
+          };
           return {
             id: n.id,
             parentId: n.parentId,
@@ -104,6 +110,7 @@ function sanitizedTimeline(timeline: JsonObject): JsonObject {
             route: n.route,
             startedAt: n.startedAt,
             endedAt: n.endedAt,
+            ...(Object.keys(metadata).length ? { metadata } : {}),
             error: n.error
               ? { code: record(n.error).code, message: record(n.error).message }
               : undefined,
@@ -116,10 +123,20 @@ function sanitizedTimeline(timeline: JsonObject): JsonObject {
                         extname(record(a).path).toLowerCase(),
                       ),
                   )
-                  .map((a: unknown) => ({
-                    path: record(a).path,
-                    kind: record(a).kind,
-                  }))
+                  .map((a: unknown) => {
+                    const artifact = record(a);
+                    const { capturePhase, pixelRatio } = record(artifact.metadata);
+                    const phase = capturePhase === 'start' || capturePhase === 'finish' || capturePhase === 'failure'
+                      ? capturePhase : undefined;
+                    return {
+                      path: artifact.path,
+                      kind: artifact.kind,
+                      ...(phase ? { metadata: {
+                        capturePhase: phase,
+                        ...(typeof pixelRatio === 'number' && Number.isFinite(pixelRatio) && pixelRatio > 0 ? { pixelRatio } : {}),
+                      } } : {}),
+                    };
+                  })
               : [],
           };
         })
@@ -163,12 +180,14 @@ export class ReportStore {
       expiresAt: Number(row.expires_at),
     };
   }
-  listPublished(offset: number) {
+  listPublished(offset: number, projectId?: string) {
     const rows = this.store.db.prepare(`SELECT p.id,p.created_at AS createdAt,
       json_extract(r.data,'$.selection.titlePath') AS titlePath,
       json_extract(r.data,'$.input.suite') AS suite, json_extract(r.data,'$.input.commit') AS sha,
       json_extract(r.data,'$.target.name') AS projectName FROM publications p JOIN requests r ON r.id=p.request_id
-      WHERE p.state='published' AND p.expires_at>? ORDER BY p.created_at DESC,p.rowid DESC LIMIT 26 OFFSET ?`).all(this.store.now(), offset);
+      WHERE p.state='published' AND p.expires_at>?
+        AND (? IS NULL OR json_extract(r.data,'$.projectId')=?)
+      ORDER BY p.created_at DESC,p.rowid DESC LIMIT 26 OFFSET ?`).all(this.store.now(), projectId ?? null, projectId ?? null, offset);
     return {
       hasMore: rows.length > 25,
       items: rows.slice(0, 25).map(row => ({
@@ -468,6 +487,52 @@ export class ReportStore {
       throw new CloudError(403, 'Artifact outside share scope');
     return this.read(p, join(this.root, 'bundles', id), path);
   }
+  /** Resolve the replay of an exact-case request without loading timelines or screenshots. */
+  singleCaseReplay(id: string) {
+    try {
+      const publication = this.published(id);
+      const root = join(this.root, 'bundles', id);
+      const manifest = runManifestSchema.parse(this.json(publication, root, 'run.json'));
+      const [test] = manifest.tests;
+      const attempt = test?.attempts.at(-1);
+      if (manifest.tests.length !== 1 || !test || !attempt) return undefined;
+      const result = record(this.json(publication, root, attempt.resultPath));
+      return { id, testId: test.testId, attemptId: attempt.attemptId, retried: result.flaky === true };
+    } catch {
+      return undefined;
+    }
+  }
+  failureEvidence(id: string, limit: number, selection?: { testId: string; testAttemptId: string }) {
+    const publication = this.published(id);
+    const root = join(this.root, 'bundles', id);
+    const manifest = runManifestSchema.parse(this.json(publication, root, 'run.json'));
+    let partial = manifest.evidenceStatus !== 'complete';
+    const read = (path: string) => {
+      try { return record(this.json(publication, root, path)); }
+      catch { partial = true; return {}; }
+    };
+    const tests = selection ? manifest.tests.filter(test => test.testId === selection.testId) : manifest.tests;
+    if (selection && !tests.some(test => test.attempts.some(attempt => attempt.attemptId === selection.testAttemptId)))
+      throw new CloudError(404, 'Test attempt not found in report');
+    const failures = [];
+    let selectedTest;
+    for (const test of tests) {
+      const attempt = selection ? test.attempts.find(item => item.attemptId === selection.testAttemptId) : test.attempts.at(-1);
+      if (!attempt) continue;
+      const result = read(attempt.resultPath);
+      const attemptOutcome = result.attemptOutcome ?? result.status ?? result.testOutcome;
+      if (selection) selectedTest = { testId: test.testId, testAttemptId: attempt.attemptId, testName: result.testName,
+        attemptOutcome, testOutcome: result.testOutcome };
+      if ((selection ? attemptOutcome : result.testOutcome ?? result.status) !== 'failed') continue;
+      const timeline = read(`${posix.dirname(attempt.resultPath)}/timeline.json`);
+      const failedSteps = (Array.isArray(timeline.nodes) ? timeline.nodes : [])
+        .map(record).filter(node => node.status === 'failed').slice(-3)
+        .map(node => ({ kind: node.kind, title: node.title, message: record(node.error).message }));
+      failures.push({ testId: test.testId, testAttemptId: attempt.attemptId, testName: result.testName, failedSteps });
+      if (failures.length >= limit) break;
+    }
+    return { partial, failures, selectedTest, runnerErrors: manifest.runnerErrors?.slice(0, 3) ?? [] };
+  }
   view(id: string, sensitive: boolean, includeExecutionAttempt = false): ReportView {
     const p = this.published(id),
       root = join(this.root, 'bundles', id);
@@ -623,7 +688,24 @@ export class ReportStore {
         }
       }
   }
+  /** Remove cleared report files, keeping failed deletions queued for the next sweep. */
+  purgeClearedReports() {
+    const pending = this.store.db.prepare('SELECT id FROM report_deletions').all();
+    const remove = this.store.db.prepare('DELETE FROM report_deletions WHERE id=?');
+    for (const row of pending) {
+      const id = String(row.id);
+      try {
+        for (const dir of ['bundles', 'staging']) {
+          rmSync(join(this.root, dir, id), { recursive: true, force: true });
+        }
+      } catch {
+        continue;
+      }
+      remove.run(id);
+    }
+  }
   sweep() {
+    this.purgeClearedReports();
     const now = this.store.now();
     const rows = this.store.db
       .prepare(

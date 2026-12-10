@@ -1,3 +1,4 @@
+import type { TestDiagnosticProgress } from '@fliwright/core';
 import { watchFile, unwatchFile } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -16,7 +17,8 @@ export interface TestProgress {
 const marker = 'FLIWRIGHT_TEST_PROGRESS=';
 
 /** Create a standalone reporter usable by both CLI and editor subprocesses. Dispose after stdio closes. */
-export async function createVitestProgressReporter(onProgress: (progress: TestProgress) => void): Promise<{
+export async function createVitestProgressReporter(onProgress?: (progress: TestProgress) => void,
+  onDiagnostic?: (progress: TestDiagnosticProgress) => void): Promise<{
   path: string;
   eventsPath: string;
   onOutput: (chunk: string) => void;
@@ -57,7 +59,8 @@ export async function createVitestProgressReporter(onProgress: (progress: TestPr
   const deliver = (line: string): void => {
     let event: unknown;
     try { event = JSON.parse(line); } catch { return; }
-    if (isTestProgress(event)) onProgress(event);
+    if (isTestProgress(event)) onProgress?.(event);
+    else if (isDiagnosticProgress(event)) onDiagnostic?.(event);
   };
   let pending = '';
   const onOutput = (chunk: string): void => {
@@ -114,6 +117,13 @@ function isTestProgress(value: unknown): value is TestProgress {
     && ['running', 'passed', 'failed', 'skipped'].includes(event.status)
     && (event.durationMs === undefined || (typeof event.durationMs === 'number' && Number.isFinite(event.durationMs)))
     && (event.error === undefined || typeof event.error === 'string');
+}
+
+function isDiagnosticProgress(value: unknown): value is TestDiagnosticProgress {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as Partial<TestDiagnosticProgress>;
+  return event.kind === 'ios-simulator' && typeof event.testName === 'string'
+    && typeof event.attemptId === 'string' && typeof event.message === 'string';
 }
 
 const progressRunnerBody = String.raw`async function emit(task, status) {

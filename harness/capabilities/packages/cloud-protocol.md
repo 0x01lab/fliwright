@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud-protocol"
 path: "packages/fliwright-cloud-protocol"
-source_fingerprint: "a8d8aa444a9349ee84757205f5f93066da0987051d1aac7284c3f4ddccc9a6ee"
+source_fingerprint: "223399036bfb10ec676e6557a645c17769256327064d056ea1ca164d870d85c0"
 generated: true
 ---
 

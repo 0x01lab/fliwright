@@ -3,6 +3,7 @@ import { access, appendFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
+import { FLIWRIGHT_TEST_PROGRESS_FILE } from '@fliwright/core';
 import { createVitestProgressReporter } from '../src/VitestProgress.js';
 import { runCommand } from '../src/commands/run.js';
 
@@ -25,9 +26,12 @@ it.each([false, true])('reports live CLI progress and preserves custom runner ho
   try {
     await writeFile(join(root, 'fliwright.config.ts'), "export default { recording: { mode: 'off' } };");
     await writeFile(join(root, 'progress.test.mjs'), `import { test, describe } from 'vitest';
-      import { existsSync } from 'node:fs';
+      import { appendFileSync, existsSync } from 'node:fs';
       describe('suite', () => {
-        test('first', () => {});
+        test('first', () => {
+          const event = { kind: 'ios-simulator', testName: 'first', attemptId: 'attempt-0', message: 'START Boot simulator' };
+          appendFileSync(process.env[${JSON.stringify(FLIWRIGHT_TEST_PROGRESS_FILE)}], JSON.stringify(event) + '\\n');
+        });
         test('second', async () => {
           const deadline = Date.now() + 8000;
           while (!existsSync(${JSON.stringify(join(root, 'received'))}) && Date.now() < deadline) await new Promise(r => setTimeout(r, 10));
@@ -43,8 +47,10 @@ it.each([false, true])('reports live CLI progress and preserves custom runner ho
         }`);
     }
     const updates: unknown[] = [];
+    const diagnostics: unknown[] = [];
     const result = await runCommand({ cwd: root, testPattern: 'progress.test.mjs', runsRoot: join(root, 'runs'), print: false }, {
       resolveVmUrl: async () => 'ws://unused',
+      onDiagnosticProgress: event => diagnostics.push(event),
       onTestProgress: event => {
         updates.push(event);
         if (event.titlePath.at(-1) === 'first' && event.status === 'passed') writeFileSync(join(root, 'received'), 'ready');
@@ -52,6 +58,7 @@ it.each([false, true])('reports live CLI progress and preserves custom runner ho
     });
     expect(result, JSON.stringify({ updates, result })).toMatchObject({ passed: true, passedTests: 2 });
     if (customRunner) await expect(access(join(root, 'custom-hook'))).resolves.toBeUndefined();
+    expect(diagnostics).toEqual([{ kind: 'ios-simulator', testName: 'first', attemptId: 'attempt-0', message: 'START Boot simulator' }]);
     expect(updates).toEqual([
       expect.objectContaining({ titlePath: ['suite', 'first'], status: 'running' }),
       expect.objectContaining({ titlePath: ['suite', 'first'], status: 'passed' }),

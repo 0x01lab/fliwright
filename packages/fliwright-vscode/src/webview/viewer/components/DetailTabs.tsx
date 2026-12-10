@@ -2,6 +2,7 @@
 import type { SerializableRun, ViewerState } from '../types.js';
 import type { Selection } from '../artifacts.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
+import { Button } from '../../components/ui/button.js';
 import { Badge } from '../../components/ui/badge.js';
 import { DetailsTab } from './DetailsTab.js';
 import { ErrorTab } from './ErrorTab.js';
@@ -15,6 +16,7 @@ interface DetailTabsProps {
   onTabChange: (tab: ViewerState['activeTab']) => void;
   onOpenSource: (file: string, line: number, column?: number) => void;
   onCopy: (text: string) => void;
+  onOpenIosSimulatorLog: () => void;
 }
 
 type TabId = ViewerState['activeTab'];
@@ -33,6 +35,11 @@ export function DetailTabs(props: DetailTabsProps): JSX.Element {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background">
+      {props.run.hasIosSimulatorLog ? (
+        <Button variant="ghost" size="sm" className="mx-2 my-1 self-start" onClick={props.onOpenIosSimulatorLog}>
+          Open iOS Simulator Log
+        </Button>
+      ) : null}
       <Tabs
         value={activeTab}
         onValueChange={v => onTabChange(v as TabId)}

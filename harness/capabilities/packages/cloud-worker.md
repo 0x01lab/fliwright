@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud-worker"
 path: "packages/fliwright-cloud-worker"
-source_fingerprint: "44c029f5159aa83adfb4b14453e1a69c12bd9a6f7df0eacf01bc783b647aadef"
+source_fingerprint: "71b5ba63dddd97025761b7778001f9b854600f4ce1a04fee892855d349330072"
 generated: true
 ---
 
