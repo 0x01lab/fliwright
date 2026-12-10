@@ -30,6 +30,8 @@ When exploring or operating a Flutter app where prior UI discoveries may be reus
 
 For durable tests use `write-fliwright-tests`. Prepare app-owned state through a named composed scenario, including `auth.seedLoggedIn` for authenticated tests. `run --scenario <name>` applies it before every test attempt, including retries. Do not use real login or generic provider overrides as business-test setup.
 
+For Web/Flutter parity tests, check browser startup with `doctor --playwright --strict --json`, then select the Vitest case with `run`. The test selects its scenario through `fixture.flutterScenario`. Read `data.parity[]` for each attempt's `parityStatus` and `reportPath`. Use `artifacts export` when handing off the report and attached screenshots. [Parity test authoring and diagnosis](../write-fliwright-tests/references/parity-testing.md)
+
 For project support parameters that users edit in VS Code and reuse in CLI or script runs, use the [Support Settings authoring guide](../write-fliwright-tests/references/support-settings.md). Bind environment variables or pass typed `overrides` for a run that needs specific values.
 
 For shared plus GitLab Item-specific HTTP responses, use source-qualified rules
