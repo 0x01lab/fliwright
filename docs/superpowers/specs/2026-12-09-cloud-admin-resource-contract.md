@@ -30,8 +30,8 @@
 | 运行 | `TestRequest` | `GET /api/requests`、`GET /api/requests/:requestId` | 全局 `POST /api/requests` 待删除 |
 | 执行尝试 | `ExecutionAttempt` | 随 request 详情返回 | — |
 | 执行证据 | `RunBundle` / RunReport | `GET /api/run-reports`、`/api/run-reports/:reportId` | `/api/reports`、`/api/shared/reports` 待删除 |
-| 扫描目录 | `TestCatalog` / `CatalogScan` | `/api/projects/:projectId/scans`、`.../catalogs` | — |
-| 测试计划 | `TestPlan` | `/api/projects/:projectId/test-plans` | — |
+| 扫描目录 | `TestCatalog` / `CatalogScan` | `/api/projects/:projectId/scans`、`.../catalogs`；跨项目用例 `GET /api/test-cases` | — |
+| 测试计划 | `TestPlan` | `/api/projects/:projectId/test-plans`；跨项目列表 `GET /api/test-plans` | — |
 | 回归集 | `RegressionSet` | `/api/projects/:projectId/regression-sets` | — |
 | 测试轮次 | `TestCycle` | `/api/projects/:projectId/test-plans/:planId/cycles` | — |
 | 计划报告 | `TestReport` / `PlanReport` | `/api/plan-reports`、`/api/plan-reports/:reportId` | 项目内 detail 路径待删除 |
@@ -103,6 +103,7 @@
 | GET | `/api/projects/:projectId/catalogs` | TEAM | 目录列表 |
 | GET | `/api/projects/:projectId/catalogs/:catalogId` | TEAM | 目录详情 |
 | GET | `/api/projects/:projectId/catalogs/:catalogId/case-runs` | BROWSER | 用例最近运行 |
+| GET | `/api/test-cases` | TEAM | 跨项目用例列表；每个项目取当前配置的最新 ready 目录 |
 
 #### 运行
 
@@ -149,6 +150,7 @@
 | --- | --- | --- | --- |
 | POST | `/api/projects/:projectId/test-plans/import-gitlab` | BROWSER | 导入 GitLab 计划 |
 | GET | `/api/projects/:projectId/test-plans` | BROWSER | 计划列表 |
+| GET | `/api/test-plans` | BROWSER | 跨项目计划列表；`projectId` 过滤 |
 | POST | `/api/projects/:projectId/test-plans` | BROWSER + I | 创建计划 |
 | GET | `/api/projects/:projectId/test-plans/:planId` | BROWSER | 指定 revision 的计划 |
 | PUT | `/api/projects/:projectId/test-plans/:planId` | BROWSER | 保存新 revision |
@@ -279,6 +281,7 @@ Link: </api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026
 | 项目看板 | `/projects/:projectId/kanban` | 保留 `/kanban` |
 | 项目目录 | `/projects`、`/targets` | `/projects` |
 | 项目测试用例 | `/projects/:projectId/testcases` | 保留 |
+| 全局用例列表 | `/test-cases` | 保留 |
 | 项目场景 | `/projects/:projectId?view=scenarios` | `/projects/:projectId/scenarios` |
 | 项目运行记录 | `/projects/:projectId?view=runs` | `/projects/:projectId/runs` |
 | 项目扫描记录 | `/projects/:projectId?view=scans` | `/projects/:projectId/scans` |
@@ -286,7 +289,7 @@ Link: </api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026
 | 项目计划 | `/projects/:projectId/plans` | 保留 |
 | 计划详情 | `/projects/:projectId/plans/:planId` | 保留 |
 | 轮次详情 | `/projects/:projectId/plans/:planId/cycles/:cycleId` | 保留 |
-| 全局计划选择 | `/test-plans` | 保留 |
+| 全局计划列表 | `/test-plans` | 保留 |
 | 计划报告列表 | `/reports`、`/projects/:projectId/reports` | `/plan-reports`、`/projects/:projectId/plan-reports` |
 | 计划报告详情 | `/plan-reports/:reportId` | 保留 |
 | 执行证据列表 | `/execution-reports` | `/run-reports` |

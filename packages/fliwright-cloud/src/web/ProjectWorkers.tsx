@@ -9,6 +9,7 @@ import { Button } from './components/ui/button.js';
 import { Card } from './components/ui/card.js';
 import { Checkbox } from './components/ui/checkbox.js';
 import { DialogFooter } from './components/ui/dialog.js';
+import { ListSkeleton } from './ListTable.js';
 
 const healthLabels = { healthy: '在线', offline: '已离线', unseen: '尚未连接', quarantined: '已隔离' };
 
@@ -34,7 +35,7 @@ export function ProjectWorkers({ workers, onEdit, busy }: {
       {onEdit && <Button variant="outline" size="sm" disabled={busy || !data?.length || !!error} onClick={event => onEdit(event.currentTarget)}><Settings2 />选择 Worker</Button>}
     </div>
     {error && <Alert role="alert">{error}<Button variant="ghost" size="sm" onClick={reload}>重试</Button></Alert>}
-    {!data && !error && <p role="status" className="text-muted-foreground">正在读取 Worker…</p>}
+    {!data && !error && <ListSkeleton rows={2} className="p-0" loadingLabel="正在读取 Worker…" />}
     {data && (bound.length ? <ul className="divide-y">{bound.map(worker => <li key={worker.id} className="flex flex-wrap items-center gap-2 py-2">
       <span className="wrap-anywhere font-medium">{worker.id}</span><Badge variant="secondary">{healthLabels[worker.health]}</Badge>{worker.paused && <Badge variant="secondary">执行调度已暂停</Badge>}
     </li>)}</ul> : <p className="text-muted-foreground">{data.length ? '尚未绑定 Worker' : '尚无已注册的 Worker'}</p>)}

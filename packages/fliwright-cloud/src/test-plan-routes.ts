@@ -25,7 +25,16 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
     return who;
   };
   app.post(`${plans}/import-gitlab`, request => { browser(request); return importGitLabPlan(request.body); });
-  app.get(plans, request => { browser(request); return store.listPlans(projectId(request)); });
+  app.get(plans, request => {
+    browser(request);
+    const { health } = z.object({ health: z.enum(['0', '1']).optional() }).parse(request.query);
+    return store.listPlans(projectId(request), health === '1');
+  });
+  app.get('/api/test-plans', request => {
+    browser(request);
+    const { projectId: scope, health } = z.object({ projectId: idSchema.optional(), health: z.enum(['0', '1']).optional() }).parse(request.query);
+    return store.listPlans(scope, health === '1');
+  });
   app.post(plans, (request, reply) => {
     const author = browser(request).name;
     return reply.code(201).send(store.savePlan(projectId(request), request.body, author));

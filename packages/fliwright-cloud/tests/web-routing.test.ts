@@ -9,6 +9,7 @@ import { projectSchema, type CatalogScan, type ExecutionWorker, type Project, ty
 import type { WorkerStatusResponse } from '../src/catalog-scan-status.js';
 import type { ReportView } from '../src/ReportStore.js';
 import type { PlanRevision } from '../src/PlanScope.js';
+import type { PlanListEntry, TestCaseListEntry } from '../src/web/api-contracts.js';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -27,6 +28,8 @@ let submissionError = '';
 let clearBoardError = '';
 let reportAttempts: ReportView['tests'] = [];
 let reports: Array<{ id: string; projectId: string; title: string }>;
+let planEntries: PlanListEntry[];
+let caseEntries: TestCaseListEntry[];
 const requestOverrides: Record<string, Record<string, unknown>> = {};
 const target = {
   id: 'app',
@@ -54,6 +57,8 @@ beforeEach(() => {
   clearBoardError = '';
   reportAttempts = [];
   reports = [];
+  planEntries = [];
+  caseEntries = [];
   for (const key of Object.keys(requestOverrides)) delete requestOverrides[key];
   vi.stubGlobal(
     'EventSource',
@@ -73,6 +78,8 @@ beforeEach(() => {
       let data: unknown;
       if (path === '/api/me') data = { name: 'Alice', role };
       else if (path === '/api/projects') data = projects;
+      else if (path === '/api/test-plans') data = planEntries;
+      else if (path === '/api/test-cases') data = { items: caseEntries };
       else if (path === '/api/projects/first') data = projects.find(project => project.id === 'first');
       else if (path === '/api/projects/first/test-plans' || path === '/api/projects/first/test-plans/sprint') {
         if (options?.method === 'POST' || options?.method === 'PUT') {
@@ -81,7 +88,12 @@ beforeEach(() => {
             createdAt: 1, revision: (planRevision?.revision ?? 0) + 1, checks: [] } as PlanRevision;
           data = planRevision;
         } else if (path.endsWith('/sprint')) data = planRevision;
-        else data = planRevision ? [{ ...planRevision, checkCount: planRevision.checks.length }] : [];
+        else data = planRevision ? [{ ...planRevision, checkCount: planRevision.checks.length,
+          latestCycle: { id: 'rc2', conclusion: 'failed', passed: 2, total: 3, createdAt: 3 },
+          recentCycles: [
+            { id: 'rc1', conclusion: 'passed', passed: 3, total: 3, createdAt: 2 },
+            { id: 'rc2', conclusion: 'failed', passed: 2, total: 3, createdAt: 3 },
+          ] }] : [];
       }
       else if (path === '/api/projects/first/test-plans/sprint/cycles') data = options?.method === 'POST' ? { id: 'new-cycle' } : [];
       else if (path === '/api/projects/first/test-plans/sprint/cycles/new-cycle') return { ok: false, json: async () => ({ error: 'Fixture cycle' }) };
@@ -99,6 +111,7 @@ beforeEach(() => {
         const offset = Number(url.searchParams.get('offset'));
         const matching = reports.filter(report => !projectId || report.projectId === projectId);
         data = { items: matching.slice(offset, offset + 25).map(report => ({ id: report.id, projectId: report.projectId,
+          projectName: projects.find(project => project.id === report.projectId)?.name ?? report.projectId,
           planName: report.title, cycleName: 'RC2', conclusion: 'passed', counts: { total: 1, passed: 1 }, createdAt: 1,
         })), hasMore: matching.length > offset + 25 };
       }
@@ -236,7 +249,7 @@ async function enterSubmissionCommit(commit: string) {
 }
 
 async function openConfiguration() {
-  const trigger = document.body.querySelector<HTMLButtonElement>('nav button[aria-label="更多"]')!;
+  const trigger = document.body.querySelector<HTMLButtonElement>('header button[aria-label="更多"]')!;
   expect(trigger).toBeDefined();
   if (trigger.getAttribute('aria-expanded') !== 'true') {
     await act(async () => trigger.click());
@@ -245,9 +258,6 @@ async function openConfiguration() {
 }
 
 async function click(selector: string, modifiers: MouseEventInit = {}) {
-  if (/^nav a\[href="\/(workers|devices|overview)"\]/.test(selector)) {
-    await openConfiguration();
-  }
   const link = document.body.querySelector<HTMLAnchorElement>(selector)!;
   expect(link).not.toBeNull();
   const event = new MouseEvent('click', {
@@ -484,14 +494,16 @@ it('handles top navigation in the current document and preserves the shell', asy
   const initialMeCalls = vi
     .mocked(fetch)
     .mock.calls.filter(([url]) => url === '/api/me').length;
+  const trigger = await openConfiguration();
   expect(
-    await click('nav a[href="/workers"]'),
+    await click('.workspace-more-menu a[href="/workers"]'),
     'internal links must prevent a full document navigation',
   ).toBe(true);
   expect(document.body.querySelector('h1')?.textContent).toBe('Worker 主机');
   expect(window.location.pathname).toBe('/workers');
   expect(document.body.querySelector("header[data-ui~=app-header]")).toBe(shell);
-  expect(document.body.querySelector('nav [data-ui~=configuration-active]')?.getAttribute('aria-label')).toBe('更多');
+  expect(trigger.getAttribute('data-ui')).toBe('configuration-active');
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(document.body.querySelector('.workspace-nav a[href="/workers"]')).toBeNull();
   expect(
     vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/me'),
@@ -508,9 +520,9 @@ it('keeps board and cases in the single top navigation and opens configuration w
   const nav = header.querySelector('nav')!;
   expect(header.querySelector("[data-ui~=topbar]")?.contains(nav)).toBe(true);
   expect(Array.from(nav.querySelectorAll('a')).map((link) => link.getAttribute('href')))
-    .toEqual(['/runs', '/projects', '/test-plans', '/plan-reports']);
+    .toEqual(['/runs', '/test-cases', '/test-plans', '/plan-reports']);
   expect(nav.querySelector('a[href="/runs"]')?.getAttribute('aria-label')).toBe('执行看板');
-  expect(nav.querySelector('a[href="/projects"]')?.getAttribute('aria-label')).toBe('测试用例');
+  expect(nav.querySelector('a[href="/test-cases"]')?.getAttribute('aria-label')).toBe('测试用例');
   expect(nav.querySelector('a[href="/runs"]')?.getAttribute('aria-current')).toBe('page');
   expect(nav.textContent).not.toMatch(/运行记录|测试队列/);
   expect(nav.textContent).not.toContain('概览');
@@ -518,20 +530,140 @@ it('keeps board and cases in the single top navigation and opens configuration w
   const trigger = await openConfiguration();
   expect(trigger.getAttribute('aria-expanded')).toBe('true');
   for (const url of ['/overview', '/devices', '/workers', '/projects']) {
-    expect(header.querySelector(`.workspace-more-menu a[href="${url}"]`)).not.toBeNull();
+    expect(document.querySelector(`.workspace-more-menu a[href="${url}"]`)).not.toBeNull();
   }
   await act(async () => {
-    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    document.querySelector('.workspace-more-menu')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   });
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
   expect(await click("header [data-ui~=brand]")).toBe(true);
   expect(window.location.pathname).toBe('/runs');
 });
 
+it('opens the workspace More menu on click and dismisses it on repeat click, outside press, or theme selection', async () => {
+  await mount('/runs');
+  const trigger = document.querySelector<HTMLButtonElement>('header button[aria-label="更多"]')!;
+  const menu = () => document.querySelector('.workspace-more-menu');
+  vi.useFakeTimers();
+  await act(async () => {
+    for (const type of ['pointerover', 'pointermove']) {
+      trigger.dispatchEvent(new PointerEvent(type, { pointerType: 'mouse', bubbles: true }));
+    }
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(menu()).toBeNull();
+
+  await act(async () => trigger.click());
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => {
+    trigger.dispatchEvent(new PointerEvent('pointerout', { pointerType: 'mouse', bubbles: true }));
+    await vi.advanceTimersByTimeAsync(500);
+  });
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  await act(async () => trigger.click());
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+  await openConfiguration();
+  await act(async () => {
+    const outside = document.querySelector('main h1')!;
+    outside.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }));
+    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    outside.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+  const theme = document.documentElement.dataset.theme;
+  await openConfiguration();
+  const themeItem = menu()!.querySelector<HTMLElement>('[role="separator"] + [role="menuitem"]')!;
+  await act(async () => themeItem.click());
+  expect(document.documentElement.dataset.theme).toBe(theme === 'dark' ? 'light' : 'dark');
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('offers the team case list from a project case board', async () => {
+  seedProjects();
+  await mount('/projects/first/testcases');
+  await openProjectMenu();
+  expect(document.querySelector('[data-ui~=project-list] a[href="/test-cases"]')?.textContent).toContain('全部项目');
+  await click('[data-ui~=project-list] a[href="/test-cases"]');
+  expect(window.location.pathname).toBe('/test-cases');
+});
+
+it('lists all cases and plans without a project', async () => {
+  seedProjects();
+  caseEntries = [{ projectId: 'first', projectName: 'first app', catalogId: 'catalog-1', branch: 'main',
+    commit: 'a'.repeat(40), createdAt: 1, suite: 'smoke', caseId: 'case-1', titlePath: ['login', 'works'],
+    duplicateIndex: 0, file: 'login/works.test.ts', status: 'passed', lastRunAt: 2 }];
+  planEntries = [{ id: 'sprint', projectId: 'first', projectName: 'first app', name: 'Sprint 24',
+    kind: 'sprint', branch: 'main', revision: 1, createdAt: 1, checkCount: 3 }];
+
+  await mount('/test-cases');
+  expect(window.location.pathname).toBe('/test-cases');
+  expect(document.querySelector('.workspace-nav a[aria-current=page]')?.textContent).toBe('测试用例');
+  const caseRow = document.querySelector('main table tbody tr')!;
+  expect(caseRow.textContent).toContain('login › works');
+  expect(caseRow.textContent).toContain('first app');
+  expect(caseRow.querySelector('a')?.getAttribute('href')).toBe('/projects/first/testcases?v=catalog-1&q=login+%E2%80%BA+works');
+  await submitSearch('missing');
+  expect(new URLSearchParams(window.location.search).get('q')).toBe('missing');
+  expect(document.querySelector('main table')).toBeNull();
+  expect(document.querySelector('main [data-slot=empty]')?.textContent).toContain('没有匹配的测试用例');
+
+  await click('.workspace-nav a[aria-label="测试计划"]');
+  expect(window.location.pathname).toBe('/test-plans');
+  expect(document.querySelector('.workspace-nav a[aria-current=page]')?.textContent).toBe('测试计划');
+  const planRow = document.querySelector('main table tbody tr')!;
+  expect(planRow.textContent).toContain('Sprint 24');
+  expect(planRow.textContent).toContain('first app');
+  expect(planRow.querySelector('a')?.getAttribute('href')).toBe('/projects/first/plans/sprint');
+});
+
+it('shows plan health and filters the plan directory by status', async () => {
+  seedProjects();
+  planRevision = { id: 'sprint', projectId: 'first', name: 'Sprint', kind: 'sprint', revision: 1, createdAt: 1, author: 'Alice',
+    configurations: [], sources: [], cases: [], regressionSets: [], checks: [] };
+
+  await mount('/projects/first/plans');
+  const list = document.querySelector('[aria-label="测试计划列表"]')!;
+  const row = list.querySelector('.plan-row')!;
+  expect(row.textContent).toContain('Sprint');
+  expect(row.textContent).toContain('有必测项失败');
+  expect(row.textContent).toContain('2/3');
+  expect(row.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('最近 2 次：1 次通过，1 次失败');
+
+  const filter = document.querySelector<HTMLSelectElement>('select[aria-label="筛选计划状态"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(filter, 'passed');
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(window.location.search).toContain('planStatus=passed');
+  expect(list.textContent).toContain('没有匹配的计划');
+  expect(list.querySelector('.plan-row')).toBeNull();
+});
+
+it('lists plan reports across projects without a project scope', async () => {
+  seedProjects();
+  reports = [
+    { id: 'first-report', projectId: 'first', title: 'First report' },
+    { id: 'second-report', projectId: 'second', title: 'Second report' },
+  ];
+  await mount('/plan-reports');
+  expect(window.location.pathname).toBe('/plan-reports');
+  expect(document.querySelector('.workspace-nav a[aria-current=page]')?.textContent).toBe('测试报告');
+  expect(Array.from(document.querySelectorAll('main table th'), cell => cell.textContent).slice(0, 2))
+    .toEqual(['项目', '计划']);
+  const rows = Array.from(document.querySelectorAll('main table tbody tr'), row => row.textContent);
+  expect(rows.join(' ')).toContain('first app');
+  expect(rows.join(' ')).toContain('second app');
+});
+
 it('preserves native modified-click behavior', async () => {
   await mount();
-  expect(await click('nav a[href="/workers"]', { ctrlKey: true })).toBe(false);
-  expect(await click('nav a[href="/workers"]', { metaKey: true })).toBe(false);
+  await openConfiguration();
+  expect(await click('.workspace-more-menu a[href="/workers"]', { ctrlKey: true })).toBe(false);
+  await openConfiguration();
+  expect(await click('.workspace-more-menu a[href="/workers"]', { metaKey: true })).toBe(false);
   expect(window.location.pathname).toBe('/runs');
 });
 
@@ -592,7 +724,7 @@ it('keeps lifecycle columns on the board and published reports in their own dire
   expect(document.querySelector('main [data-slot="card"] [role="status"]')?.textContent).toBe('暂无已发布的计划报告');
   await click('nav a[href="/runs"]');
   expect(boardHeadings()).toEqual(['待测试', '测试中', '已成功', '已失败']);
-  expect(document.querySelector('[data-slot="dropdown-menu-trigger"]')).toBeNull();
+  expect(document.querySelector('main [data-slot="dropdown-menu-trigger"]')).toBeNull();
 });
 
 function boardRequest(id: string, state: BoardRequest['state'], verdict: BoardRequest['verdict'] = 'unknown'): BoardRequest {
@@ -608,7 +740,7 @@ it('opens result menus on the scoped Kanban and refreshes the board and header a
   boardItems = [boardRequest('matching-passed', 'completed', 'passed'), boardRequest('hidden-passed', 'completed', 'passed'),
     boardRequest('matching-failed', 'completed', 'failed'), boardRequest('matching-cancelled', 'cancelled')];
   await mount('/projects/app/kanban?search=matching');
-  expect(Array.from(document.querySelectorAll('[data-slot="dropdown-menu-trigger"]'),
+  expect(Array.from(document.querySelectorAll('main [data-slot="dropdown-menu-trigger"]'),
     trigger => trigger.getAttribute('aria-label'))).toEqual(['已成功列表菜单', '已失败列表菜单', '其他结果列表菜单']);
   const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="已成功列表菜单"]')!;
   const open = async () => {

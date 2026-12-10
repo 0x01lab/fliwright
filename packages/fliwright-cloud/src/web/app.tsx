@@ -29,7 +29,7 @@ import { Button } from './components/ui/button.js';
 import { NativeSelect } from './components/ui/native-select.js';
 import { Checkbox } from './components/ui/checkbox.js';
 import { Textarea } from './components/ui/textarea.js';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table.js';
+import { TableCell, TableRow } from './components/ui/table.js';
 import { Empty as UiEmpty, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty.js';
 import React, {
   useEffect,
@@ -54,8 +54,10 @@ import { api } from './data.js';
 import { CloudProviders, queryKeyForPath, useCoalescedRefetch, useResource } from './query.js';
 import { Devices, DeviceDetail, deviceFilters } from './Devices.js';
 import { Projects } from './Projects.js';
-import { TestPlans, TestPlanDetail, TestCyclePage, PlanReports, PlanReportPage, ProjectPlanPicker } from './TestPlans.js';
+import { AllTestPlans, TestPlans, TestPlanDetail, TestCyclePage, PlanReports, PlanReportPage } from './TestPlans.js';
+import { AllTestCases } from './TestCases.js';
 import { ListCard } from './ListCard.js';
+import { ListTable } from './ListTable.js';
 import { TestBoard, type BoardRequest } from './TestBoard.js';
 import { QueueBoard } from './QueueBoard.js';
 import { WorkspaceHeader, type CloudUser, type ProjectDirectory } from './WorkspaceHeader.js';
@@ -339,36 +341,35 @@ function ReportList({ projectId }: { projectId?: string }) {
       {error && <Alert asChild variant="destructive"><div role="alert" className="m-3 flex flex-wrap items-center gap-2">
         <span>{error}</span><Button variant="ghost" onClick={reload}>重试</Button>
       </div></Alert>}
-      {!data && !error && <p role="status" className="p-6 text-muted-foreground">正在加载报告…</p>}
-      {data && (data.items.length ? (
-        <Table aria-labelledby="report-list-heading" className="min-w-[34rem]">
-          <TableHeader>
-            <TableRow>
-              <TableHead className="min-w-44">报告名称</TableHead>
-              <TableHead className="w-1/5">项目</TableHead>
-              <TableHead className="w-24">提交</TableHead>
-              <TableHead className="w-36">发布时间</TableHead>
-              <TableHead className="w-8"><span className="sr-only">查看报告</span></TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data.items.map(report => <TableRow key={report.id} className="relative">
-              <TableCell>
-                <Link to="/run-reports/$id" params={{ id: report.id }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-                  <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-                  {report.title}
-                </Link>
-              </TableCell>
-              <TableCell className="wrap-anywhere text-muted-foreground">{report.projectName}</TableCell>
-              <TableCell className="text-muted-foreground"><code title={report.sha}>{report.sha.slice(0, 8)}</code></TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
-                <time dateTime={new Date(report.createdAt).toISOString()}>{time(report.createdAt)}</time>
-              </TableCell>
-              <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
-            </TableRow>)}
-          </TableBody>
-        </Table>
-      ) : <UiEmpty><EmptyHeader><EmptyMedia><FileText aria-hidden="true" /></EmptyMedia><EmptyTitle>暂无已发布的报告</EmptyTitle></EmptyHeader></UiEmpty>)}
+      <ListTable
+        labelledBy="report-list-heading"
+        className="min-w-[34rem]"
+        loading={!data && !error}
+        loadingLabel="正在加载报告…"
+        columns={[
+          { header: '报告名称', className: 'min-w-44' },
+          { header: '项目', className: 'w-1/5' },
+          { header: '提交', className: 'w-24' },
+          { header: '发布时间', className: 'w-36' },
+          { header: <span className="sr-only">查看报告</span>, className: 'w-8', skeletonWidth: 'w-4' },
+        ]}
+        items={data?.items ?? []}
+        renderRow={report => <TableRow key={report.id} className="relative">
+          <TableCell>
+            <Link to="/run-reports/$id" params={{ id: report.id }} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+              <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+              {report.title}
+            </Link>
+          </TableCell>
+          <TableCell className="wrap-anywhere text-muted-foreground">{report.projectName}</TableCell>
+          <TableCell className="text-muted-foreground"><code title={report.sha}>{report.sha.slice(0, 8)}</code></TableCell>
+          <TableCell className="whitespace-nowrap text-muted-foreground">
+            <time dateTime={new Date(report.createdAt).toISOString()}>{time(report.createdAt)}</time>
+          </TableCell>
+          <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+        </TableRow>}
+        empty={!data ? null : <UiEmpty><EmptyHeader><EmptyMedia><FileText aria-hidden="true" /></EmptyMedia><EmptyTitle>暂无已发布的报告</EmptyTitle></EmptyHeader></UiEmpty>}
+      />
     </ListCard>
   </section>;
 }
@@ -1357,6 +1358,9 @@ function legacyBoardSearch(search: Record<string, unknown>) {
     targetId: typeof search.targetId === 'string' ? search.targetId : undefined,
   };
 }
+function caseDirectorySearch(search: Record<string, unknown>) {
+  return { q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined };
+}
 function directorySearch(search: Record<string, unknown>) {
   return {
     q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined,
@@ -1368,6 +1372,8 @@ function projectSearch(search: Record<string, unknown>) {
     v: typeof search.v === 'string' ? search.v : undefined,
     q: typeof search.q === 'string' ? search.q.slice(0, 200) : undefined,
     state: typeof search.state === 'string' ? search.state : undefined,
+    planKind: typeof search.planKind === 'string' ? search.planKind : undefined,
+    planStatus: typeof search.planStatus === 'string' ? search.planStatus : undefined,
     createProject: search.createProject === true ? true : undefined,
   };
 }
@@ -1520,10 +1526,8 @@ const routeTree = rootRoute.addChildren([
   webMcpConfirmationRoute,
   runReportsRoute,
   legacyExecutionReportsRoute,
-  createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans' }, component: () => {
-    const { directory } = useContext(TeamContext)!;
-    return <ProjectPlanPicker projects={directory.data} error={directory.error} />;
-  } }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/test-cases', staticData: { workspacePage: 'cases' }, validateSearch: caseDirectorySearch, component: AllTestCases }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans' }, component: AllTestPlans }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',

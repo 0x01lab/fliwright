@@ -5,8 +5,8 @@ import type { Project } from '@fliwright/cloud-protocol';
 import type { BoardDepth } from '../request-board.js';
 import { Button } from './components/ui/button.js';
 import { Input } from './components/ui/input.js';
-import { NavigationMenu, NavigationMenuContent, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, NavigationMenuTrigger } from './components/ui/navigation-menu.js';
-import { boardDestination, ProjectSwitcher, plansDestination, projectViewDestination, reportsDestination, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLinkItem, DropdownMenuSeparator, DropdownMenuTrigger } from './components/ui/dropdown-menu.js';
+import { boardDestination, casesDestination, ProjectSwitcher, plansDestination, projectViewDestination, reportsDestination, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
 import { RequestSubmission } from './RequestSubmission.js';
 import { useResource } from './query.js';
 
@@ -82,8 +82,8 @@ export function WorkspaceHeader({ directory, user, shared, page, projectId, them
   const path = useLocation({ select: location => location.pathname });
   const search = useSearch({ strict: false });
   const view = useMatches<AnyRouter, ProjectView | undefined>({ select: matches => matches.at(-1)?.staticData.projectView });
-  const [menu, setMenu] = useState('');
-  useEffect(() => { setMenu(''); }, [path, projectId]);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => { setMoreOpen(false); }, [path, projectId]);
   const project = directory.data?.find(item => item.id === projectId);
   const scopeProjects = projectId ? project && [project] : directory.data;
   const suiteCount = projectId
@@ -92,15 +92,15 @@ export function WorkspaceHeader({ directory, user, shared, page, projectId, them
   const scope = page === 'board' || page === 'directory' || page === 'cases' ? page : 'global';
   const activeBoard = page === 'board' || path.startsWith('/requests/');
   const casesPage = page === 'cases';
-  const casesDestination = projectId
+  const casesLink = projectId
     ? projectViewDestination(projectId, 'tests', { v: page === 'cases' || page === 'project' ? search.v : undefined })
-    : { to: '/projects' } as const;
+    : casesDestination();
   const management = projectId
     ? projectViewDestination(projectId, 'settings')
     : { to: '/projects' } as const;
   const links = [
     { title: '执行看板', Icon: Columns3, active: activeBoard, destination: boardDestination(projectId) },
-    { title: '测试用例', Icon: ListChecks, active: casesPage, destination: casesDestination },
+    { title: '测试用例', Icon: ListChecks, active: casesPage, destination: casesLink },
     { title: '测试计划', Icon: ClipboardList, active: page === 'plans', destination: plansDestination(projectId) },
     { title: '测试报告', Icon: Files, active: page === 'reports', destination: reportsDestination(projectId) },
   ] as const;
@@ -119,16 +119,22 @@ export function WorkspaceHeader({ directory, user, shared, page, projectId, them
           {links.map(({ title, Icon, destination, active }) => <Link key={title} {...destination} activeOptions={{ exact: true }} aria-current={active ? 'page' : undefined} data-selected={active} aria-label={title} title={title}><Icon /><span>{title}</span></Link>)}
         </nav>
         {user?.name && <span className="workspace-user" aria-label={`当前用户 ${user.name}`} title={`${user.name} · ${user.role}`}>{user.name.slice(0, 2).toLocaleUpperCase()}</span>}
-        <NavigationMenu aria-label="更多导航" value={menu} onValueChange={setMenu} className="workspace-more">
-          <NavigationMenuList><NavigationMenuItem value="more">
-            <NavigationMenuTrigger showChevron={false} aria-label="更多" title="更多" data-ui={managing || activeTool ? 'configuration-active' : undefined}><Ellipsis /></NavigationMenuTrigger>
-            <NavigationMenuContent className="workspace-more-menu">
-              <NavigationMenuLink asChild><Link {...management} activeOptions={{ exact: true, includeSearch: true }} aria-current={managing ? 'page' : undefined} onClick={() => setMenu('')}><Folders />项目管理</Link></NavigationMenuLink>
-              {tools.map(({ to, title, Icon }) => <NavigationMenuLink asChild key={to}><Link to={to} onClick={() => setMenu('')}><Icon />{title}</Link></NavigationMenuLink>)}
-              <button type="button" onClick={() => { toggleTheme(); setMenu(''); }}><ThemeIcon />{themeLabel}</button>
-            </NavigationMenuContent>
-          </NavigationMenuItem></NavigationMenuList>
-        </NavigationMenu>
+        <DropdownMenu modal={false} open={moreOpen} onOpenChange={setMoreOpen}>
+          <DropdownMenuTrigger aria-label="更多" title="更多" data-ui={managing || activeTool ? 'configuration-active' : undefined}
+            render={<Button variant="ghost" size="icon-lg" className="workspace-more" />}>
+            <Ellipsis aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={8} className="workspace-more-menu">
+            <DropdownMenuLinkItem closeOnClick render={<Link {...management} activeOptions={{ exact: true, includeSearch: true }} />} aria-current={managing ? 'page' : undefined}>
+              <Folders aria-hidden="true" />项目管理
+            </DropdownMenuLinkItem>
+            {tools.map(({ to, title, Icon }) => <DropdownMenuLinkItem closeOnClick key={to} render={<Link to={to} />} aria-current={activeTool === to ? 'page' : undefined}>
+              <Icon aria-hidden="true" />{title}
+            </DropdownMenuLinkItem>)}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onClick={toggleTheme}><ThemeIcon aria-hidden="true" />{themeLabel}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <RequestSubmission key={`${path}:${projectId ?? ''}`} projectId={projectId} />
       </>}
     </div>

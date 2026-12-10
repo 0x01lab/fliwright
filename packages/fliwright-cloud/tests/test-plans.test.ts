@@ -89,12 +89,25 @@ it('counts a shared regression case once and reports planned manual work with no
   });
   const listed = await server.inject({ url: '/api/plan-reports?projectId=app', headers });
   expect(listed.json().items.map((item: { id: string }) => item.id)).toContain(frozen.id);
+  expect(listed.json().items[0]).toMatchObject({ projectId: 'app', projectName: 'App' });
   expect(listed.headers.deprecation).toBeUndefined();
+  const globalPlans = await server.inject({ url: '/api/test-plans', headers });
+  expect(globalPlans.json()).toMatchObject([{ id: plan.id, projectId: 'app', projectName: 'App', name: 'Sprint 24' }]);
+  const cases = await server.inject({ url: '/api/test-cases', headers });
+  expect(cases.json().items).toMatchObject([{ projectId: 'app', projectName: 'App', catalogId,
+    suite: 'order', caseId, file: 'order.test.ts', titlePath: ['order', 'coupon'] }]);
   const legacyFilter = await server.inject({ url: '/api/plan-reports?targetId=app', headers });
   expect(legacyFilter.json()).toEqual(listed.json());
   expect(legacyFilter.headers.deprecation).toBe('true');
   const next = await call('POST', base, { revision: 1, name: 'RC2', candidates: [{ configurationId: 'ios', catalogId, build: 'RC2' }] }, 'rc2');
   expect((await call('GET', `${base}/${next.id}`)).counts).toMatchObject({ pending: 2 });
+  const health = await server.inject({ url: '/api/projects/app/test-plans?health=1', headers });
+  expect(health.json()).toMatchObject([{
+    id: plan.id, checkCount: 2,
+    latestCycle: { id: next.id, conclusion: 'incomplete', passed: 0, total: 2 },
+    recentCycles: [{ id: cycle.id, conclusion: 'incomplete' }, { id: next.id, conclusion: 'incomplete' }],
+  }]);
+  expect(globalPlans.json()[0].latestCycle).toBeUndefined();
 });
 
 it('reserves the slot for one plan submission and keeps individual check results', async () => {

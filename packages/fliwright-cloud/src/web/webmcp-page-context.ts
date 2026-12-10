@@ -16,6 +16,7 @@ const pages: Record<string, string> = {
   '/projects/$projectId/runs': 'project',
   '/projects/$projectId/scans': 'project',
   '/projects/$projectId/settings': 'project',
+  '/test-cases': 'test_case_list',
   '/test-plans': 'test_plan_directory',
   '/projects/$projectId/plans': 'test_plan_list',
   '/projects/$projectId/plans/$planId': 'test_plan_detail',

@@ -73,17 +73,15 @@
   display: inline-grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: 50%;
   background: var(--accent); color: var(--accent-foreground); font-size: 10px; font-weight: 600;
 }
-.workspace-more { flex: none; }
-.workspace-more > div:last-child { left: auto; right: 0; }
-.workspace-more button[aria-label='更多'] { width: 32px; padding: 0; border: 1px solid var(--border); color: var(--foreground); }
-.workspace-more button[data-ui='configuration-active'] { background: var(--secondary); }
-.workspace-more button[aria-label='更多'] svg { width: 16px; }
+.workspace-topbar .workspace-more { border-color: var(--border); color: var(--foreground); }
+.workspace-more:is([data-ui='configuration-active'], [aria-expanded='true']) { background: var(--secondary); }
 .workspace-more-menu { width: 165px; padding: 5px; }
-.workspace-more-menu :is(a,button), .project-menu a {
+.workspace-more-menu [role='menuitem'], .project-menu a {
   display: flex; width: 100%; align-items: center; gap: 9px; border-radius: 5px; padding: 7px 8px; text-align: left;
 }
-.workspace-more-menu :is(a,button):hover, .workspace-more-menu a[aria-current='page'], .project-menu a:hover, .project-menu a[data-active='true'] { background: var(--accent); }
-.workspace-more-menu button { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0; }
+.workspace-more-menu [role='menuitem'] { color: inherit; font: inherit; text-decoration: none; outline: none; }
+.workspace-more-menu :is([data-highlighted], [aria-current='page']), .project-menu a:hover, .project-menu a[data-active='true'] { background: var(--accent); }
+.workspace-more-menu [role='separator'] { margin-block: 4px; border-top: 1px solid var(--border); }
 .share-label { flex: 1; color: var(--muted-foreground); }
 .workspace-submit { gap: 5px; padding: 0 12px; background: var(--workspace-action); color: var(--workspace-action-ink); }
 .workspace-submit:hover { background: color-mix(in oklch, var(--workspace-action), var(--foreground) 9%); }
@@ -208,8 +206,8 @@
   .workspace-facts > div { min-width: 0; max-width: none; }
   .workspace-facts > div:first-child { padding-left: 0; border-left: 0; }
   .project-menu { position: fixed; inset: 44px 10px auto; width: min(320px, calc(100vw - 20px)); }
-  .workspace-more-menu a, .project-menu a, .workspace-topbar :is(button,.workspace-submit) { min-height: 36px; }
-  .workspace-more button[aria-label='更多'] { width: 36px; }
+  .workspace-more-menu [role='menuitem'], .project-menu a, .workspace-topbar :is(button,.workspace-submit) { min-height: 36px; }
+  .workspace-topbar .workspace-more { width: 36px; }
   .workspace-search input { height: 36px; font-size: 16px; }
 }
 @media (max-width: 720px) {
