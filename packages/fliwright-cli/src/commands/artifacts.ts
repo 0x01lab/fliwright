@@ -130,6 +130,8 @@ async function readArtifactDocuments(source: string, manifest: ReturnType<typeof
       { name: 'timeline.json', kind: 'timeline' as const },
       { name: 'trace/trace.json', kind: 'trace' as const },
       ...(context ? [{ name: context, kind: 'failures' as const }] : []),
+      ...(isRecord(result.parity) && result.parity.reportPath === 'parity-report.json'
+        ? [{ name: 'parity-report.json', kind: 'parity' as const }] : []),
     ];
     for (const child of children) {
       const target = resolve(attemptDir, child.name);

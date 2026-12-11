@@ -18,6 +18,7 @@ export interface RunArtifactIndexEntry {
   status: 'passed' | 'failed';
   ranAt: number;
   durationMs?: number;
+  error?: string;
   mode?: 'test' | 'script';
 }
 
@@ -167,6 +168,7 @@ function toEntry(
     status: tc.passed ? 'passed' : 'failed',
     ranAt,
     durationMs: tc.duration || undefined,
+    error: tc.error,
     mode: 'test',
   };
 }

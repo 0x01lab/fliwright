@@ -1,5 +1,5 @@
 // packages/fliwright-vscode/src/webview/viewer/components/RunStatusBar.tsx
-import type { SerializableRun } from '../types.js';
+import type { SerializableRun, ViewerMode } from '../types.js';
 import { Badge } from '../../components/ui/badge.js';
 import { BrandMark } from '../../components/BrandMark.js';
 import { Button } from '../../components/ui/button.js';
@@ -34,8 +34,9 @@ const STATUS_VARIANT: Record<string, 'pass' | 'fail' | 'info'> = {
   running: 'info',
 };
 
-export function RunStatusBar({ run, onGenerateReport, generatingReport }: {
+export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, onModeChange }: {
   run: SerializableRun; onGenerateReport: () => void; generatingReport: boolean;
+  mode?: ViewerMode; onModeChange?: (mode: ViewerMode) => void;
 }): JSX.Element {
   const tl = run.timeline;
   let passed = 0;
@@ -60,6 +61,12 @@ export function RunStatusBar({ run, onGenerateReport, generatingReport }: {
         {tl.startedAt ? ` · ${stampLabel(tl.startedAt)}` : ''}
         {dur ? ` · ${dur}` : ''}
       </span>
+      {run.parity && onModeChange && <div role="group" aria-label="Run view" className="flex shrink-0 gap-1">
+        <Button size="sm" variant={mode === 'trace' ? 'secondary' : 'ghost'} aria-pressed={mode === 'trace'}
+          onClick={() => onModeChange('trace')}>Trace</Button>
+        <Button size="sm" variant={mode === 'parity' ? 'secondary' : 'ghost'} aria-pressed={mode === 'parity'}
+          onClick={() => onModeChange('parity')}>Parity · {run.parity.status}</Button>
+      </div>}
       <span className="ml-auto flex shrink-0 gap-2.5 text-[11px]">
         <span className="text-pass">{passed} passed</span>
         <span className="text-fail">{failed} failed</span>

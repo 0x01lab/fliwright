@@ -145,6 +145,20 @@ for (const directory of directories.filter((directory) => exists(`${directory}/p
   document(`${slug}/README.md`, { package: name, version, layer: 'integration', source: `${directory}/pubspec.yaml`, status: 'implemented' }, `# ${name}\n\n## Modules\n\n| Module | API | Reference |\n| --- | --- | --- |\n${modules.map((item) => `| ${item.title} | ${item.description} | [${item.doc}](./${item.doc}) |`).join('\n')}\n\n## Package constraints\n\n\`\`\`yaml\n${yaml}\n\`\`\``);
 }
 const pipelines = [
+  ['parity-testing-pipeline', 'Web and Flutter parity testing', [
+    'packages/fliwright-core/src/parity/compile.ts',
+    'packages/fliwright-core/src/parity/run.ts',
+    'packages/fliwright-core/src/parity/compare.ts',
+    'packages/fliwright-target-playwright/src/index.ts',
+    'packages/fliwright-target-playwright/src/NavigationDiagnostics.ts',
+    'packages/fliwright-vitest/src/parity/FlutterTarget.ts',
+    'packages/fliwright-vitest/src/parity/createParityTest.ts',
+    'packages/fliwright-cli/src/commands/run.ts',
+    'packages/fliwright-cli/src/commands/artifacts.ts',
+    'packages/fliwright-vscode/src/runviewer/ParityEvidence.ts',
+    'packages/fliwright-vscode/src/webview/viewer/components/ParityView.tsx',
+    'packages/fliwright-vscode/src/webview/viewer/components/ScreenshotPreview.tsx',
+  ], 'Define a parity case with business action IDs and checkpoint fields, then register it under .fliwright/tests with createParityTest and a named Flutter scenario. The Playwright target opens the published reference page in an isolated Chromium context. The Flutter target borrows the attempt fixtures. Both target adapters publish readiness evidence. The runner waits for both targets before executing business steps and checks the active target around every checkpoint. Reports record the readiness probes and preserve a role-specific failure if required data remains pending. When Chromium fails to open the page, the runner snapshots the browser stage, main document HTTP status and pending or failed requests, even when the runner deadline expires first. Compare normalized values only when declared input dependencies are observed and equal. Reports retain independent assertions, raw observations, role-specific issues and optional screenshots. The CLI indexes parity-report.json even with recording off and exports attempt-relative references. The VS Code Trace View exposes Parity when the selected attempt has a readable report. The Parity view shows the selected checkpoint, both targets\' screenshots, field results, readiness evidence and browser opening diagnostics. Open either screenshot in the existing viewer to fit it to the window or inspect it at its original size.'],
   ['cloud-slot-recovery-pipeline', 'Recovering an isolated Cloud execution slot', [
     'packages/fliwright-cloud/src/web/WorkerHostDetails.tsx',
     'packages/fliwright-cloud/src/server.ts',

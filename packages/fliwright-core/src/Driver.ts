@@ -34,9 +34,12 @@ export class FliwrightDriver {
   private _healing: SelfHealingEngine | null = null;
   private _recorder: RecorderController | null = null;
   private _sdkVersion: string | null = null;
+  private _bridgeProtocolVersion: number | null = null;
 
   /** Dart/Flutter SDK version reported by the bridge handshake, or null if not yet connected. */
   get sdkVersion(): string | null { return this._sdkVersion; }
+
+  get bridgeProtocolVersion(): number | null { return this._bridgeProtocolVersion; }
 
   get mock(): MockManager {
     if (!this._mock) {
@@ -120,12 +123,15 @@ export class FliwrightDriver {
       (method, params) => this.connector.sendRequest(method, params),
       this.connector,
     );
-    // Fetch SDK version from bridge handshake (non-critical).
+    this._sdkVersion = null;
+    this._bridgeProtocolVersion = null;
+    // Version metadata is optional on older bridges.
     try {
       const handshake = await this.connector.sendRequest('ext.fliwright.handshake', {
         protocolVersion: '2',
-      }) as { dartSdkVersion?: string };
+      }) as { dartSdkVersion?: string; protocolVersion?: number };
       this._sdkVersion = handshake?.dartSdkVersion ?? null;
+      this._bridgeProtocolVersion = typeof handshake?.protocolVersion === 'number' ? handshake.protocolVersion : null;
     } catch { /* handshake not supported by older bridges — ignore */ }
   }
 

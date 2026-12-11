@@ -594,3 +594,12 @@ export { defineSupportSettings, loadSupportSettings, readSupportSettings, saveSu
 export type { SupportSettingField, SupportSettingsDefinition, SupportSettingValue, SupportSettingsValues,
   SupportSettingsProjectOptions, SupportSettingsSnapshot } from './SupportSettings.js';
 export { IOS_SIMULATOR_LOG_PATH, FLIWRIGHT_TEST_PROGRESS_FILE, type TestDiagnosticProgress } from './RunDiagnostics.js';
+
+export type {
+  TargetRole, TargetAdapter, TargetSession, ParityTargetContract, ParityStatus, ParityValue, ParityJson,
+  ParityCallContext, ParityObservation, InputEvidence, ParityFixture, ParityRule, ParityField, ParityStep,
+  ParityCase, ParityIssue, ParityFieldResult, ParityReport, ParityReadiness, ParityReadinessResult,
+  ParityOpenContext, ParityOpenDiagnostics, ParityRequestDiagnostic,
+} from './parity/contracts.js';
+export { defineParityCase, compileParityCase, validateParityBindings, type CompiledParityCase } from './parity/compile.js';
+export { runParity, createParityReport, type RunParityOptions } from './parity/run.js';

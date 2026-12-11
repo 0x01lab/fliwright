@@ -11,10 +11,12 @@ export interface CheckResult {
   name: string;
   passed: boolean;
   message: string;
+  required?: boolean;
 }
 
 export interface DoctorOptions {
   vmServiceUrl?: string;
+  playwright?: boolean;
   print?: boolean;
   signal?: AbortSignal;
 }
@@ -33,6 +35,7 @@ export async function doctorCommand(
   checks.push(await checkConfigFile(projectDir));
   checks.push(...await checkRecordingConfiguration(projectDir));
   checks.push(await checkVitestPreset(projectDir, options.signal));
+  checks.push(await checkPlaywright(projectDir, options));
   const vmService = await checkVmService(projectDir, options.vmServiceUrl);
   checks.push(vmService.check);
   checks.push(...await checkRuntimeDiagnostics(vmService.url, options.signal));
@@ -45,6 +48,59 @@ export async function doctorCommand(
 
   if (options.print !== false) console.log(output);
   return checks;
+}
+
+async function checkPlaywright(projectDir: string, options: DoctorOptions): Promise<CheckResult> {
+  const name = 'Playwright browser';
+  const adapter = '@fliwright/target-playwright';
+  const marker = 'FLIWRIGHT_DOCTOR_PLAYWRIGHT=';
+  // Resolve from the project so the probe uses the same Playwright version as its tests.
+  const script = `
+    const specifier = process.argv[1];
+    async function inspect() {
+      let entry;
+      try {
+        entry = import.meta.resolve(specifier);
+      } catch (error) {
+        if (error.code === 'ERR_MODULE_NOT_FOUND') return { status: 'missing' };
+        throw error;
+      }
+      const adapter = await import(entry);
+      if (typeof adapter.probePlaywrightBrowser !== 'function') {
+        throw new Error('Update ' + specifier + ' to a build with browser diagnostics.');
+      }
+      const { channel, version } = await adapter.probePlaywrightBrowser();
+      return { status: 'ready', message: channel + ' ' + version + ' launched successfully' };
+    }
+    const result = await inspect().catch(error => ({ status: 'failed', message: String(error.message ?? error).split('\\n')[0] }));
+    process.stdout.write('\\n${marker}' + JSON.stringify(result) + '\\n');
+  `;
+
+  try {
+    const output = await execAsync(process.execPath, ['--input-type=module', '--eval', script, adapter],
+      projectDir, options.signal, 10_000);
+    const line = output.split('\n').find(entry => entry.startsWith(marker));
+    if (!line) throw new Error('The Playwright adapter did not return a browser check.');
+    const result = JSON.parse(line.slice(marker.length)) as
+      | { status: 'missing' }
+      | { status: 'ready' | 'failed'; message: string };
+    if (result.status === 'missing') {
+      const manifest = await readFile(join(projectDir, 'package.json'), 'utf8').then(contents => JSON.parse(contents))
+        .catch(() => undefined);
+      const required = Boolean(options.playwright || manifest?.dependencies?.[adapter] || manifest?.devDependencies?.[adapter]);
+      return { name, passed: false, required, message: required
+        ? `${adapter} is unavailable. Install the project's dependencies and retry.`
+        : `skipped (${adapter} is not installed)` };
+    }
+    const message = result.message.includes('Executable doesn\'t exist') && result.message.includes('chromium_headless_shell-')
+      ? `${result.message}. Run: npx --no-install playwright-core install chromium --only-shell`
+      : result.message;
+    return { name, passed: result.status === 'ready', message };
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    const message = (error as { killed?: boolean }).killed ? 'Browser check timed out after 10 seconds.' : messageOf(error);
+    return { name, passed: false, message };
+  }
 }
 
 async function checkNodeVersion(): Promise<CheckResult> {
@@ -306,9 +362,9 @@ function toWebSocketUrl(url: string): string {
   return converted.endsWith('/ws') ? converted : converted.replace(/\/?$/, '/ws');
 }
 
-function execAsync(command: string, args: string[], cwd?: string, signal?: AbortSignal): Promise<string> {
+function execAsync(command: string, args: string[], cwd?: string, signal?: AbortSignal, timeout = 5_000): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { timeout: 5000, cwd, signal }, (error, stdout) => {
+    execFile(command, args, { timeout, cwd, signal }, (error, stdout) => {
       if (error) {
         reject(error);
       } else {

@@ -45,10 +45,12 @@ export function registerFinite(registry: CommandRegistry, deps: FiniteDeps = {})
       outputFile: input.outputFile ? resolve(context.cwd, input.outputFile) : undefined }) });
   add('schema', { path: str }, (input) => registry.schema(input.path), [], { positional: ['path'] });
   add('init', { install: bool, node: bool, flutter: bool, pm: z.enum(['npm', 'pnpm', 'yarn', 'bun']).optional(), agent: z.enum(['codex']).optional(), yes: bool, entrypoint: str }, (input, context) => initCommand(context.cwd, { ...input, packageManager: input.pm }, { log: console.error, signal: context.signal }), ['project-files', 'dependency-install']);
-  add('doctor', { ...connection, strict: bool }, async (input, context) => {
-    const checks = await doctorCommand(context.cwd, { vmServiceUrl: input.vmUrl, print: false, signal: context.signal });
+  add('doctor', { ...connection, strict: bool, playwright: bool.describe('Require the project Playwright adapter and verify browser startup.') }, async (input, context) => {
+    const checks = await doctorCommand(context.cwd, {
+      vmServiceUrl: input.vmUrl, playwright: input.playwright, print: false, signal: context.signal,
+    });
     const optional = new Set(['Riverpod observer', 'Mock server']);
-    const data = { checks: checks.map((check) => ({ ...check, required: !optional.has(check.name), status: check.passed ? 'passed' : check.message.startsWith('skipped') ? 'skipped' : 'failed' })) };
+    const data = { checks: checks.map((check) => ({ ...check, required: check.required ?? !optional.has(check.name), status: check.passed ? 'passed' : check.message.startsWith('skipped') ? 'skipped' : 'failed' })) };
     if (input.strict && data.checks.some((check) => check.required && check.status !== 'passed')) throw new CliError('ENVIRONMENT_INVALID', 'Required environment checks failed.', 3, data);
     return data;
   }, ['environment-probe']);

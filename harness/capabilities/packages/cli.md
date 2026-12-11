@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cli"
 path: "packages/fliwright-cli"
-source_fingerprint: "3f5e9d5478429bb3ca60c9630c1e59d6ab24253484bffaa17f5a0b0ce7c862b5"
+source_fingerprint: "9882f533c60667059c433753bf230759166df2e6925d29d3692e90fe2214b4b9"
 generated: true
 ---
 
@@ -18,6 +18,7 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `@fliwright/core`
 - `@fliwright/tdd`
 - `@fliwright/vitest`
+- `@fliwright/target-playwright`
 - `@fliwright/devices`
 - `@fliwright/native`
 

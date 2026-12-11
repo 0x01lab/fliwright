@@ -17,7 +17,8 @@ import {
   TIMELINE_TRACE_DIR,
   TIMELINE_TRACE_FILE,
 } from '../viewer/timelineConstants.js';
-import type { RunManifest } from '@fliwright/core';
+import type { ParityReport, RunManifest } from '@fliwright/core';
+import { loadParityEvidence } from './ParityEvidence.js';
 
 export interface RunSummary {
   runDir: vscode.Uri;
@@ -43,6 +44,7 @@ export interface LoadedRun {
   timeline: TimelineData;
   logs: FliwrightLogEvent[];
   trace?: TraceData;
+  parity?: ParityReport;
   hasIosSimulatorLog?: boolean;
   runDir: vscode.Uri;
 }
@@ -72,8 +74,7 @@ export class RunViewerService {
   }
 
   /**
-   * List all runs that have a timeline.json, newest first (by startedAt).
-   * Runs without timeline.json (e.g. an in-progress run that only has logs/) are skipped.
+   * List recorded runs and their attempts, newest first by start time.
    */
   async listRuns(runsDir: vscode.Uri): Promise<RunSummary[]> {
     let entries: [string, vscode.FileType][];
@@ -112,7 +113,7 @@ export class RunViewerService {
           for (const attempt of test.attempts) {
             const attemptDir = vscode.Uri.joinPath(runDir, attempt.resultPath, '..');
             const attemptTimeline = await this.loadTimeline(attemptDir)
-              ?? (await this.simulatorLogStat(attemptDir) ? await this.loadDiagnosticsTimeline(attemptDir) : undefined);
+              ?? await this.loadEvidenceTimeline(attemptDir);
             if (attemptTimeline) {
               const summary = summarizeTimeline(attemptTimeline);
               summaries.push({
@@ -154,18 +155,18 @@ export class RunViewerService {
   }
 
   /**
-   * Load the timeline + logs for a single run directory.
-   * Returns undefined if there is no readable timeline.json.
+   * Load the selected attempt and its available evidence.
    */
   async loadRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<LoadedRun | undefined> {
     const resolvedDir = await this.resolveTimelineDir(runDir, selection);
-    const hasIosSimulatorLog = resolvedDir ? Boolean(await this.simulatorLogStat(resolvedDir)) : false;
-    const timeline = resolvedDir ? await this.loadTimeline(resolvedDir)
-      ?? (hasIosSimulatorLog ? await this.loadDiagnosticsTimeline(resolvedDir) : undefined) : undefined;
-    if (!resolvedDir || !timeline) return undefined;
-    const logs = await this.loadLogs(resolvedDir);
-    const trace = await this.loadRunTrace(resolvedDir);
-    return { timeline, logs, ...(trace ? { trace } : {}), ...(hasIosSimulatorLog ? { hasIosSimulatorLog } : {}), runDir: resolvedDir };
+    if (!resolvedDir) return undefined;
+    const [parity, simulatorLog, recorded, logs, trace] = await Promise.all([
+      loadParityEvidence(resolvedDir), this.simulatorLogStat(resolvedDir), this.loadTimeline(resolvedDir),
+      this.loadLogs(resolvedDir), this.loadRunTrace(resolvedDir),
+    ]);
+    const timeline = recorded ?? await this.loadEvidenceTimeline(resolvedDir, parity, simulatorLog);
+    if (!timeline) return undefined;
+    return { timeline, logs, trace, parity, hasIosSimulatorLog: !!simulatorLog, runDir: resolvedDir };
   }
 
   /**
@@ -309,9 +310,9 @@ export class RunViewerService {
   }
 
   private async resolveTimelineDir(runDir: vscode.Uri, selection: RunSelection): Promise<vscode.Uri | undefined> {
-    if (await this.loadTimeline(runDir) || await this.simulatorLogStat(runDir)) return runDir;
     const manifest = await this.loadManifest(runDir);
-    if (!manifest) return undefined;
+    if (!manifest) return runDir;
+    if (!selection.testId && !selection.attemptId && await this.loadTimeline(runDir)) return runDir;
     let tests = selection.testId
       ? manifest.tests.filter((test) => test.testId === selection.testId)
       : manifest.tests;
@@ -330,7 +331,7 @@ export class RunViewerService {
       .filter((attempt) => !selection.attemptId || attempt.attemptId === selection.attemptId)
       .map((attempt) => vscode.Uri.joinPath(runDir, attempt.resultPath, '..')));
     if (attempts.length !== 1) return undefined;
-    return (await this.loadTimeline(attempts[0]) || await this.simulatorLogStat(attempts[0])) ? attempts[0] : undefined;
+    return attempts[0];
   }
 
   private async simulatorLogStat(runDir: vscode.Uri): Promise<vscode.FileStat | undefined> {
@@ -340,16 +341,34 @@ export class RunViewerService {
     } catch { return undefined; }
   }
 
-  private async loadDiagnosticsTimeline(runDir: vscode.Uri): Promise<TimelineData | undefined> {
+  private async loadEvidenceTimeline(
+    runDir: vscode.Uri,
+    parity?: ParityReport,
+    simulatorLog?: vscode.FileStat,
+  ): Promise<TimelineData | undefined> {
+    const report = parity ?? await loadParityEvidence(runDir);
+    const log = simulatorLog ?? await this.simulatorLogStat(runDir);
+    if (!report && !log) return undefined;
     const result = await this.readResultJson(runDir);
-    if (!result || typeof result.runId !== 'string' || typeof result.testName !== 'string') return undefined;
-    const stat = await this.simulatorLogStat(runDir);
-    if (!stat) return undefined;
+    const runId = result?.runId ?? report?.runId;
+    const testName = result?.testName ?? report?.caseId;
+    if (typeof runId !== 'string' || typeof testName !== 'string') return undefined;
+    const status = result?.attemptOutcome ?? result?.status ?? (report?.status === 'PASS' ? 'passed' : 'failed');
+    const startedAt = report?.readiness[0]?.startedAt;
+    const finishedAt = report?.readiness.at(-1)?.finishedAt;
+    const timestamp = startedAt ?? log?.ctime ?? (await Promise.resolve(vscode.workspace.fs.stat(
+      vscode.Uri.joinPath(runDir, 'parity-report.json'),
+    )).catch(() => undefined))?.mtime;
+    const isoDate = (value: number | undefined): string | undefined => {
+      if (value === undefined) return;
+      const date = new Date(value);
+      return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+    };
     return {
-      version: 2, runId: result.runId, testName: result.testName, mode: 'test', nodes: [],
-      status: result.status === 'interrupted' ? 'interrupted' : result.status === 'passed' ? 'passed'
-        : result.status === 'running' || result.status === 'skipped' ? result.status : 'failed',
-      startedAt: new Date(stat.ctime).toISOString(),
+      version: 2, runId, testName, mode: 'test', nodes: [],
+      status: status === 'interrupted' || status === 'passed' || status === 'running' || status === 'skipped' ? status : 'failed',
+      startedAt: isoDate(timestamp) ?? '',
+      endedAt: isoDate(finishedAt),
     };
   }
 

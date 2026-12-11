@@ -15,7 +15,7 @@ function list(value: unknown): unknown[] {
 }
 
 /** Enumerate schema-owned artifact paths, excluding source-code locations and arbitrary metadata. */
-export function artifactReferences(document: unknown, kind: 'report' | 'result' | 'timeline' | 'trace' | 'failures'): ArtifactReference[] {
+export function artifactReferences(document: unknown, kind: 'report' | 'result' | 'timeline' | 'trace' | 'failures' | 'parity'): ArtifactReference[] {
   const refs: ArtifactReference[] = [];
   const field = (value: unknown, key: string): void => {
     const object = record(value);
@@ -49,11 +49,13 @@ export function artifactReferences(document: unknown, kind: 'report' | 'result' 
       field(timeline, 'path');
       appState(record(timeline)?.firstFailure);
     }
+    for (const entry of list(object?.parity)) field(entry, 'reportPath');
     for (const entry of list(object?.failures)) failure(entry);
     for (const entry of list(object?.agentVisibleFailures)) appState(entry);
   } else if (kind === 'result') {
     field(object, 'failureContextPath');
     field(object, 'eventsPath');
+    field(record(object?.parity), 'reportPath');
     for (const evidence of list(object?.evidence)) paths(record(evidence)?.result, 'artifactPaths');
   } else if (kind === 'timeline') {
     for (const node of list(object?.nodes)) {
@@ -67,6 +69,8 @@ export function artifactReferences(document: unknown, kind: 'report' | 'result' 
       field(step, 'snapshotFile');
       field(step, 'diagnosticsFile');
     }
+  } else if (kind === 'parity') {
+    for (const artifact of list(object?.artifacts)) field(artifact, 'path');
   } else for (const entry of list(document)) failure(entry);
   return refs;
 }

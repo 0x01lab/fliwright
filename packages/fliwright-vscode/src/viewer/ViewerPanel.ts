@@ -48,7 +48,7 @@ export class ViewerPanel {
     }
     const runs = await this.service.listRuns(runsDir);
     if (runs.length === 0) {
-      vscode.window.showWarningMessage('No runs with timeline.json found in the configured runs directory for this workspace.');
+      vscode.window.showWarningMessage('No run evidence found in the configured runs directory for this workspace.');
       return;
     }
 
@@ -96,7 +96,7 @@ export class ViewerPanel {
   async openForRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<void> {
     const loaded = await this.service.loadRun(runDir, selection);
     if (!loaded) {
-      vscode.window.showWarningMessage('Could not read timeline.json for this run.');
+      vscode.window.showWarningMessage('Could not read evidence for this run.');
       return;
     }
     await this.show(loaded);
@@ -249,6 +249,7 @@ export class ViewerPanel {
       traceBaseUrl: webview.asWebviewUri(vscode.Uri.joinPath(loaded.runDir, TIMELINE_TRACE_DIR)).toString(),
     };
     if (loaded.trace) run.trace = loaded.trace;
+    if (loaded.parity) run.parity = loaded.parity;
     if (loaded.hasIosSimulatorLog) run.hasIosSimulatorLog = true;
     if (total > LOG_CAP) {
       run.logsTruncated = true;

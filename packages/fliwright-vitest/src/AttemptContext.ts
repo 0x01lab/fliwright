@@ -1,10 +1,11 @@
-import { mkdir, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   RunArtifactStore, RunProgressJournal, TimelineArtifactStore, TimelineRecorder, projectRunTrace, resolveFliwrightRunsRoot,
   mergeFliwrightConfig, readFliwrightEnvironment,
 } from '@fliwright/core';
-import type { FliwrightLogger, RecordingMode, RunSession, RunSessionResult, TimelineRunMode, TimelineNode, TimelineData, ScenarioDevicePreparation } from '@fliwright/core';
+import type { ParityReport, FliwrightLogger, RecordingMode, RunSession, RunSessionResult, TimelineRunMode, TimelineNode, TimelineData, ScenarioDevicePreparation } from '@fliwright/core';
 import type { RunnerTask } from 'vitest';
 import { FinalizationBudget } from './FinalizationBudget.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -26,6 +27,7 @@ export class AttemptContext {
   recordingMode: RecordingMode;
   logger?: FliwrightLogger;
   failureContextPath?: string;
+  parityPersistenceAttempted = false;
   validate?: () => Error | undefined;
   /** aroundEach setup can skip before Vitest enters the attempt hooks. */
   onSetupSkipped?: () => Promise<void>;
@@ -45,8 +47,11 @@ export class AttemptContext {
   private readonly finalizationScope = new AsyncLocalStorage<AbortSignal>();
   finalization: FinalizationBudget;
 
-  /** Reserve a small part of the same deadline for writing the terminal result. */
-  get persistenceReserveMs(): number { return Math.min(250, this.finalization.timeoutMs / 5); }
+  /** Keep time for the terminal result and, when pending, the Parity report. */
+  get persistenceReserveMs(): number {
+    const reserve = Math.min(250, this.finalization.timeoutMs / 5);
+    return this.expectsParityReport && !this.parityPersistenceAttempted ? 2 * reserve : reserve;
+  }
   get finalizationSignal(): AbortSignal | undefined { return this.finalizationScope.getStore(); }
   get runsRoot(): string { return dirname(this.runStore.runDir); }
 
@@ -68,6 +73,7 @@ export class AttemptContext {
     readonly testId: string,
     readonly testName: string,
     readonly attemptId: string,
+    private readonly expectsParityReport = false,
   ) {
     this.finalization = new FinalizationBudget(mergeFliwrightConfig({
       environment: readFliwrightEnvironment(process.env),
@@ -213,6 +219,26 @@ export class AttemptContext {
       await this.finalizeStep('Failure projection', async (signal) => { await this.onFailure?.(error, node, signal); });
       await this.finalizeStep('Failure progress flush', () => this.recorder.flushProgress());
     }
+  }
+
+  async writeParityReport(report: ParityReport): Promise<void> {
+    const reportPath = 'parity-report.json';
+    const destination = join(this.artifactStore.runDir, reportPath);
+    const temporary = `${destination}.${randomUUID()}.tmp`;
+    this.parityPersistenceAttempted = true;
+    await this.finalization.run('Parity report persistence', async signal => {
+      try {
+        await mkdir(this.artifactStore.runDir, { recursive: true });
+        const json = this.session.redactReport(report);
+        await writeFile(temporary, JSON.stringify(json, null, 2), { encoding: 'utf8', signal });
+        signal.throwIfAborted();
+        await rename(temporary, destination);
+        signal.throwIfAborted();
+        await this.session.publishParity({ status: json.status, reportPath, firstDifference: json.firstDifference });
+      } finally {
+        await rm(temporary, { force: true });
+      }
+    }, this.persistenceReserveMs);
   }
 
   async persist(result: RunSessionResult, finalized = false, budget = this.finalization): Promise<void> {

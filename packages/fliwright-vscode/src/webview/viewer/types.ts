@@ -1,5 +1,5 @@
 // packages/fliwright-vscode/src/webview/viewer/types.ts
-import type { TimelineData, FliwrightLogEvent, TraceData } from '@fliwright/core';
+import type { TimelineData, FliwrightLogEvent, TraceData, ParityReport } from '@fliwright/core';
 
 /**
  * Serializable mirror of {@link RunViewerService.LoadedRun}, plus the two
@@ -18,6 +18,7 @@ export interface SerializableRun {
   timeline: TimelineData;
   logs: FliwrightLogEvent[];
   trace?: TraceData;
+  parity?: ParityReport;
   runId: string;
   screenshotBaseUrl: string;
   traceBaseUrl: string;
@@ -53,5 +54,7 @@ export interface ViewerState {
   activeTab: 'details' | 'error' | 'logs' | 'widgetTree';
   filter: string;
 }
+
+export type ViewerMode = 'trace' | 'parity';
 
 export type ScreenshotMode = 'failed' | 'all' | 'none';

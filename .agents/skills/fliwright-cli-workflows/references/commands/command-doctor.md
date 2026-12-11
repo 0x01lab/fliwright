@@ -17,8 +17,10 @@ Use before live commands or as a CI preflight. --strict makes missing required c
 
 - No live app required by the registry. Check command-specific runtime requirements below.
 - No persistent session required. See usage for finite/session variants.
-- Without --strict, ok:true means checks completed, not that every check passed.
-- Strict mode exits 3 if a required check failed or was skipped; Riverpod observer and Mock server checks are optional. Read data.checks on failure.
+- Without --strict, ok:true indicates that the checks completed. Read data.checks for their individual results.
+- Strict mode exits 3 if a required check failed or was skipped. Riverpod observer and Mock server checks are optional.
+- The Playwright probe uses the adapter installed in the project. It launches and closes the default Chromium Headless Shell or the installed Google Chrome when FLIWRIGHT_PLAYWRIGHT_CHANNEL=chrome. It checks local browser startup before any page navigation.
+- Playwright is a required check when the project declares or installs @fliwright/target-playwright, or when --playwright is set. The project’s Playwright adapter provides the browser probe.
 
 ## Input
 
@@ -26,6 +28,7 @@ Use before live commands or as a CI preflight. --strict makes missing required c
 | --- | --- | --- | --- | --- | --- |
 | `vmUrl` | `--vm-url` | string | no | — | Dart VM Service websocket URL. Omit to use project/environment endpoint resolution where supported. (minLength=1) |
 | `strict` | `--strict` | boolean | no | — | Fail doctor if any required check failed or was skipped. |
+| `playwright` | `--playwright` | boolean | no | — | Require the project Playwright adapter and verify browser startup. |
 
 Requiredness/defaults above come from the input schema. Conditional requirements and effective implementation defaults are explained above; “—” means no Zod default. Every command also accepts [common options](./common.md#common-options). JSON keys use camelCase; flags use kebab-case. Positional fields are supplied positionally or in --input, not as flags.
 
@@ -43,6 +46,12 @@ fliwright doctor --json
 
 ```sh
 fliwright doctor --strict 'true' --vm-url "$VM_URL" --json
+```
+
+### Require Playwright for a parity project
+
+```sh
+fliwright doctor --playwright 'true' --strict 'true' --json
 ```
 
 ## Result
@@ -71,6 +80,10 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
     },
     "strict": {
       "type": "boolean"
+    },
+    "playwright": {
+      "type": "boolean",
+      "description": "Require the project Playwright adapter and verify browser startup."
     }
   },
   "additionalProperties": false,

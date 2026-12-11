@@ -317,6 +317,7 @@ export class TestsTreeProvider implements vscode.TreeDataProvider<TestTreeNode> 
         status: entry.status,
         ranAt: entry.ranAt,
         durationMs: entry.durationMs,
+        error: entry.error,
       });
     }
     return out;

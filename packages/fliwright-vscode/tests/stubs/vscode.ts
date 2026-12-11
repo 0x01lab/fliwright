@@ -4,6 +4,7 @@ import * as path from 'node:path';
 type Listener<T> = (event: T) => void;
 
 export class Uri {
+  readonly scheme = 'file';
   constructor(public readonly fsPath: string) {}
 
   get path(): string {

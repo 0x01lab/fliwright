@@ -60,6 +60,28 @@ describe('manifest-backed artifact commands', () => {
     return { root, runDir, attempt, prefix };
   }
 
+  it('exports parity reports without a timeline and checks all their attachment paths', async () => {
+    const { root, runDir, attempt, prefix } = await referencedRun();
+    try {
+      await rm(join(attempt, 'timeline.json'));
+      await rm(join(attempt, 'trace'), { recursive: true });
+      await writeFile(join(runDir, 'report.json'), JSON.stringify({ parity: [{ reportPath: prefix + '/parity-report.json' }] }));
+      await writeFile(join(attempt, 'result.json'), JSON.stringify({
+        evidenceStatus: 'disabled', parity: { status: 'MISMATCH', reportPath: 'parity-report.json' },
+      }));
+      const exportTo = (name: string) => artifactsExportCommand({ runsRoot: root, runId: 'run-evidence', output: join(root, name) });
+      await expect(exportTo('missing-report')).rejects.toThrow('parity-report.json');
+      for (const [path, issue] of [['missing.png', 'missing'], ['../../outside.png', 'path escape']]) {
+        await writeFile(join(attempt, 'parity-report.json'), JSON.stringify({ artifacts: [{ path }] }));
+        await expect(exportTo('invalid')).rejects.toThrow(issue);
+      }
+      await writeFile(join(attempt, 'parity-report.json'), JSON.stringify({ artifacts: [{ path: 'frame.png' }] }));
+      await exportTo('portable');
+      expect(await readFile(join(root, 'portable', prefix, 'frame.png'), 'utf8')).toBe('frame');
+      expect(await readFile(join(root, 'portable', prefix, 'parity-report.json'), 'utf8')).toContain('frame.png');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it('exports attempt-owned AI records with portable references', async () => {
     const { root, runDir, attempt, prefix } = await referencedRun();
     try {

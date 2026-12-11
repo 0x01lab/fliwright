@@ -143,6 +143,7 @@ function toEntry(runId: string, ranAt: number, tc: TestCaseResult): TestStatusEn
     status: tc.passed ? 'passed' : 'failed',
     ranAt,
     durationMs: tc.duration || undefined,
+    error: tc.error,
     mode: 'test',
   };
 }

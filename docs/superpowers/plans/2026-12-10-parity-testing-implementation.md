@@ -1,8 +1,18 @@
 # Fliwright 跨端对比测试实施方案
 
 - 日期：2026-12-10
-- 状态：待实施
+- 状态：公开 Web 参考端已接入，合成交易表单方案保留为历史设计
 - 设计依据：[跨端对比测试与扩展设计](../specs/2026-12-10-parity-testing-design.md)
+
+## 当前实现与验收入口
+
+Orderly App 的 `.fliwright/tests/` 对比用例通过 Playwright 打开 [已部署的 ETH-USDC 永续 Demo](https://demo.orderly.network/en/perp/PERP_ETH_USDC)，通过 Fliwright 操作真实 Flutter App。以下本地 BTC 表单和合成数据注入步骤保留为原始方案。
+
+- 对比执行器要求两端目标提供就绪探针。执行器在首次操作前等待双端就绪，在步骤前和采集后复查，并将信号与时间戳写入报告。
+- 访客限价单使用实际录入值比较价格、数量、金额和清空数量后的表单状态。
+- 默认价格和费率保留页面读数。当行情修订或账户费率缺失时，相应字段为 `INCONCLUSIVE`。
+- 独立的价格输入差异用例使用实际 Flutter UI 输入不同价格。报告应将价格差异与金额的输入不可比同时保留。
+- `fliwright run` 在每个 attempt 写入 `parity-report.json`。VS Code 的 Trace View 加载当前 attempt 的报告时显示 Parity 视图。`artifacts export` 可打包报告及其截图。
 
 ## 交付目标
 

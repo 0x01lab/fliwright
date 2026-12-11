@@ -83,6 +83,7 @@
         "@fliwright/core",
         "@fliwright/tdd",
         "@fliwright/vitest",
+        "@fliwright/target-playwright",
         "@fliwright/devices",
         "@fliwright/native"
       ]
@@ -227,6 +228,23 @@
         "AI generation or provider orchestration"
       ],
       "mayDependOn": []
+    },
+    "@fliwright/target-playwright": {
+      "path": "packages/fliwright-target-playwright",
+      "capabilities": [
+        "Chromium parity target",
+        "Simulated EVM wallet identity for browser tests",
+        "Local Chrome profile setup for wallet-connected browser tests"
+      ],
+      "responsibility": "Map parity actions and observations to browser sessions and provide the optional Playwright browser setup command.",
+      "doesNotOwn": [
+        "Business fixtures",
+        "Flutter lifecycle",
+        "Reporting"
+      ],
+      "mayDependOn": [
+        "@fliwright/core"
+      ]
     }
   },
   "dartPackages": {

@@ -49,6 +49,11 @@ describe('VitestRunner', () => {
         expect.objectContaining({ titlePath: ['suite > 含分隔符', 'later'], status: 'skipped' }),
       ]));
       expect(result).toMatchObject({ passed: false, passedTests: 1, failedTests: 1 });
+      expect(result.results).toMatchObject([
+        { name: 'suite > 含分隔符 > first / case', status: 'passed', passed: true },
+        { name: 'suite > 含分隔符 > failure', status: 'failed', passed: false },
+        { name: 'suite > 含分隔符 > later', status: 'skipped', passed: false },
+      ]);
     } finally { await rm(root, { force: true, recursive: true }); }
   }, 30000);
 

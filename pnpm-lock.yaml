@@ -48,6 +48,9 @@ importers:
       '@fliwright/native':
         specifier: workspace:*
         version: link:../fliwright-native
+      '@fliwright/target-playwright':
+        specifier: workspace:*
+        version: link:../fliwright-target-playwright
       '@fliwright/tdd':
         specifier: workspace:*
         version: link:../fliwright-tdd
@@ -330,6 +333,22 @@ importers:
       '@fliwright/core':
         specifier: workspace:*
         version: link:../fliwright-core
+    devDependencies:
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
+
+  packages/fliwright-target-playwright:
+    dependencies:
+      '@fliwright/core':
+        specifier: workspace:*
+        version: link:../fliwright-core
+      playwright-core:
+        specifier: 1.57.0
+        version: 1.57.0
     devDependencies:
       typescript:
         specifier: ^5.5.0
@@ -1663,6 +1682,7 @@ packages:
   '@secretlint/secretlint-rule-preset-recommend@10.2.2':
     resolution: {integrity: sha512-K3jPqjva8bQndDKJqctnGfwuAxU2n9XNCPtbXVI5JvC7FnQiNg/yWlQPbMUlBXtBoBGFYp08A94m6fvtc9v+zA==}
     engines: {node: '>=20.0.0'}
+    deprecated: Built into secretlint v14 and later. Remove this package; the rule id still works. https://github.com/secretlint/secretlint/blob/HEAD/docs/rules/preset-recommend.md
 
   '@secretlint/source-creator@10.2.2':
     resolution: {integrity: sha512-h6I87xJfwfUTgQ7irWq7UTdq/Bm1RuQ/fYhA3dtTIAop5BwSFmZyrchph4WcoEvbN460BWKmk4RYSvPElIIvxw==}
@@ -2788,6 +2808,11 @@ packages:
 
   pino@10.4.0:
     resolution: {integrity: sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==}
+    hasBin: true
+
+  playwright-core@1.57.0:
+    resolution: {integrity: sha512-agTcKlMw/mjBWOnD6kFZttAAGHgi/Nw0CZ2o6JqWSbMlI219lAFLZZCyqByTsvVAJq5XA5H8cA6PrvBRpBWEuQ==}
+    engines: {node: '>=18'}
     hasBin: true
 
   postcss@8.5.15:
@@ -5379,6 +5404,8 @@ snapshots:
       safe-stable-stringify: 2.5.0
       sonic-boom: 4.2.1
       thread-stream: 4.2.0
+
+  playwright-core@1.57.0: {}
 
   postcss@8.5.15:
     dependencies:

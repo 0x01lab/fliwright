@@ -1,7 +1,7 @@
 ---
 package: "fliwright-vscode"
 path: "packages/fliwright-vscode"
-source_fingerprint: "362da34bae803e3d0dacd9c9bb000dbd75f499e8e7b4525f96050c3b43550064"
+source_fingerprint: "4bec1667a7272a20b48ec3a3f38050dcf7bfcaf49775424374f0716fdafb2873"
 generated: true
 ---
 
@@ -158,6 +158,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/runner/TestDiscoveryService.ts`
 - `packages/fliwright-vscode/src/runner/TestRunner.ts`
 - `packages/fliwright-vscode/src/runner/VitestRunner.ts`
+- `packages/fliwright-vscode/src/runviewer/ParityEvidence.ts`
 - `packages/fliwright-vscode/src/runviewer/RunViewerService.ts`
 - `packages/fliwright-vscode/src/sandbox/MockConfigService.ts`
 - `packages/fliwright-vscode/src/sandbox/SandboxService.ts`
@@ -228,7 +229,9 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/webview/viewer/components/ExecutionTimeline.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/JsonTree.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/LogsTab.tsx`
+- `packages/fliwright-vscode/src/webview/viewer/components/ParityView.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/RunStatusBar.tsx`
+- `packages/fliwright-vscode/src/webview/viewer/components/ScreenshotPreview.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/StepsPane.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/Viewport.tsx`
 - `packages/fliwright-vscode/src/webview/viewer/components/WidgetTreeTab.tsx`
