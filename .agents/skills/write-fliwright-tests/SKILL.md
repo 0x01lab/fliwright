@@ -1,17 +1,18 @@
 ---
 name: write-fliwright-tests
-description: Create, update, review, or debug Fliwright TypeScript automation scripts and E2E tests for Flutter apps. Use for project support modules and custom fields in VS Code Support Settings, @fliwright/vitest fixtures, named scenarios, HTTP mocks and response assertions, Flutter/native locators, system permission dialogs, timeline artifacts and CLI-recorded code cleanup.
+description: Create, update, review, or debug Fliwright TypeScript automation scripts and E2E tests for Flutter apps, including Web/Flutter parity tests. Use for project support modules and custom fields in VS Code Support Settings, @fliwright/vitest fixtures, named scenarios, HTTP mocks and response assertions, Flutter/native locators, system permission dialogs, timeline artifacts and CLI-recorded code cleanup.
 ---
 
 # Write Fliwright Automation & Tests
 
-Use Fliwright as deterministic Flutter app automation through the Dart VM Service, not as browser automation. Prefer timeline-native scripts and tests so failures include `timeline.json`, structured logs, screenshots/snapshots, and agent-readable diagnostics.
+Fliwright drives Flutter through the Dart VM Service. Prefer timeline-native scripts and tests so failures include structured run evidence.
 
 ## First Decision
 
 - Use `test` from `@fliwright/vitest` for durable regression coverage, CI checks, and user-visible behavior verification. Put it in `.fliwright/tests/*.test.ts` and include meaningful assertions.
 - Use `script` from `@fliwright/vitest` for one-off automation, data entry, account setup, operational tasks, and CLI-recorded script cleanup. Put it in `.fliwright/scripts/*.script.ts` or `.fliwright/scripts/*.mjs`; do not add assertions only to make it look like a test.
 - Use bare `FliwrightDriver` only for custom plugin work, legacy bridge compatibility, or low-level coordinate/extension tests. Manage `connect()` and `dispose()` explicitly.
+- Use `createParityTest` to compare business behavior between a Playwright Web reference and a Flutter candidate. Follow the guide for designing inputs, binding actions, writing checkpoints and verifying run evidence. [Parity test authoring](references/parity-testing.md)
 
 ## From Test Goals To Scenarios
 
@@ -19,7 +20,7 @@ For test creation or changes to covered behavior, read [references/scenario-desi
 
 For new tests or changes to test registration, parameterization, hooks or fixtures, also read [references/vitest-authoring.md](references/vitest-authoring.md). Confirm the target project's installed Vitest version and use the relevant official API documentation; nearby tests are examples, not the API specification.
 
-When creating a test file, choose the closest [basic template](references/test-templates.md) and adapt its structure to the verified goal and project contracts. Read only the selected template; do not copy illustrative scenario names, Keys, routes or expected values as business facts.
+Choose the closest [basic template](references/test-templates.md) for a single-target case or the [parity template](references/parity-testing.md#用例模板) for a Web/Flutter case. Adapt scenario names, Keys, routes and expected values to the verified project contracts.
 
 - Derive observable cases and the state needed to reach each target branch. Match existing scenarios by their actual setup; compose or create missing named `TestScenario` declarations and register them in project config.
 - Derive mock selections and response data from the goal plus the target app's API contracts and parsing logic. Reuse suitable rules; create missing endpoint JSON with [write-fliwright-mock-rules](../write-fliwright-mock-rules/SKILL.md). A valid schema or a rule named `success` does not establish business correctness.

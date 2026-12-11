@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/vitest"
 path: "packages/fliwright-vitest"
-source_fingerprint: "a30dc35911e054bfed307fa2a30acfb19a25f7bd693f8a514d27875069361291"
+source_fingerprint: "3f1465a05d5e69a91ae98a401b585e087fa35dbcd952c70aff4e55ec83332511"
 generated: true
 ---
 
@@ -44,6 +44,7 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 - `createFliwrightScript`
 - `createFliwrightTest`
 - `CreateFliwrightTestOptions`
+- `createParityTest`
 - `defineConfig`
 - `expect`
 - `extendFliwrightTest`
@@ -60,9 +61,11 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 - `FliwrightRunnerOptions`
 - `FliwrightTest`
 - `FliwrightVitestPresetOptions`
+- `FlutterParityBindings`
 - `getIosSimulatorDiagnostics`
 - `IosSimulatorDiagnostics`
 - `NativeDeviceProvider`
+- `ParityTestBindings`
 - `resolveRunsRoot`
 - `ScenarioEnabledFliwrightTest`
 - `ScenarioTest`
@@ -81,6 +84,8 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 - `packages/fliwright-vitest/src/TaskScenarioPreparation.ts`
 - `packages/fliwright-vitest/src/TestRegistration.ts`
 - `packages/fliwright-vitest/src/index.ts`
+- `packages/fliwright-vitest/src/parity/FlutterTarget.ts`
+- `packages/fliwright-vitest/src/parity/createParityTest.ts`
 - `packages/fliwright-vitest/src/preset.ts`
 - `packages/fliwright-vitest/src/reporter.ts`
 - `packages/fliwright-vitest/src/runner.ts`

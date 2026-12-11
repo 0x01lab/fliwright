@@ -1,3 +1,4 @@
+import { artifactPathIssue } from './artifacts.js';
 import {
   ensureFliwrightRunsRoot,
   resolveFliwrightProjectRoot,
@@ -549,6 +550,20 @@ async function persistRunArtifacts(
   const projectedFailures = await readFailureContexts(manifestPath, options.screenshot);
   const failures = await persistScreenshots(projectedFailures, options.outputDir, options.screenshot, screenshots);
   const { timelines, agentVisibleFailures } = await readTimelineSummaries(options.runsRoot, options.runId);
+  const parity: NonNullable<CliRunResult['parity']> = [];
+  for (const test of manifest.tests) for (const attempt of test.attempts) {
+    const resultPath = resolve(options.outputDir, attempt.resultPath);
+    if (await artifactPathIssue(options.outputDir, resultPath)) continue;
+    const summary = await readFile(resultPath, 'utf8')
+      .then(value => JSON.parse(value) as RunSessionResult | null)
+      .catch(() => null);
+    if (!summary?.parity || summary.parity.reportPath !== 'parity-report.json') continue;
+    parity.push({
+      testId: test.testId, attemptId: attempt.attemptId, parityStatus: summary.parity.status,
+      reportPath: join(dirname(attempt.resultPath), summary.parity.reportPath).split('\\').join('/'),
+      firstDifference: summary.parity.firstDifference,
+    });
+  }
   const report: CliRunResult = {
     ...result,
     ...(failures.length > 0 ? { failures } : {}),
@@ -561,6 +576,7 @@ async function persistRunArtifacts(
       timelines: timelines.map((timeline) => timeline.path),
     },
     ...(timelines.length ? { timelines, agentVisibleFailures } : {}),
+    ...(parity.length ? { parity } : {}),
     reproduceCommand: buildReproduceCommand(options.testPattern, options.testName),
   };
   await mkdir(dirname(options.reportPath), { recursive: true });

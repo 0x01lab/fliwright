@@ -53,6 +53,8 @@ import { withTaskPreparation } from './TestRegistration.js';
 import { prepareTaskNativeSession, taskNativeRuntime, verifyTaskNativeBinding, type NativeDeviceProvider } from './TaskNativeSession.js';
 import { prepareTaskDeviceScenario, taskScenario, taskScenarioKey, validateTaskDeviceScenario } from './TaskScenarioPreparation.js';
 import { prepareTaskManagedApp } from './TaskManagedApp.js';
+export { createParityTest, type ParityTestBindings } from './parity/createParityTest.js';
+export type { FlutterParityBindings } from './parity/FlutterTarget.js';
 export { FliwrightRunner, createFliwrightRunner } from './runner.js';
 export type { FliwrightRunnerOptions, FliwrightRunnerConstructor } from './runner.js';
 export { fliwrightPreset } from './preset.js';

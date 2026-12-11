@@ -71,6 +71,36 @@ describe('EndpointLeaseManager', () => {
     await expect(leases.run('ws://cancel-waiter/ws', async () => 'available')).resolves.toBe('available');
   });
 
+  it('refuses a recovery-marked endpoint in another process and accepts a fresh endpoint', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'fliwright-lease-recovery-'));
+    const endpoint = 'http://localhost:1234/old-token/';
+    const held = await new EndpointLeaseManager({ rootDir }).acquire(endpoint);
+    try {
+      await held.markRecoveryRequired();
+      await held.release();
+      const coreUrl = new URL('../dist/index.js', import.meta.url).href;
+      const child = spawn(process.execPath, ['--input-type=module', '--eval', `
+        import { EndpointLeaseManager } from ${JSON.stringify(coreUrl)};
+        const manager = new EndpointLeaseManager({ rootDir: ${JSON.stringify(rootDir)} });
+        try { await manager.run('ws://localhost:1234/old-token/ws', async () => {}); }
+        catch (error) { console.log(error.message); }
+        await manager.run('ws://localhost:1234/new-token/ws', async () => console.log('new endpoint acquired'));
+      `], { timeout: 5000 });
+      let stdout = '';
+      child.stdout.on('data', chunk => { stdout += chunk; });
+      const exitCode = await new Promise<number | null>((resolve, reject) => {
+        child.once('error', reject);
+        child.once('close', resolve);
+      });
+      expect(exitCode).toBe(0);
+      expect(stdout).toContain('Restart the App and use the new VM Service endpoint');
+      expect(stdout).toContain('new endpoint acquired');
+    } finally {
+      await held.release();
+      await rm(rootDir, { recursive: true, force: true });
+    }
+  });
+
   it('cancels a cross-manager filesystem wait without taking the live owner lease', async () => {
     const root = await mkdtemp(join(tmpdir(), 'fliwright-lease-abort-external-'));
     const first = new EndpointLeaseManager({ rootDir: root, retryDelayMs: 2 });

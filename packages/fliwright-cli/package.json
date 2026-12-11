@@ -69,9 +69,13 @@
   },
   "peerDependencies": {
     "vitest": "5.0.5",
+    "@fliwright/target-playwright": "workspace:*",
     "@fliwright/vitest": "workspace:*"
   },
   "peerDependenciesMeta": {
+    "@fliwright/target-playwright": {
+      "optional": true
+    },
     "@fliwright/vitest": {
       "optional": true
     }

@@ -6,13 +6,14 @@ import { homedir } from 'node:os';
 import { normalizeVmServiceUrl } from './VmServiceEndpoint.js';
 
 interface QueueEntry { owner: symbol; resolve: () => void; }
-interface ExternalLease { release(): Promise<void>; }
+interface ExternalLease { markRecoveryRequired(): Promise<void>; release(): Promise<void>; }
 interface LeaseState { owner?: symbol; queue: QueueEntry[]; }
 interface LeaseContext { key: string; active: () => boolean; }
 
 /** A lease retained across callbacks whose async contexts are independent. */
 export interface EndpointLease {
   run<T>(execute: () => Promise<T>): Promise<T>;
+  markRecoveryRequired(): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -102,6 +103,10 @@ export class EndpointLeaseManager {
         workQueue = work.then(() => undefined, () => undefined);
         return work;
       },
+      markRecoveryRequired() {
+        if (released) throw new Error('Endpoint lease has been released.');
+        return external.markRecoveryRequired();
+      },
       release: () => releasePromise ??= (async () => {
         released = true;
         try { await external.release(); }
@@ -143,12 +148,22 @@ async function acquireExternalLease(key: string, options: {
       await mkdir(lockPath);
       created = true;
       await writeLeaseOwner(lockPath, { token, pid: options.pid, heartbeatAt: Date.now() });
+      const recoveryPath = `${lockPath}.recovery-required`;
+      try {
+        await stat(recoveryPath);
+        throw new Error('The previous App operation did not finish. Restart the App and use the new VM Service endpoint.');
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
       let released = false;
       const heartbeat = setInterval(() => {
         void writeLeaseOwner(lockPath, { token, pid: options.pid, heartbeatAt: Date.now() }).catch(() => undefined);
       }, Math.max(10, Math.floor(options.staleAfterMs / 3)));
       heartbeat.unref?.();
       return {
+        async markRecoveryRequired() {
+          await writeFile(recoveryPath, '', { mode: 0o600 });
+        },
         async release() {
           if (released) return;
           released = true;

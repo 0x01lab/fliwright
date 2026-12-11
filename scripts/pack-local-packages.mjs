@@ -10,7 +10,7 @@ const [destination, ...extra] = process.argv.slice(2);
 if (!destination || extra.length) throw new Error('Usage: node scripts/pack-local-packages.mjs <new-bundle-directory>');
 const output = resolve(destination);
 mkdirSync(output, { mode: 0o700 });
-const roots = ['@fliwright/cli', '@fliwright/vitest', '@fliwright/plugin-riverpod'];
+const roots = ['@fliwright/cli', '@fliwright/vitest', '@fliwright/plugin-riverpod', '@fliwright/target-playwright'];
 const packages = new Map(readdirSync(join(root, 'packages'), { withFileTypes: true }).filter(entry => entry.isDirectory()).flatMap(entry => {
   try {
     const directory = join(root, 'packages', entry.name);

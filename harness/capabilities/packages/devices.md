@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/devices"
 path: "packages/fliwright-devices"
-source_fingerprint: "e77c697b4fad5296eb2f6a30dc6bd98faebfeb777e5c627603910ef600e8817b"
+source_fingerprint: "04bf65180b84cf05ba0a9aebc0cd63a1fce982aacb3e1349299c482468ec24fe"
 generated: true
 ---
 

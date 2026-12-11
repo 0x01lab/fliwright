@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/test-plan"
 path: "packages/test-plan"
-source_fingerprint: "68216d4fe8b12421d3a91c6e0838e327bb1261321a7828ee0b1c9f01c672b3c3"
+source_fingerprint: "bfed38b8d92e44fde9b7e7a6644a39aea4d310e1ab0b2ab7a88da098f3e865ab"
 generated: true
 ---
 

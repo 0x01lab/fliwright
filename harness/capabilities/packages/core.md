@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "95451f1af1b5376bfdeb750443e84c5c1c11ee5c881cb36d3a03632f05878edc"
+source_fingerprint: "7380fdb935ad886891946ea0b473b29ea56832462a97b1033cca548e45631c59"
 generated: true
 ---
 
@@ -151,6 +151,8 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `CompactLogFormatter`
 - `compareDecodedPngs`
 - `compareFlowScreenshots`
+- `CompiledParityCase`
+- `compileParityCase`
 - `configureAi`
 - `confirmRecordingCheckpoint`
 - `ConsoleLogSink`
@@ -159,12 +161,14 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `createAgentFailure`
 - `createExpect`
 - `createNoopLogger`
+- `createParityReport`
 - `createRecordingCheckpointCandidate`
 - `DartCodeGenerationResult`
 - `DartCodeGenerator`
 - `DartVerificationEvidence`
 - `DecodedPng`
 - `DEFAULT_FLIWRIGHT_CONFIG`
+- `defineParityCase`
 - `defineSupportSettings`
 - `DesignQaCaptureCommandResult`
 - `DesignQaCaptureResult`
@@ -314,6 +318,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `HealingStrategy`
 - `IconSelector`
 - `InferenceEvidence`
+- `InputEvidence`
 - `invalidateStaleRecordingVerification`
 - `IOS_SIMULATOR_LOG_PATH`
 - `isActionMethod`
@@ -392,6 +397,25 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `Page`
 - `PageNavigationOptions`
 - `PageViewport`
+- `ParityCallContext`
+- `ParityCase`
+- `ParityField`
+- `ParityFieldResult`
+- `ParityFixture`
+- `ParityIssue`
+- `ParityJson`
+- `ParityObservation`
+- `ParityOpenContext`
+- `ParityOpenDiagnostics`
+- `ParityReadiness`
+- `ParityReadinessResult`
+- `ParityReport`
+- `ParityRequestDiagnostic`
+- `ParityRule`
+- `ParityStatus`
+- `ParityStep`
+- `ParityTargetContract`
+- `ParityValue`
 - `parseDartVerificationEvidence`
 - `ParsedFigmaUrl`
 - `ParsedMockRuleRouteId`
@@ -496,6 +520,8 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `RunManifest`
 - `runManifestSchema`
 - `RunnerOutcome`
+- `runParity`
+- `RunParityOptions`
 - `RunProgressEvent`
 - `RunProgressJournal`
 - `RunSession`
@@ -565,6 +591,9 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `SupportSettingsSnapshot`
 - `SupportSettingsValues`
 - `SupportSettingValue`
+- `TargetAdapter`
+- `TargetRole`
+- `TargetSession`
 - `TestDiagnosticProgress`
 - `TestResult`
 - `TestScenario`
@@ -618,6 +647,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `unregisterRunSession`
 - `validateFlow`
 - `validateJsonSchema`
+- `validateParityBindings`
 - `validateScenarioDevicePreparation`
 - `validateSelectorQuery`
 - `verifyVmServiceEndpoint`
@@ -776,6 +806,10 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/native/NativeRuntime.ts`
 - `packages/fliwright-core/src/native/index.ts`
 - `packages/fliwright-core/src/native/types.ts`
+- `packages/fliwright-core/src/parity/compare.ts`
+- `packages/fliwright-core/src/parity/compile.ts`
+- `packages/fliwright-core/src/parity/contracts.ts`
+- `packages/fliwright-core/src/parity/run.ts`
 - `packages/fliwright-core/src/runArtifacts.ts`
 - `packages/fliwright-core/src/strategies/MultiDimensionalHealingStrategy.ts`
 - `packages/fliwright-core/src/timeline/FlowRuntime.ts`

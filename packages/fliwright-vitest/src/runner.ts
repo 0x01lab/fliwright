@@ -1,3 +1,5 @@
+import { createParityReport } from '@fliwright/core';
+import type { ParityTaskMetadata } from './parity/createParityTest.js';
 import { TestRunner as VitestTestRunner } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import type { RunnerTask as Task } from 'vitest';
@@ -112,7 +114,7 @@ export function createFliwrightRunner(BaseRunner: typeof VitestTestRunner): Fliw
       }
       // Pre-skipped tasks do not reach any later runner hook.
       if (task.mode !== 'run' && task.mode !== 'queued') {
-        await this.finishAttempt(task, 'skipped');
+        await this.finishAttempt(task, 'skipped', { parityReport: false });
         await this.finalizeTask(task, 'skipped');
       }
     }
@@ -200,7 +202,8 @@ export function createFliwrightRunner(BaseRunner: typeof VitestTestRunner): Fliw
         testFile: relative(this.config.root, task.file.filepath).split('\\').join('/'),
         testPath: sourceTestPath(task),
       });
-      const context = new AttemptContext(session, runId, task.id, task.name, attemptId);
+      const parity = (task.meta as { fliwrightParity?: ParityTaskMetadata }).fliwrightParity;
+      const context = new AttemptContext(session, runId, task.id, task.name, attemptId, parity !== undefined);
       setTaskOwnershipErrorHandler(task, async error => {
         const message = session.redactReport(error instanceof Error ? error.message : String(error));
         task.result ??= { state: 'fail' };
@@ -250,7 +253,7 @@ export function createFliwrightRunner(BaseRunner: typeof VitestTestRunner): Fliw
       return record;
     }
 
-    private async finishAttempt(task: Task, status: RunnerOutcome['status']): Promise<void> {
+    private async finishAttempt(task: Task, status: RunnerOutcome['status'], options: { parityReport?: boolean } = {}): Promise<void> {
       const record = this.active.get(task.id);
       if (!record) return;
       if (record.context.beforeFinish) {
@@ -283,6 +286,34 @@ export function createFliwrightRunner(BaseRunner: typeof VitestTestRunner): Fliw
         delete (task.result as { pending?: boolean }).pending;
         record.context.recordEvidenceIssue(error);
         record.context.runnerErrors.push({ message: error instanceof Error ? error.message : String(error), phase: 'teardown' });
+      }
+      const parity = (task.meta as { fliwrightParity?: ParityTaskMetadata }).fliwrightParity;
+      const context = record.context;
+      if (parity && options.parityReport !== false && !context.parityPersistenceAttempted && status !== 'passed') {
+        const report = createParityReport({
+          runId: context.runId, testId: context.testId, attemptId: context.attemptId,
+        }, parity.definition, parity.fixture);
+        const cancelled = task.type === 'test' && task.context.signal.aborted && !context.runnerErrors.length;
+        report.status = status === 'skipped' || status === 'interrupted' || cancelled ? 'CANCELLED' : 'ERROR';
+        report.targets.candidate = {
+          kind: 'flutter',
+          issue: {
+            phase: 'prepare', status: report.status,
+            message: context.runnerErrors[0]?.message ?? task.result?.errors?.[0]?.message
+              ?? 'The test body was not entered.',
+          },
+        };
+        try { await context.writeParityReport(report); }
+        catch (error) {
+          status = 'failed';
+          const message = error instanceof Error ? error.message : String(error);
+          context.recordEvidenceIssue(error);
+          context.runnerErrors.push({ message, phase: 'teardown' });
+          task.result ??= { state: 'fail' };
+          task.result.state = 'fail';
+          delete (task.result as { pending?: boolean }).pending;
+          (task.result.errors ??= []).push({ name: 'ParityPersistenceError', message });
+        }
       }
       const result = await record.session.finish({ status, evidenceStatus: 'complete' });
       result.expectedFailure = isExpectedFailure(task);

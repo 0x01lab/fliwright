@@ -1,7 +1,7 @@
 ---
 package: "fliwright_bridge"
 path: "packages/fliwright-bridge"
-source_fingerprint: "8ddf1705df16cff980ee78e09035187b022dc9e4fdec79a8dd73d10f1a328a16"
+source_fingerprint: "6c83cff6106e076f735458c2254dd8349037af3dcda36924ff56603b883f1109"
 generated: true
 ---
 

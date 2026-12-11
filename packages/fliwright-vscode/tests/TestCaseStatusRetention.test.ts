@@ -10,7 +10,7 @@ import { createWorkspace, writeText } from './helpers/workspace.js';
 
 it.each(['pending', 'skipped', 'todo'].flatMap(status =>
   ['artifact', 'status'].map(writer => ({ status, writer })),
-))('retains sibling results after a $writer store run reports them as $status', async ({ status, writer }) => {
+))('retains sibling results and errors after a $writer store run reports them as $status', async ({ status, writer }) => {
   const workspace = await createWorkspace();
   const root = vscode.Uri.file(workspace);
   const relPath = 'tests/settings.test.ts';
@@ -74,7 +74,12 @@ it.each(['pending', 'skipped', 'todo'].flatMap(status =>
       expect(index.get(`${relPath}::${title}`)).toEqual(previous.get(`${relPath}::${title}`));
     }
     expect(index.has(`${relPath}::never run`)).toBe(false);
+    expect((await provider.getTreeItem(file)).iconPath).toMatchObject({ id: 'error' });
     expect((await provider.getTreeItem(cases[1])).iconPath).toMatchObject({ id: 'pass' });
+    expect(await provider.getTreeItem(cases[2])).toMatchObject({
+      iconPath: { id: 'error' },
+      tooltip: 'old failure',
+    });
     expect(await provider.getChildren(cases[1])).toEqual([
       expect.objectContaining({ label: 'settings visible', status: 'passed' }),
     ]);

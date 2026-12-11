@@ -26,6 +26,8 @@ type ActionResponse = {
 };
 
 type ResolveResponse = {
+  success?: boolean;
+  error?: string;
   widgets?: WidgetInfo[];
   matches?: WidgetInfo[];
   count?: number;
@@ -455,6 +457,25 @@ export class Locator {
       }),
     })) as ResolveResponse;
     return result.matches ?? result.widgets ?? [];
+  }
+
+  /** Return one widget, distinguish a missing match from a Bridge or selector error. */
+  async readUnique(options?: { visible?: 'any' | 'hitTestable' }): Promise<WidgetInfo | undefined> {
+    const selector = this.requireSelector('readUnique');
+    const result = await this.sendRequest('ext.fliwright.resolve', selector.toWireParams({
+      strict: false, limit: 2, visible: options?.visible ?? 'any',
+    })) as ResolveResponse;
+    if (result?.success !== true || result.error) {
+      throw new Error(`Could not resolve ${this.selectorString}: ${result?.error ?? 'invalid Bridge response'}`);
+    }
+    const matches = result.matches ?? result.widgets;
+    const { count } = result;
+    if (!Array.isArray(matches) || typeof count !== 'number' || !Number.isInteger(count) || count < 0
+        || matches.length !== Math.min(2, count)) {
+      throw new Error(`Invalid Bridge matches for ${this.selectorString}`);
+    }
+    if (count > 1) throw new Error(`Selector ${this.selectorString} matched ${count} widgets`);
+    return matches[0];
   }
 
   /** Fill text using a pre-resolved widget. Kept for internal form helper fast paths. */

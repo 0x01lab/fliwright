@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/plugin-riverpod"
 path: "packages/fliwright-plugin-riverpod"
-source_fingerprint: "ce475d7272900fe50bf9dabe7e86db8bcf9530c4479c82e23e76727302f685b4"
+source_fingerprint: "55aecb306f6089efa0de7a68bd9619f6461c3620f6b702c62d9048d80d16d7c0"
 generated: true
 ---
 

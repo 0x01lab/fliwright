@@ -90,6 +90,14 @@ export interface CliRunResult {
   failures?: CliFailureEntry[];
   artifacts?: CliRunArtifacts;
   timelines?: TimelineSummary[];
+  /** One entry per parity attempt. Paths are relative to the run directory. */
+  parity?: Array<{
+    testId: string;
+    attemptId: string;
+    parityStatus: import('@fliwright/core').ParityStatus;
+    reportPath: string;
+    firstDifference?: import('@fliwright/core').ParityReport['firstDifference'];
+  }>;
   agentVisibleFailures?: Array<{
     code: string;
     title: string;

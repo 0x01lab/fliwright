@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ChevronLeft, ChevronRight, CircleAlert, Pause, Play } from 'lucide-react';
 import { buildTimelineTimeAxis, orderedTimelineNodes } from '@fliwright/core/timeline';
-import type { SerializableRun, ViewerInbound, ViewerState } from './types.js';
+import type { SerializableRun, ViewerInbound, ViewerMode, ViewerState } from './types.js';
 import { vscode } from './host.js';
 import { defaultSelectionKey, deriveSelection, neighborKeys, screenshotsForNode, timelineNodeForKey } from './artifacts.js';
 import { visibleTimeline } from './treeFlatten.js';
+import { ParityView } from './components/ParityView.js';
 import { RunStatusBar } from './components/RunStatusBar.js';
 import { StepsPane } from './components/StepsPane.js';
 import { Viewport } from './components/Viewport.js';
@@ -19,10 +20,11 @@ const DEFAULT_STATE: ViewerState = {
   selectedKey: null, listMode: 'timeline', activeTab: 'details', filter: '',
   screenshotIndex: 0, screenshotMode: 'failed', zoom: 1, speed: 1,
 };
-const runIdentity = (run: SerializableRun) => `${run.runId}:${run.timeline.runId}:${run.timeline.testName}:${run.timeline.startedAt}`;
+const runIdentity = (run: SerializableRun) => `${run.screenshotBaseUrl}:${run.runId}:${run.timeline.testName}:${run.timeline.startedAt}`;
 
 export function ViewerApp(): JSX.Element {
   const [run, setRun] = useState<SerializableRun | null>(null);
+  const [mode, setMode] = useState<ViewerMode>('trace');
   const [generatingReport, setGeneratingReport] = useState(false);
   const [viewerState, setViewerState] = useState<ViewerState>(() => ({ ...DEFAULT_STATE, ...vscode.getState<ViewerState>() }));
   const identity = useRef(viewerState.runId);
@@ -39,6 +41,7 @@ export function ViewerApp(): JSX.Element {
         if (identity.current !== runIdentity(next)) {
           identity.current = runIdentity(next);
           setPlaying(false);
+          setMode(next.parity ? 'parity' : 'trace');
           setCollapsed(new Set());
           setCursorToken(token => token + 1);
           setViewerState(state => ({ ...state, runId: identity.current, selectedKey: null, screenshotIndex: 0, filter: '' }));
@@ -61,7 +64,7 @@ export function ViewerApp(): JSX.Element {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [!!run]);
+  }, [!!run, mode]);
 
   const update = (patch: Partial<ViewerState>): void => setViewerState(state => ({ ...state, ...patch }));
   const flatNodes = useMemo(() => run ? visibleTimeline(run.timeline.nodes, collapsed, viewerState.filter) : [], [run, collapsed, viewerState.filter]);
@@ -125,8 +128,11 @@ export function ViewerApp(): JSX.Element {
   };
 
   return <div className="flex h-screen flex-col">
-    <RunStatusBar run={run} generatingReport={generatingReport} onGenerateReport={() => vscode.postMessage({ type: 'generateReport' })} />
-    <ResizablePanelGroup direction="horizontal" autoSaveId="fliwright-viewer-timeline-panels" className="min-h-0 flex-1">
+    <RunStatusBar run={run} generatingReport={generatingReport} onGenerateReport={() => vscode.postMessage({ type: 'generateReport' })}
+      mode={mode} onModeChange={next => { setPlaying(false); setMode(next); }} />
+    {mode === 'parity' && run.parity
+      ? <ParityView key={runIdentity(run)} report={run.parity} screenshotBaseUrl={run.screenshotBaseUrl} />
+      : <ResizablePanelGroup direction="horizontal" autoSaveId="fliwright-viewer-timeline-panels" className="min-h-0 flex-1">
       <ResizablePanel defaultSize={20} minSize={12} maxSize={36}>
         <StepsPane run={run} mode={viewerState.listMode} flatNodes={flatNodes} orderedKeys={visibleKeys} selectedKey={selectedKey}
           collapsed={collapsed} filter={viewerState.filter} onSelect={chooseKey}
@@ -172,7 +178,7 @@ export function ViewerApp(): JSX.Element {
           </ResizablePanelGroup>
         </div>
       </ResizablePanel>
-    </ResizablePanelGroup>
+    </ResizablePanelGroup>}
   </div>;
 }
 

@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "218b9b181b3df9dff0ab7c75d13351645ace13da3c4d269235ce9ed96b2bf928"
+source_fingerprint: "cf41be34ee9592be279ad70321afb76b5d3026a60eb20843ff2ad6e1c370ab2c"
 generated: true
 ---
 

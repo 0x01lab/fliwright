@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createProgram } from '../src/index.js';
+import { createProgram, createRegistry } from '../src/index.js';
 
 describe('CLI-first product surface', () => {
+  it('leaves wallet setup to the optional Playwright package', () => {
+    expect(createProgram().commands.map(command => command.name())).not.toContain('wallet');
+    expect(createRegistry().definitions.has('wallet.setup')).toBe(false);
+  });
+
   it('exposes stable intent command groups', () => {
     const program = createProgram();
 

@@ -1,3 +1,4 @@
+import type { ParityReport, ParityStatus } from './parity/contracts.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { TimelineRecorder } from './timeline/TimelineRecorder.js';
 import { flutterInteractionKind, readFlutterInteraction } from './timeline/ScreenshotInteraction.js';
@@ -63,6 +64,7 @@ export interface RunSessionResult {
   flaky: boolean;
   /** Relative to this attempt's artifact directory. */
   failureContextPath?: string;
+  parity?: { status: ParityStatus; reportPath: string; firstDifference?: ParityReport['firstDifference'] };
   /** Append-only progress journal, relative to this attempt's directory. */
   eventsPath?: string;
   /** Written only after the runner has resolved retries and expected-failure semantics. */
@@ -112,6 +114,7 @@ export class RunSession {
   private endpointLease?: { manager: Pick<EndpointLeaseManager, 'run'>; endpoint: string };
   private counter = 0;
   private finished = false;
+  private parity?: RunSessionResult['parity'];
   private persistProgress?: (result: RunSessionResult) => Promise<void>;
   private readonly persistenceIssues = new Set<string>();
 
@@ -324,6 +327,13 @@ export class RunSession {
     }
   }
 
+  /** Publish the index after the attempt-owned parity report has been written. */
+  async publishParity(summary: NonNullable<RunSessionResult['parity']>): Promise<void> {
+    if (this.finished) throw new Error('RunSession is already finished.');
+    this.parity = summary;
+    await this.flushProgress();
+  }
+
   async finish(outcome: RunnerOutcome): Promise<RunSessionResult> {
     if (this.finished) throw new Error('RunSession is already finished.');
     this.finished = true;
@@ -356,6 +366,7 @@ export class RunSession {
       expectedFailure: false,
       flaky: false,
       evidenceStatus,
+      ...(this.parity ? { parity: this.parity } : {}),
       ...(this.persistenceIssues.size ? { evidenceIssues: [...this.persistenceIssues] } : {}),
       operations: (this.recordingEnabled ? this.operations : []).map((operation) => ({ ...operation,
         ...(operation.error === undefined ? {} : { error: serializeError(this.redactReport(operation.error)) }),
