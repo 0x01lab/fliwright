@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cli"
 path: "packages/fliwright-cli"
-source_fingerprint: "9882f533c60667059c433753bf230759166df2e6925d29d3692e90fe2214b4b9"
+source_fingerprint: "6b72c4972a9f821cb00854a0cd4b804ba35590d47e4b421c574c15cf248f7b9c"
 generated: true
 ---
 
@@ -63,6 +63,7 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 
 ## CLI Commands
 
+- `app-discover`
 - `app-inspect`
 - `app`
 - `artifact-query`
@@ -104,12 +105,14 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `packages/fliwright-cli/src/RecordingReplay.ts`
 - `packages/fliwright-cli/src/ReleaseReview.ts`
 - `packages/fliwright-cli/src/ReportProjectIcon.ts`
+- `packages/fliwright-cli/src/RunWithManagedApp.ts`
 - `packages/fliwright-cli/src/VitestProgress.ts`
 - `packages/fliwright-cli/src/artifacts.ts`
 - `packages/fliwright-cli/src/capabilities/form.ts`
 - `packages/fliwright-cli/src/capabilities/interaction.ts`
 - `packages/fliwright-cli/src/capabilities/session.ts`
 - `packages/fliwright-cli/src/catalog.ts`
+- `packages/fliwright-cli/src/commands/app-discover.ts`
 - `packages/fliwright-cli/src/commands/app-inspect.ts`
 - `packages/fliwright-cli/src/commands/app.ts`
 - `packages/fliwright-cli/src/commands/artifact-query.ts`

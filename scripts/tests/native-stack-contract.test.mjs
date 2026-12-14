@@ -16,6 +16,14 @@ test('native governance checks imported frameworks, source roster, dependency ma
     const stack = { nativeProjects: { runners: { sources: ['Runner.swift'], project: 'Runner.xcodeproj/project.pbxproj',
       schemes: [], allowedImports: ['XCTest', 'Foundation'], requiredBuildSettings: { SWIFT_VERSION: '5.0', CODE_SIGNING_ALLOWED: 'NO' } } } };
     assert.deepEqual(validateNativeStack(root, stack), []);
+    const settings = 'SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO;';
+    writeFileSync(project, `${settings} PBXFileReference; explicitFileType = wrapper.application; path = Studio.app;`);
+    assert.deepEqual(validateNativeStack(root, stack), []);
+    for (const extension of ['a', 'framework', 'xcframework']) {
+      writeFileSync(project, `${settings} PBXFileReference; path = "Library.${extension}";`);
+      assert.match(validateNativeStack(root, stack).join('\n'), /external dependencies/);
+    }
+    writeFileSync(project, settings);
     writeFileSync(source, 'import Appium\n');
     assert.match(validateNativeStack(root, stack).join('\n'), /Appium/);
     writeFileSync(source, 'import XCTest\n');

@@ -341,6 +341,18 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
 
+  packages/fliwright-studio-host:
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
+
   packages/fliwright-target-playwright:
     dependencies:
       '@fliwright/core':

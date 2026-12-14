@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "cf41be34ee9592be279ad70321afb76b5d3026a60eb20843ff2ad6e1c370ab2c"
+source_fingerprint: "4cb42185d1b9a350da47da9ae72ac528aac6983aab9858cfe2eeec0248d47859"
 generated: true
 ---
 
@@ -93,6 +93,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/test-plan-migration.ts`
 - `packages/fliwright-cloud/src/test-plan-routes.ts`
 - `packages/fliwright-cloud/src/web/BranchCatalogCases.tsx`
+- `packages/fliwright-cloud/src/web/CaseDeck.tsx`
 - `packages/fliwright-cloud/src/web/Devices.tsx`
 - `packages/fliwright-cloud/src/web/ListCard.tsx`
 - `packages/fliwright-cloud/src/web/ListTable.tsx`
@@ -103,6 +104,9 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/Projects.tsx`
 - `packages/fliwright-cloud/src/web/QueueBoard.tsx`
 - `packages/fliwright-cloud/src/web/Replay.tsx`
+- `packages/fliwright-cloud/src/web/RequestActivity.tsx`
+- `packages/fliwright-cloud/src/web/RequestMonitor.tsx`
+- `packages/fliwright-cloud/src/web/RequestPhases.tsx`
 - `packages/fliwright-cloud/src/web/RequestSubmission.tsx`
 - `packages/fliwright-cloud/src/web/ScenarioBuilder.tsx`
 - `packages/fliwright-cloud/src/web/TestBoard.tsx`
@@ -149,10 +153,13 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/project-identity.ts`
 - `packages/fliwright-cloud/src/web/query.tsx`
 - `packages/fliwright-cloud/src/web/replay-model.ts`
+- `packages/fliwright-cloud/src/web/request-activity.ts`
 - `packages/fliwright-cloud/src/web/scenario-builder.ts`
 - `packages/fliwright-cloud/src/web/ui.tsx`
+- `packages/fliwright-cloud/src/web/useRequestEvents.ts`
 - `packages/fliwright-cloud/src/web/webmcp-page-context.ts`
 - `packages/fliwright-cloud/src/web/webmcp.ts`
+- `packages/fliwright-cloud/src/web/worker-timeline-labels.ts`
 - `packages/fliwright-cloud/src/webmcp-contracts.ts`
 - `packages/fliwright-cloud/src/webmcp-routes.ts`
 - `packages/fliwright-cloud/src/worker-control.ts`
