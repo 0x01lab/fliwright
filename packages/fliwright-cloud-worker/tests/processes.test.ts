@@ -1,6 +1,6 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, appendFileSync, existsSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stopOwnedProcesses, createLogTail, spawnExecution } from '../src/processes.js';
@@ -32,6 +32,28 @@ afterEach(() =>
     .splice(0)
     .reverse()
     .forEach((f) => f()),
+);
+it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
+  'clears a reset journal from before host boot when its PID belongs to an inaccessible group',
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'cloud-stale-reset-'));
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+    const journal = join(root, 'process.json');
+    const pid = 481;
+    writeFileSync(journal, JSON.stringify({ pid, start: 'Thu Dec  3 18:13:47 2026' }));
+    utimesSync(journal, 1, 1);
+    const denied = Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw denied; });
+    cleanup.push(() => kill.mockRestore());
+
+    await stopOwnedProcesses(root);
+    expect(existsSync(journal)).toBe(false);
+    expect(kill.mock.calls.every(([target, signal]) => target === -pid && signal === 0)).toBe(true);
+
+    writeFileSync(journal, JSON.stringify({ pid, start: 'unverified current-boot process' }));
+    await expect(stopOwnedProcesses(root)).rejects.toBe(denied);
+    expect(existsSync(journal)).toBe(true);
+  },
 );
 it.skipIf(process.platform === 'win32')(
   'stops the owned group and refuses a reused process identity',
@@ -75,6 +97,7 @@ it.skipIf(process.platform === 'win32')(
     );
     await stopOwnedProcesses(root);
     expect(() => process.kill(child.pid!, 0)).toThrow();
+    expect(existsSync(join(root, 'process.json'))).toBe(false);
   },
 );
 

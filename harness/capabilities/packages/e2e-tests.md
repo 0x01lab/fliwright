@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/e2e-tests"
 path: "e2e"
-source_fingerprint: "3462e8741acb63c0e00728a5e9918fd4c52c17001baf8c329c5842f3fec66bec"
+source_fingerprint: "ffc30e679352b5fe931fa9d4f94557b4e2f73c9b1fe84782977e960c81e2fdf9"
 generated: true
 ---
 

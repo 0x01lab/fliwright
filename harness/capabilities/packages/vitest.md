@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/vitest"
 path: "packages/fliwright-vitest"
-source_fingerprint: "3f1465a05d5e69a91ae98a401b585e087fa35dbcd952c70aff4e55ec83332511"
+source_fingerprint: "a3a8564f565a3c44eefac546cdd00ccf30c64f3950627377bac628795f77c6b9"
 generated: true
 ---
 

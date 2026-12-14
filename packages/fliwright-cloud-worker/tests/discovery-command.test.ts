@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   mkdtempSync,
+  mkdirSync,
   rmSync,
   readdirSync,
   readFileSync,
@@ -11,6 +12,7 @@ import {
   writeFileSync,
   symlinkSync,
   statSync,
+  utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,6 +115,17 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
           return next(specifier, context);
         }});`,
       );
+      const testStaleReset = command === 'host' && ['darwin', 'linux'].includes(process.platform);
+      const reusedPid = 2_000_000_000;
+      if (testStaleReset) {
+        writeFileSync(join(root, 'stale-reset.mjs'), `
+          const kill = process.kill.bind(process);
+          process.kill = (pid, signal) => {
+            if (pid === -${reusedPid} && signal === 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+            return kill(pid, signal);
+          };
+        `);
+      }
       expect(
         execFileSync(
           process.execPath,
@@ -190,6 +203,7 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
         [
           '--import',
           join(root, 'isolate.mjs'),
+          ...(testStaleReset ? ['--import', join(root, 'stale-reset.mjs')] : []),
           join(root, 'main.js'),
           command === 'host' ? 'run' : command,
           config,
@@ -258,13 +272,34 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
         expect(store.slot('host', slotId)?.state).toBe('quarantined');
         const lock = join(root, 'runtime', 'slots', slotId, 'slot.lock');
         expect(existsSync(lock)).toBe(true);
+        const resetDir = join(root, 'runtime', 'slots', slotId, 'reset');
+        const resetJournal = join(resetDir, 'process.json');
+        const seedPreviousBoot = () => {
+          writeFileSync(resetJournal, JSON.stringify({ pid: reusedPid, start: 'prior boot' }));
+          utimesSync(resetJournal, 1, 1);
+        };
+        if (testStaleReset) seedPreviousBoot();
         writeFileSync(resetGate, '');
         await recover();
         await vi.waitFor(async () => expect(await status()).toMatchObject({ slotRecoveries: { [slotId]: { state: 'succeeded' } } }), { timeout: 5000 });
         expect(readFileSync(resetMarker, 'utf8')).toBe('sim-uuid');
-        expect(existsSync(lock)).toBe(false);
+        expect(existsSync(resetJournal)).toBe(false);
         expect(store.slot('host', slotId)?.state).toBe('idle');
-        await vi.waitFor(() => expect(store.getDevice(sim.id).ready).toBe(true));
+        await vi.waitFor(() => {
+          expect(existsSync(lock)).toBe(false);
+          expect(store.getDevice(sim.id).ready).toBe(true);
+        });
+        if (testStaleReset) {
+          seedPreviousBoot();
+          // The full Worker claims this request. The fixture has no installed catalog.
+          const next = store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'admin', 'after-recovery');
+          await vi.waitFor(() => {
+            expect(store.getRequest(next.id)).toMatchObject({ attempts: 1, state: 'infrastructure_failed' });
+            expect(store.slot('host', slotId)?.state).toBe('idle');
+            expect(existsSync(resetJournal)).toBe(false);
+            expect(existsSync(lock)).toBe(false);
+          }, { timeout: 5000 });
+        }
       }
       const exited = once(child, 'exit');
       child.kill('SIGTERM');

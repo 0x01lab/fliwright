@@ -118,6 +118,14 @@
         "@types/ws": "^8.5.10"
       }
     },
+    "packages/fliwright-studio-host/package.json": {
+      "engines": { "node": ">=22.12.0" },
+      "devDependencies": {
+        "@types/node": "^26.0.1",
+        "typescript": "^5.5.0",
+        "vitest": "5.0.5"
+      }
+    },
     "packages/fliwright-vscode/package.json": {
       "engines": {
         "vscode": "^1.90.0"
@@ -406,6 +414,44 @@
     }
   },
   "nativeProjects": {
+    "studio/macos": {
+      "sources": [
+        "Sources/StudioApp/StudioApp.swift",
+        "Sources/Shell/ProjectShell.swift",
+        "Sources/Shell/MapActions.swift",
+        "Sources/Shell/AppMapNavigator.swift",
+        "Sources/Shell/ProjectWindow.swift",
+        "Sources/Shell/Inspector.swift",
+        "Sources/Canvas/CanvasLayout.swift",
+        "Sources/Canvas/CanvasAutoLayout.swift",
+        "Sources/Canvas/CanvasRenderer.swift",
+        "Sources/Canvas/CanvasTextures.swift",
+        "Sources/Canvas/MetalCanvas.swift",
+        "Sources/Canvas/InteractionLayer.swift",
+        "Sources/Canvas/DiscoveryPreview.swift",
+        "Sources/StudioContracts/MapContracts.swift",
+        "Sources/StudioContracts/HostContracts.swift",
+        "Sources/StudioContracts/OfflineMap.swift",
+        "Tests/StudioContractsTests.swift",
+        "Tests/ProjectShellTests.swift",
+        "Tests/CanvasTests.swift",
+        "Tests/CanvasRenderingTests.swift"
+      ],
+      "project": "Studio.xcodeproj/project.pbxproj",
+      "schemes": ["Studio.xcodeproj/xcshareddata/xcschemes/Studio.xcscheme"],
+      "allowedImports": ["AppKit", "Foundation", "Metal", "MetalKit", "SwiftUI", "StudioApp", "XCTest"],
+      "requiredBuildSettings": {
+        "SWIFT_VERSION": "6.0",
+        "MACOSX_DEPLOYMENT_TARGET": "14.0",
+        "SDKROOT": "macosx",
+        "SUPPORTED_PLATFORMS": "macosx"
+      },
+      "validatedToolchain": {
+        "xcode": "26.6",
+        "macOSSDK": "26.5",
+        "bundledNode": "26.3.0"
+      }
+    },
     "packages/fliwright-native/runners/ios": {
       "sources": [
         "FliwrightRunner.swift",

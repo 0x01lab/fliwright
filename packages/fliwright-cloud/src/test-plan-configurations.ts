@@ -1,5 +1,24 @@
 import type { TestCatalog } from '@fliwright/cloud-protocol';
-import type { PlannedCheck } from './PlanScope.js';
+import type { PlannedCheck, PlanRevision } from './PlanScope.js';
+
+export function cycleScope(plan: PlanRevision, scope?: 'catalog' | 'plan') {
+  const fullCatalog = Boolean(plan.branch && scope !== 'plan');
+  const checks = fullCatalog ? plan.checks.filter(check => check.sources.some(source => source.kind !== 'regression')) : plan.checks;
+  const active = configurationsWithChecks(checks);
+  const configurations = fullCatalog ? plan.configurations : plan.configurations.filter(config => active.has(config.id));
+  const requiredCatalogs = fullCatalog ? new Set(configurations.map(config => config.id)) : configurationsRequiringCatalog(checks);
+  return { fullCatalog, checks, configurations, requiredCatalogs };
+}
+
+export function catalogCases(catalog: TestCatalog) {
+  const cases = new Map<string, { suite: string; entry: TestCatalog['suites'][number]['cases'][number] }>();
+  for (const suite of catalog.suites) {
+    for (const entry of suite.cases) {
+      if (!cases.has(entry.caseId)) cases.set(entry.caseId, { suite: suite.id, entry });
+    }
+  }
+  return cases;
+}
 
 export function configurationsWithChecks(checks: PlannedCheck[]) {
   return new Set(checks.map(check => check.configurationId));
@@ -16,7 +35,7 @@ export interface ResolvedCheck {
   issue?: string;
 }
 
-export function resolvePlanCheck(check: PlannedCheck, catalog?: TestCatalog): ResolvedCheck {
+export function resolvePlanCheck(check: Pick<PlannedCheck, 'id' | 'method' | 'binding'>, catalog?: TestCatalog): ResolvedCheck {
   if (check.method === 'manual') return { id: check.id };
   const binding = check.binding;
   if (!binding) return { id: check.id, issue: 'No automated test binding' };

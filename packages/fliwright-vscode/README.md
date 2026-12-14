@@ -84,6 +84,57 @@ not invalidate the cache, and completed runs refresh statuses without collecting
 again. Refresh cancels pending work, and each batch has a 30-second deadline. Failures appear below the file and in the
 **Fliwright** output channel. Use the file's Refresh action to retry.
 
+### Test app lifecycle
+
+Tests view, CodeLens, and workspace test runs use the same workspace settings.
+Connect the extension to the running Flutter VM Service before running an app
+test with `attach`. After the test runner saves its evidence, the extension
+resets the app using that connection. If the connection has since changed,
+the extension skips the reset. A reset error appears in a separate warning,
+and the Run Viewer retains the test outcome and evidence.
+
+| `fliwright.testAppStart` | `fliwright.testAppFinish` | Behavior |
+| --- | --- | --- |
+| `attach` | `default` or `reset-home` | Reuse the connected app and return to its home route. |
+| `attach` | `keep-alive` | Reuse the connected app and leave it on the final screen. |
+| `build-install` | `default` or `stop-app` | Build, install and start the app, then stop that launch. |
+| `build-install` | `reset-home` or `keep-alive` | Retain the launched app and connect the editor to its VM Service. `reset-home` also returns it to the configured home route. |
+| `fixture` | Fixture-defined | Let the test fixture acquire and clean up its own app. |
+
+To keep the default attached workflow and set the app's home route to `/home`,
+add this to `.vscode/settings.json`.
+
+```json
+{
+  "fliwright.testAppHomeRoute": "/home"
+}
+```
+
+This workspace configuration builds a test entrypoint for each run and
+returns the launched app to `/home` afterward. Set `fliwright.testAppDeviceId`
+locally if the extension cannot identify the device from the connected Flutter
+debug session.
+
+```json
+{
+  "fliwright.testAppStart": "build-install",
+  "fliwright.testAppFinish": "reset-home",
+  "fliwright.testAppTarget": "test_driver/fliwright_app.dart",
+  "fliwright.testAppHomeRoute": "/home"
+}
+```
+
+Set `fliwright.testAppDeviceId` for `build-install` and device-specific fixtures,
+or use the device associated with the connected Flutter debug session. The home
+route defaults to `/` and the managed Flutter entrypoint defaults to `lib/main.dart`.
+Pass Flutter launch options such as `--flavor` through `fliwright.testAppFlutterArgs`.
+A retained managed launch stays available until
+the next managed launch or until VS Code unloads the extension. Managed native
+Android emulator installations require `stop-app`. **Record After Test** uses
+the connected app and preserves the final screen for recording.
+
+### Test reports
+
 Right-click a test case and select **Fliwright: Generate Test Report** to create
 an offline HTML report from saved results. Select the run and output file; the
 report includes all tests in that run and opens in your browser. This does not

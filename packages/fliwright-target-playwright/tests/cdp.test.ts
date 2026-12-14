@@ -11,7 +11,10 @@ const { connectOverCDP, launch, spawnChrome } = vi.hoisted(() => ({
 vi.mock('playwright-core', () => ({
   chromium: { connectOverCDP, launch },
 }));
-vi.mock('node:child_process', () => ({ spawn: spawnChrome }));
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+  spawn: spawnChrome,
+}));
 
 import { createPlaywrightTarget, probePlaywrightBrowser } from '../src/index.js';
 

@@ -57,9 +57,10 @@ export function DetailTabs(props: DetailTabsProps): JSX.Element {
             );
           })}
         </TabsList>
-        {!selection ? (
+        {!selection && activeTab !== 'logs' && (
           <div className="px-3 py-2 text-muted-foreground">Select a step to view details.</div>
-        ) : (
+        )}
+        {selection && (
           <>
             <TabsContent value="details" className="px-2 py-2">
               <DetailsTab selection={selection} onOpenSource={props.onOpenSource} />
@@ -67,14 +68,14 @@ export function DetailTabs(props: DetailTabsProps): JSX.Element {
             <TabsContent value="error" className="px-2 py-2">
               <ErrorTab selection={selection} onCopy={props.onCopy} onOpenSource={props.onOpenSource} />
             </TabsContent>
-            <TabsContent value="logs" className="px-2 py-2">
-              <LogsTab run={props.run} selection={selection} />
-            </TabsContent>
             <TabsContent value="widgetTree" className="p-0">
-              <WidgetTreeTab selection={selection} />
+              <WidgetTreeTab selection={selection} evidenceId={props.run.screenshotBaseUrl} />
             </TabsContent>
           </>
         )}
+        <TabsContent value="logs" className="px-2 py-2">
+          <LogsTab run={props.run} selection={selection} />
+        </TabsContent>
       </Tabs>
     </div>
   );

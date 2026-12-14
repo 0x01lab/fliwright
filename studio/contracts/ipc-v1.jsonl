@@ -1,0 +1,3 @@
+{"jsonrpc":"2.0","id":"hello-1","method":"host.hello","params":{"protocolVersion":1,"capabilities":[]}}
+{"jsonrpc":"2.0","id":"hello-1","result":{"protocolVersion":1,"capabilities":[],"instanceId":"host-01"}}
+{"jsonrpc":"2.0","method":"task.event","params":{"projectId":"demo","taskId":"explore-01","runId":"run-01","seq":7,"state":"running","kind":"observation","artifactRef":"obs-07"}}

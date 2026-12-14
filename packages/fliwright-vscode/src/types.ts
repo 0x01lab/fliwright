@@ -11,7 +11,6 @@ export interface ExtensionConfig {
   vmServiceUrl: string | null;
   autoDiscoverVmService: boolean;
   testGlob: string;
-  runner: 'vitest' | 'cli';
   screenshotMode: 'file' | 'base64' | 'off';
   failureContextDir: string;
   formRulesDir: string;
@@ -284,6 +283,7 @@ export interface TestCaseResult {
 export interface RunResult {
   /** Canonical run identity supplied by an integrated runner. */
   runId?: string;
+  status?: TestCaseResult['status'];
   runnerErrors?: RunError[];
   passed: boolean;
   totalTests: number;

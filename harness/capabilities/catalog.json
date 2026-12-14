@@ -42,12 +42,14 @@
         "packages/fliwright-cli/src/RecordingReplay.ts",
         "packages/fliwright-cli/src/ReleaseReview.ts",
         "packages/fliwright-cli/src/ReportProjectIcon.ts",
+        "packages/fliwright-cli/src/RunWithManagedApp.ts",
         "packages/fliwright-cli/src/VitestProgress.ts",
         "packages/fliwright-cli/src/artifacts.ts",
         "packages/fliwright-cli/src/capabilities/form.ts",
         "packages/fliwright-cli/src/capabilities/interaction.ts",
         "packages/fliwright-cli/src/capabilities/session.ts",
         "packages/fliwright-cli/src/catalog.ts",
+        "packages/fliwright-cli/src/commands/app-discover.ts",
         "packages/fliwright-cli/src/commands/app-inspect.ts",
         "packages/fliwright-cli/src/commands/app.ts",
         "packages/fliwright-cli/src/commands/artifact-query.ts",
@@ -106,6 +108,7 @@
         "fliwright"
       ],
       "cliCommands": [
+        "app-discover",
         "app-inspect",
         "app",
         "artifact-query",
@@ -128,7 +131,7 @@
         "interaction",
         "session"
       ],
-      "sourceFingerprint": "9882f533c60667059c433753bf230759166df2e6925d29d3692e90fe2214b4b9"
+      "sourceFingerprint": "6b72c4972a9f821cb00854a0cd4b804ba35590d47e4b421c574c15cf248f7b9c"
     },
     {
       "name": "@fliwright/cloud",
@@ -187,6 +190,7 @@
         "packages/fliwright-cloud/src/test-plan-migration.ts",
         "packages/fliwright-cloud/src/test-plan-routes.ts",
         "packages/fliwright-cloud/src/web/BranchCatalogCases.tsx",
+        "packages/fliwright-cloud/src/web/CaseDeck.tsx",
         "packages/fliwright-cloud/src/web/Devices.tsx",
         "packages/fliwright-cloud/src/web/ListCard.tsx",
         "packages/fliwright-cloud/src/web/ListTable.tsx",
@@ -197,6 +201,9 @@
         "packages/fliwright-cloud/src/web/Projects.tsx",
         "packages/fliwright-cloud/src/web/QueueBoard.tsx",
         "packages/fliwright-cloud/src/web/Replay.tsx",
+        "packages/fliwright-cloud/src/web/RequestActivity.tsx",
+        "packages/fliwright-cloud/src/web/RequestMonitor.tsx",
+        "packages/fliwright-cloud/src/web/RequestPhases.tsx",
         "packages/fliwright-cloud/src/web/RequestSubmission.tsx",
         "packages/fliwright-cloud/src/web/ScenarioBuilder.tsx",
         "packages/fliwright-cloud/src/web/TestBoard.tsx",
@@ -243,10 +250,13 @@
         "packages/fliwright-cloud/src/web/project-identity.ts",
         "packages/fliwright-cloud/src/web/query.tsx",
         "packages/fliwright-cloud/src/web/replay-model.ts",
+        "packages/fliwright-cloud/src/web/request-activity.ts",
         "packages/fliwright-cloud/src/web/scenario-builder.ts",
         "packages/fliwright-cloud/src/web/ui.tsx",
+        "packages/fliwright-cloud/src/web/useRequestEvents.ts",
         "packages/fliwright-cloud/src/web/webmcp-page-context.ts",
         "packages/fliwright-cloud/src/web/webmcp.ts",
+        "packages/fliwright-cloud/src/web/worker-timeline-labels.ts",
         "packages/fliwright-cloud/src/webmcp-contracts.ts",
         "packages/fliwright-cloud/src/webmcp-routes.ts",
         "packages/fliwright-cloud/src/worker-control.ts"
@@ -272,7 +282,7 @@
       "binaryEntrypoints": [
         "fliwright-cloud"
       ],
-      "sourceFingerprint": "cf41be34ee9592be279ad70321afb76b5d3026a60eb20843ff2ad6e1c370ab2c"
+      "sourceFingerprint": "4cb42185d1b9a350da47da9ae72ac528aac6983aab9858cfe2eeec0248d47859"
     },
     {
       "name": "@fliwright/cloud-protocol",
@@ -314,7 +324,7 @@
         "./secure-files"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "4495fad807b2aae46a9d453bf743d626caee4fc1593becc8f24788e459ffe15a"
+      "sourceFingerprint": "d290d977174393b5bd71b31938a23e40fbceccb3c3033a3a711f8872b822d941"
     },
     {
       "name": "@fliwright/cloud-worker",
@@ -402,7 +412,7 @@
       "binaryEntrypoints": [
         "fliwright-worker"
       ],
-      "sourceFingerprint": "9ff1528e81e972f91b432b3ff290d16bc556e0d0094b700971d32d29765e5899"
+      "sourceFingerprint": "544ca85ebf6f48b845a2e25fc7bb8882490508c8953855194861fa166ef9b9bf"
     },
     {
       "name": "@fliwright/core",
@@ -430,6 +440,10 @@
         "packages/fliwright-core/src/CodeGenerator.ts",
         "packages/fliwright-core/src/DartCodeGenerator.ts",
         "packages/fliwright-core/src/DesignQaClient.ts",
+        "packages/fliwright-core/src/DiscoverInteractions.ts",
+        "packages/fliwright-core/src/DiscoveryContracts.ts",
+        "packages/fliwright-core/src/DiscoveryOverlay.ts",
+        "packages/fliwright-core/src/DiscoveryStore.ts",
         "packages/fliwright-core/src/Driver.ts",
         "packages/fliwright-core/src/EndpointLease.ts",
         "packages/fliwright-core/src/EventAggregator.ts",
@@ -440,6 +454,7 @@
         "packages/fliwright-core/src/FormDataDsl.ts",
         "packages/fliwright-core/src/FormHelper.ts",
         "packages/fliwright-core/src/JsonRuleLoader.ts",
+        "packages/fliwright-core/src/LivingAppMap.ts",
         "packages/fliwright-core/src/Locator.ts",
         "packages/fliwright-core/src/ManagedAppLifecycle.ts",
         "packages/fliwright-core/src/MockManager.ts",
@@ -560,6 +575,8 @@
         "packages/fliwright-core/src/wire-protocol.ts"
       ],
       "publicExports": [
+        "ActionAvailability",
+        "ActionSpec",
         "ActivateMockRule",
         "ActivateMockRulesOptions",
         "AgentDiagnosis",
@@ -613,6 +630,21 @@
         "AppInstance",
         "applyDartVerification",
         "applyFlowCleanPlan",
+        "AppMap",
+        "AppMapChange",
+        "AppMapContext",
+        "appMapContextKey",
+        "AppMapEntity",
+        "appMapEntityRevision",
+        "AppMapEvidence",
+        "AppMapEvidenceContext",
+        "AppMapEvidenceRecord",
+        "AppMapFileDiff",
+        "AppMapLifecycle",
+        "appMapRevision",
+        "AppMapSurface",
+        "AppMapVersion",
+        "AppMapView",
         "AppSnapshot",
         "Assertion",
         "AssertionError",
@@ -634,6 +666,7 @@
         "BiometricTestOptions",
         "BiometricTestStatus",
         "BiometricWaitOptions",
+        "BranchCandidate",
         "BridgeContext",
         "BridgeQuery",
         "BridgeQueryMatch",
@@ -656,6 +689,7 @@
         "CameraTestControllerOptions",
         "CameraTestResult",
         "CameraTestStatus",
+        "captureDiscoveryScreenshot",
         "captureFigmaReviewScreenshots",
         "captureRecording",
         "ChangeSetFile",
@@ -710,6 +744,27 @@
         "DevAssistTrace",
         "DevAssistTraceStore",
         "DevAssistTraceStoreOptions",
+        "DiscoveredAction",
+        "DiscoveredTarget",
+        "discoverInteractions",
+        "DiscoveryActionKind",
+        "discoveryArtifactRef",
+        "DiscoveryArtifactRef",
+        "DiscoveryCapability",
+        "DiscoveryCatalog",
+        "DiscoveryMode",
+        "DiscoveryObservation",
+        "DiscoveryOverlay",
+        "DiscoveryOverlaySnapshot",
+        "DiscoveryProtocolError",
+        "DiscoveryTask",
+        "DiscoveryTaskError",
+        "DiscoveryTaskRequest",
+        "DiscoveryTaskResult",
+        "DiscoveryTaskSnapshot",
+        "DiscoveryTaskState",
+        "DiscoveryTrace",
+        "DiscoveryWorkspace",
         "DriverOptions",
         "EndpointLease",
         "EndpointLeaseManager",
@@ -842,6 +897,9 @@
         "IconSelector",
         "InferenceEvidence",
         "InputEvidence",
+        "InteractionAttempt",
+        "InteractionDiscovery",
+        "InteractionTarget",
         "invalidateStaleRecordingVerification",
         "IOS_SIMULATOR_LOG_PATH",
         "isActionMethod",
@@ -912,11 +970,19 @@
         "normalizeLogError",
         "normalizeMockEndpointConfig",
         "normalizeVmServiceUrl",
+        "ObservationContext",
+        "ObservationFrame",
+        "observationScreenshotStatus",
+        "ObservedTransition",
         "openRecordingCapture",
         "OperationDescriptor",
         "OperationKind",
         "OperationOutcome",
         "orderedTimelineNodes",
+        "OverlayApplied",
+        "OverlayBlockReason",
+        "OverlayEntry",
+        "OverlayPreview",
         "Page",
         "PageNavigationOptions",
         "PageViewport",
@@ -960,6 +1026,7 @@
         "prepareScenarioDevice",
         "PrettyLogFormatter",
         "PrettyLogFormatterOptions",
+        "projectObservedTransitions",
         "projectRunsRoot",
         "projectRunsRootCandidates",
         "ProjectRunsRootResult",
@@ -971,6 +1038,7 @@
         "PullToRefreshResult",
         "RawFlowCleanPlan",
         "RawInputEvent",
+        "readDiscoveryWorkspace",
         "ReadEventsResult",
         "readFliwrightEnvironment",
         "readManagedAppControl",
@@ -1057,6 +1125,8 @@
         "SafeRepairAction",
         "sanitizeFlowFileId",
         "sanitizeProjectPathName",
+        "SavedDiscovery",
+        "saveDiscovery",
         "saveSupportSettings",
         "ScenarioAppLayer",
         "ScenarioApplicationReport",
@@ -1094,6 +1164,7 @@
         "SelfHealingEngine",
         "SemanticInferrer",
         "SemanticType",
+        "serializeAppMap",
         "serializeSelectorQuery",
         "setConnectorDebugLog",
         "SkillRegistry",
@@ -1115,6 +1186,7 @@
         "SupportSettingsValues",
         "SupportSettingValue",
         "TargetAdapter",
+        "TargetObservation",
         "TargetRole",
         "TargetSession",
         "TestDiagnosticProgress",
@@ -1168,6 +1240,7 @@
         "TraceStep",
         "TraceStore",
         "unregisterRunSession",
+        "updateAppMapEvidence",
         "validateFlow",
         "validateJsonSchema",
         "validateParityBindings",
@@ -1213,7 +1286,7 @@
         "./timeline"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "7380fdb935ad886891946ea0b473b29ea56832462a97b1033cca548e45631c59"
+      "sourceFingerprint": "2033fc4296c36388075566d81047b9d5c3780988b62d75e2b5b92be4e678b380"
     },
     {
       "name": "@fliwright/devices",
@@ -1253,7 +1326,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "04bf65180b84cf05ba0a9aebc0cd63a1fce982aacb3e1349299c482468ec24fe"
+      "sourceFingerprint": "5d80fcd64faf186106beca55e635f2116e6e758aa8088b3a54df82a6f7a551ff"
     },
     {
       "name": "@fliwright/e2e-tests",
@@ -1297,7 +1370,7 @@
       "publicExports": [],
       "packageEntrypoints": [],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "3462e8741acb63c0e00728a5e9918fd4c52c17001baf8c329c5842f3fec66bec"
+      "sourceFingerprint": "ffc30e679352b5fe931fa9d4f94557b4e2f73c9b1fe84782977e960c81e2fdf9"
     },
     {
       "name": "@fliwright/native",
@@ -1405,7 +1478,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "b214d5801c0a138cd466eafd4006ab980421f0bc9b9bda052f468a6c38b07775"
+      "sourceFingerprint": "8579e930ab5abf2f5c770338f2b27bb10a952f895e7405f35e20cdc9ecd5d9dc"
     },
     {
       "name": "@fliwright/plugin-riverpod",
@@ -1436,7 +1509,41 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "55aecb306f6089efa0de7a68bd9619f6461c3620f6b702c62d9048d80d16d7c0"
+      "sourceFingerprint": "2b61849145a4ce0db3af03a2d6bf97ec66e5cf795ea9fb3bda577ced34971cb3"
+    },
+    {
+      "name": "@fliwright/studio-host",
+      "path": "packages/fliwright-studio-host",
+      "kind": "typescript",
+      "responsibility": "Serve the Studio desktop coordinator over a local socket and own project-scoped runtime orchestration.",
+      "doesNotOwn": [
+        "macOS UI and rendering",
+        "device drivers",
+        "Flutter instrumentation",
+        "Cloud scheduling"
+      ],
+      "mayDependOn": [],
+      "ownedCapabilities": [
+        "Studio local runtime IPC"
+      ],
+      "sourceFiles": [
+        "packages/fliwright-studio-host/src/index.ts",
+        "packages/fliwright-studio-host/src/ipc/protocol.ts",
+        "packages/fliwright-studio-host/src/ipc/server.ts",
+        "packages/fliwright-studio-host/src/main.ts"
+      ],
+      "publicExports": [
+        "createHost",
+        "Hello",
+        "protocolVersion",
+        "TaskEvent",
+        "Welcome"
+      ],
+      "packageEntrypoints": [
+        "."
+      ],
+      "binaryEntrypoints": [],
+      "sourceFingerprint": "1878d27f07a1dcfecff6bc5897e50ff482b99c7a4e4b095deb9331f65bfb3724"
     },
     {
       "name": "@fliwright/target-playwright",
@@ -1482,7 +1589,7 @@
       "binaryEntrypoints": [
         "fliwright-playwright"
       ],
-      "sourceFingerprint": "c2867977147b44b27f70d9fb699bf794f1dd13e068cdfe1f1890379cd9b86e2a"
+      "sourceFingerprint": "fe50a5192a61f155260efc149dc1f9e26f2268bfed6f3790b21e8e304ad1383b"
     },
     {
       "name": "@fliwright/tdd",
@@ -1511,6 +1618,7 @@
         "packages/fliwright-tdd/src/daemon/FlutterDaemonEndpointSource.ts",
         "packages/fliwright-tdd/src/daemon/ReloadStrategy.ts",
         "packages/fliwright-tdd/src/daemon/SubprocessDaemonTransport.ts",
+        "packages/fliwright-tdd/src/daemon/index.ts",
         "packages/fliwright-tdd/src/diagnostics/TddFailureContext.ts",
         "packages/fliwright-tdd/src/executor/FocusedRerunRecipe.ts",
         "packages/fliwright-tdd/src/executor/PersistentTestExecutor.ts",
@@ -1580,10 +1688,11 @@
         "WebviewResetAdapter"
       ],
       "packageEntrypoints": [
-        "."
+        ".",
+        "./daemon"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "ced5d7cefda0f7a59329b8aae38eb071050f57905799a467e985f103fb2ef977"
+      "sourceFingerprint": "801b3884c72fcf98cb99f74568937c913e0eb9010db1d235896120390d50d055"
     },
     {
       "name": "@fliwright/test-plan",
@@ -1640,7 +1749,7 @@
       "binaryEntrypoints": [
         "test-plan"
       ],
-      "sourceFingerprint": "bfed38b8d92e44fde9b7e7a6644a39aea4d310e1ab0b2ab7a88da098f3e865ab"
+      "sourceFingerprint": "ed99f8db9ea4c950a7a431326d826af8aecc484a60117b4905635d402f8db21d"
     },
     {
       "name": "@fliwright/vitest",
@@ -1720,7 +1829,7 @@
         "./runner"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "3f1465a05d5e69a91ae98a401b585e087fa35dbcd952c70aff4e55ec83332511"
+      "sourceFingerprint": "a3a8564f565a3c44eefac546cdd00ccf30c64f3950627377bac628795f77c6b9"
     },
     {
       "name": "fliwright_bridge",
@@ -1744,6 +1853,9 @@
         "packages/fliwright-bridge/lib/src/bridge_module.dart",
         "packages/fliwright-bridge/lib/src/click_indicator.dart",
         "packages/fliwright-bridge/lib/src/debug_value_encoder.dart",
+        "packages/fliwright-bridge/lib/src/discovery_actions.dart",
+        "packages/fliwright-bridge/lib/src/discovery_hit_test.dart",
+        "packages/fliwright-bridge/lib/src/discovery_ownership.dart",
         "packages/fliwright-bridge/lib/src/extension_registry.dart",
         "packages/fliwright-bridge/lib/src/extensions/app_instance.dart",
         "packages/fliwright-bridge/lib/src/extensions/capture_frame.dart",
@@ -1751,6 +1863,7 @@
         "packages/fliwright-bridge/lib/src/extensions/diagnostics.dart",
         "packages/fliwright-bridge/lib/src/extensions/dio_mock_extension.dart",
         "packages/fliwright-bridge/lib/src/extensions/dio_mock_interceptor.dart",
+        "packages/fliwright-bridge/lib/src/extensions/discovery.dart",
         "packages/fliwright-bridge/lib/src/extensions/form_extract.dart",
         "packages/fliwright-bridge/lib/src/extensions/gesture.dart",
         "packages/fliwright-bridge/lib/src/extensions/hive_mock_rule_storage.dart",
@@ -1791,6 +1904,7 @@
         "ContextExtension",
         "DebugValueEncoder",
         "DioMockExtension",
+        "DiscoveryExtension",
         "ExtensionRegistry",
         "ExtractedSemantics",
         "FliwrightAppCapability",
@@ -1855,6 +1969,7 @@
         "diagnostics",
         "dio_mock_extension",
         "dio_mock_interceptor",
+        "discovery",
         "form_extract",
         "gesture",
         "hive_mock_rule_storage",
@@ -1891,6 +2006,8 @@
         "ext.fliwright.click",
         "ext.fliwright.context",
         "ext.fliwright.currentRoute",
+        "ext.fliwright.discover",
+        "ext.fliwright.discoveryScreenshot",
         "ext.fliwright.dragFrom",
         "ext.fliwright.extractForm",
         "ext.fliwright.gesture",
@@ -1937,7 +2054,7 @@
         "ext.fliwright.websocket.push",
         "ext.fliwright.websocket.setRules"
       ],
-      "sourceFingerprint": "6c83cff6106e076f735458c2254dd8349037af3dcda36924ff56603b883f1109"
+      "sourceFingerprint": "bee3f3fe59e183667bf721d96a918d448167b5d94ced0490f242036d7b5eeca8"
     },
     {
       "name": "fliwright_bridge_riverpod",
@@ -1962,7 +2079,7 @@
       "dartLibraryEntrypoints": [
         "packages/fliwright-bridge-riverpod/lib/fliwright_bridge_riverpod.dart"
       ],
-      "sourceFingerprint": "107d6fc893c83256d4189cf18a6db3f0fe4cc279c67d57ad436121d0319228e2"
+      "sourceFingerprint": "6c9e7c6e4da424ff1f949e63a64771512edf56c642bc0d7f4ccef8311d8c4db2"
     },
     {
       "name": "fliwright_design_qa",
@@ -2030,7 +2147,7 @@
       "dartLibraryEntrypoints": [
         "packages/fliwright-design-qa/lib/fliwright_design_qa.dart"
       ],
-      "sourceFingerprint": "6e9480120d83961fa5d37940dfa27d2dd2aac62f98fca58dd3493fca02ef05d9"
+      "sourceFingerprint": "e8a09ba4474c5caeb5642dae5972a00e43f82d4d2a5517642327323937cff0cc"
     },
     {
       "name": "fliwright-vscode",
@@ -2076,6 +2193,7 @@
         "packages/fliwright-vscode/src/runner/TestDiscoveryService.ts",
         "packages/fliwright-vscode/src/runner/TestRunner.ts",
         "packages/fliwright-vscode/src/runner/VitestRunner.ts",
+        "packages/fliwright-vscode/src/runviewer/LiveTestRun.ts",
         "packages/fliwright-vscode/src/runviewer/ParityEvidence.ts",
         "packages/fliwright-vscode/src/runviewer/RunViewerService.ts",
         "packages/fliwright-vscode/src/sandbox/MockConfigService.ts",
@@ -2146,8 +2264,10 @@
         "packages/fliwright-vscode/src/webview/viewer/components/ErrorTab.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/ExecutionTimeline.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/JsonTree.tsx",
+        "packages/fliwright-vscode/src/webview/viewer/components/LiveStatusStrip.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/LogsTab.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/ParityView.tsx",
+        "packages/fliwright-vscode/src/webview/viewer/components/RunCaseList.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/RunStatusBar.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/ScreenshotPreview.tsx",
         "packages/fliwright-vscode/src/webview/viewer/components/StepsPane.tsx",
@@ -2156,6 +2276,7 @@
         "packages/fliwright-vscode/src/webview/viewer/fitScale.ts",
         "packages/fliwright-vscode/src/webview/viewer/format.ts",
         "packages/fliwright-vscode/src/webview/viewer/host.ts",
+        "packages/fliwright-vscode/src/webview/viewer/live.ts",
         "packages/fliwright-vscode/src/webview/viewer/timeScale.ts",
         "packages/fliwright-vscode/src/webview/viewer/treeFlatten.ts",
         "packages/fliwright-vscode/src/webview/viewer/types.ts"
@@ -2261,7 +2382,7 @@
         "fliwright.tests",
         "fliwright.websocketMocks"
       ],
-      "sourceFingerprint": "4bec1667a7272a20b48ec3a3f38050dcf7bfcaf49775424374f0716fdafb2873"
+      "sourceFingerprint": "7d3991ad2cf1293196dcf1d4daa2d9eea127b651cac3e8ae15c3b4465d9d7e3b"
     }
   ]
 }

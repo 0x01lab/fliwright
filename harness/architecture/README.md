@@ -31,6 +31,8 @@ other Harness document duplicates those rules.
 | `packages/test-plan` | Independent GitLab snapshots, validation of skill-authored test plans and automation bindings | AI orchestration, Flutter runtime, test execution or release approval |
 | `packages/fliwright-cli` | Developer, agent and CI CLI commands and reusable command capabilities | Core primitives, editor UX, or Dart instrumentation |
 | `packages/fliwright-vscode` | VS Code commands, views, webviews, and project workflows | Core primitives, MCP contracts, or Dart instrumentation |
+| `packages/fliwright-studio-host` | Studio local IPC and project-scoped runtime orchestration | macOS UI, device drivers, Flutter instrumentation or Cloud scheduling |
+| `studio/macos` | Studio native shell, rendering and runtime coordination | Node project execution or Flutter instrumentation |
 | `packages/fliwright-plugin-riverpod` | TypeScript Riverpod plugin and state adapter | Flutter observation or generic runtime behavior |
 | `packages/fliwright-bridge-riverpod` | Flutter/Riverpod observation and provider bridge methods | Generic bridge behavior or TypeScript adapters |
 | `packages/fliwright-tdd` | Persistent focused execution, reset, app synchronization and evidence | Agent decisions, test authoring, AI repair, general CLI, MCP transport, or Dart protocol behavior |

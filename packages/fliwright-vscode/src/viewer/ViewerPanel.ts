@@ -2,12 +2,14 @@ import { IOS_SIMULATOR_LOG_PATH } from '@fliwright/core';
 // packages/fliwright-vscode/src/viewer/ViewerPanel.ts
 import * as vscode from 'vscode';
 import { RunViewerService, type LoadedRun, type RunSelection } from '../runviewer/RunViewerService.js';
+import { LiveTestRun, type LiveRunSnapshot } from '../runviewer/LiveTestRun.js';
 import type { SerializableRun, ViewerInbound, ViewerOutbound } from '../webview/viewer/types.js';
 import { TIMELINE_TRACE_DIR } from './timelineConstants.js';
 import { TestReportService } from '../testing/TestReportService.js';
 
 /** Maximum log events posted to the webview in one shot (keeps postMessage snappy). */
 const LOG_CAP = 2000;
+const LIVE_REFRESH_MS = 400;
 
 /**
  * Single, reusable viewer WebviewPanel that unifies the old inline-HTML Trace
@@ -20,9 +22,18 @@ const LOG_CAP = 2000;
  */
 export class ViewerPanel {
   private panel: vscode.WebviewPanel | undefined;
-  /** The run directory the current panel's localResourceRoots were scoped to. */
+  /** The directory containing the displayed attempt's evidence. */
   private runDir: vscode.Uri | undefined;
+  private resourceRoot?: vscode.Uri;
   private lastRun: SerializableRun | undefined;
+  private activeTest?: LiveTestRun;
+  private lastTest?: LiveTestRun;
+  private displayedTest?: LiveTestRun;
+  private postedSnapshot?: LiveRunSnapshot;
+  private poll?: ReturnType<typeof setTimeout>;
+  private readonly reading = new Set<LiveTestRun>();
+  private navigation = 0;
+  private selectionRevision = 0;
   private readonly service: RunViewerService;
   private readonly reports = new TestReportService();
   private generatingReport = false;
@@ -70,6 +81,10 @@ export class ViewerPanel {
 
   /** Open the most recent executed attempt; filtered tests have no replay data. */
   async openLatest(options: { failedOnly?: boolean } = {}): Promise<void> {
+    if (!options.failedOnly && this.activeTest?.active) {
+      this.openTestRun(this.activeTest);
+      return;
+    }
     const root = this.service.getWorkspaceRoot();
     if (!root) {
       vscode.window.showWarningMessage('No workspace folder open.');
@@ -84,6 +99,12 @@ export class ViewerPanel {
     const runs = allRuns.filter(run => options.failedOnly
       ? run.status === 'failed' || run.status === 'interrupted'
       : run.status !== 'skipped');
+    const lastTest = this.lastTest;
+    if (!options.failedOnly && lastTest && (!runs.length || lastTest.directory.toString() === runs[0].runDir.toString()
+      || lastTest.startedAt > runs[0].startedAt)) {
+      this.openTestRun(lastTest);
+      return;
+    }
     if (runs.length === 0) {
       vscode.window.showWarningMessage(options.failedOnly ? 'No failed or interrupted runs found for this workspace.'
         : 'No executed runs found for this workspace. Skipped tests have no replay data.');
@@ -94,12 +115,27 @@ export class ViewerPanel {
 
   /** Load and display a specific run directory. */
   async openForRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<void> {
+    if (this.activeTest?.active && this.activeTest.directory.toString() === runDir.toString()) {
+      this.openTestRun(this.activeTest);
+      return;
+    }
+    const navigation = ++this.navigation;
+    const manifest = await this.service.loadManifest?.(runDir);
+    if (navigation !== this.navigation) return;
+    if (manifest && (manifest.tests.length > 1 || manifest.tests.some(test => test.attempts.length > 1))) {
+      this.openTestRun(LiveTestRun.fromManifest(runDir, manifest, selection));
+      return;
+    }
     const loaded = await this.service.loadRun(runDir, selection);
+    if (navigation !== this.navigation) return;
     if (!loaded) {
       vscode.window.showWarningMessage('Could not read evidence for this run.');
       return;
     }
-    await this.show(loaded);
+    this.clearLiveView();
+    const panel = this.ensurePanel(loaded.runDir, loaded.timeline.testName);
+    this.publish(loaded, loaded.runDir);
+    panel.reveal(vscode.ViewColumn.Beside);
   }
 
   /** Alias of {@link openForRun}; intent-revealing entry for view-button handlers. */
@@ -115,42 +151,117 @@ export class ViewerPanel {
     if (selected?.[0]) await this.openRun(selected[0]);
   }
 
-  private async show(loaded: LoadedRun): Promise<void> {
-    // Screenshots live under runDir; the bundle lives under extensionUri. Both
-    // must be in localResourceRoots. If a panel already exists but was scoped to
-    // a different run dir, recreate it so the new run's images are reachable.
-    if (this.panel && this.runDir && this.runDir.toString() !== loaded.runDir.toString()) {
-      this.panel.dispose();
-      this.panel = undefined;
-      this.runDir = undefined;
-    }
+  startTestRun(run: LiveTestRun): void {
+    this.activeTest = run;
+    this.lastTest = run;
+    this.openTestRun(run, true);
+  }
 
+  openTestRun(run: LiveTestRun, preserveFocus = false): void {
+    ++this.navigation;
+    if (run !== this.displayedTest) this.clearLiveView();
+    this.displayedTest = run;
+    const snapshot = run.initialSnapshot();
+    const panel = this.ensurePanel(run.directory, snapshot.timeline.testName, preserveFocus);
+    this.publishTestRun(run, snapshot);
+    panel.reveal(vscode.ViewColumn.Beside, preserveFocus);
+    void this.refreshTestRun();
+  }
+
+  completeTestRun(run: LiveTestRun): void {
+    if (this.activeTest === run) this.activeTest = undefined;
+    if (this.displayedTest === run) void this.refreshTestRun();
+  }
+
+  dispose(): void {
+    ++this.navigation;
+    this.clearLiveView();
+    this.activeTest = undefined;
+    this.lastTest = undefined;
+    this.panel?.dispose();
+  }
+
+  private ensurePanel(root: vscode.Uri, testName: string, preserveFocus = false): vscode.WebviewPanel {
     if (!this.panel) {
-      this.panel = vscode.window.createWebviewPanel(
+      const panel = vscode.window.createWebviewPanel(
         'fliwright.traceViewer',
-        `Fliwright Trace Viewer: ${loaded.timeline.testName}`,
-        vscode.ViewColumn.Beside,
+        `Fliwright Run Viewer: ${testName}`,
+        preserveFocus ? { viewColumn: vscode.ViewColumn.Beside, preserveFocus } : vscode.ViewColumn.Beside,
         {
           enableScripts: true,
-          localResourceRoots: [loaded.runDir, this.extensionUri],
+          localResourceRoots: [root, this.extensionUri],
         },
       );
-      this.runDir = loaded.runDir;
-      this.panel.onDidDispose(() => {
+      this.panel = panel;
+      this.resourceRoot = root;
+      panel.onDidDispose(() => {
+        if (this.panel !== panel) return;
+        this.clearLiveView();
         this.panel = undefined;
+        this.resourceRoot = undefined;
         this.runDir = undefined;
+        this.lastRun = undefined;
       });
-      // Register the message handler once (panel is reused for the same run dir).
-      this.panel.webview.onDidReceiveMessage((msg: ViewerOutbound) => {
-        void this.handleMessage(msg);
+      panel.onDidChangeViewState(({ webviewPanel }) => {
+        if (webviewPanel.visible) void this.refreshTestRun();
+        else clearTimeout(this.poll);
       });
-      this.panel.webview.html = this.renderHtml(this.panel.webview);
+      panel.webview.onDidReceiveMessage((msg: ViewerOutbound) => {
+        if (this.panel === panel) void this.handleMessage(msg);
+      });
+      panel.webview.html = this.renderHtml(panel.webview);
     }
+    return this.panel;
+  }
 
-    this.panel.title = `Fliwright Trace Viewer: ${loaded.timeline.testName}`;
+  private clearLiveView(): void {
+    clearTimeout(this.poll);
+    this.displayedTest = undefined;
+    this.postedSnapshot = undefined;
+  }
+
+  private async refreshTestRun(): Promise<void> {
+    const run = this.displayedTest;
+    if (!run || !this.panel?.visible || this.reading.has(run)) return;
+    const panel = this.panel;
+    const revision = this.selectionRevision;
+    clearTimeout(this.poll);
+    this.reading.add(run);
+    try {
+      const snapshot = await run.read(this.service);
+      if (this.panel === panel && this.displayedTest === run && revision === this.selectionRevision
+        && (run.active || snapshot.cases?.status !== 'running' && !snapshot.live)) {
+        this.publishTestRun(run, snapshot);
+      }
+    } finally {
+      this.reading.delete(run);
+      // Read again after runner finalization if the previous read was already in flight.
+      if (this.panel === panel && panel.visible && this.displayedTest === run && (run.active || revision !== this.selectionRevision
+        || this.postedSnapshot?.cases?.status === 'running' || this.postedSnapshot?.live)) {
+        this.poll = setTimeout(() => { void this.refreshTestRun(); }, run.active && revision === this.selectionRevision ? LIVE_REFRESH_MS : 0);
+      } else if (this.panel !== panel && this.displayedTest === run) {
+        void this.refreshTestRun();
+      }
+    }
+  }
+
+  private publishTestRun(run: LiveTestRun, snapshot: LiveRunSnapshot): void {
+    if (this.postedSnapshot === snapshot) return;
+    this.postedSnapshot = snapshot;
+    this.publish(snapshot, run.directory, run.directory.toString());
+  }
+
+  private publish(loaded: LiveRunSnapshot, root: vscode.Uri, viewId?: string): void {
+    if (!this.panel) return;
+    if (this.resourceRoot?.toString() !== root.toString()) {
+      this.panel.webview.options = { ...this.panel.webview.options, localResourceRoots: [root, this.extensionUri] };
+      this.resourceRoot = root;
+    }
+    this.runDir = loaded.runDir;
+    this.panel.title = `Fliwright Run Viewer: ${loaded.timeline.testName}`;
     this.lastRun = this.toSerializableRun(loaded, this.panel.webview);
+    this.lastRun.viewId = viewId;
     this.postRun();
-    this.panel.reveal(vscode.ViewColumn.Beside);
   }
 
   private postRun(): void {
@@ -163,6 +274,23 @@ export class ViewerPanel {
   private async handleMessage(msg: ViewerOutbound): Promise<void> {
     if (msg.type === 'ready') {
       this.postRun();
+      return;
+    }
+    if (msg.type === 'stopRun') {
+      const run = this.displayedTest;
+      if (run?.runId === msg.runId && run === this.activeTest) {
+        run.stop();
+        void this.refreshTestRun();
+      }
+      return;
+    }
+    if (msg.type === 'selectTest' || msg.type === 'followRun') {
+      const run = this.displayedTest;
+      if (!run || run.directory.toString() !== msg.viewId) return;
+      if (msg.type === 'selectTest' && !run.select(msg.testId, msg.attemptId)) return;
+      if (msg.type === 'followRun') run.follow();
+      ++this.selectionRevision;
+      void this.refreshTestRun();
       return;
     }
     if (msg.type === 'copy') {
@@ -188,12 +316,13 @@ export class ViewerPanel {
       return;
     }
     if (msg.type === 'requestSnapshot') {
-      await this.handleRequestSnapshot(msg.path);
+      await this.handleRequestSnapshot(msg.path, msg.evidenceId);
       return;
     }
     if (msg.type === 'generateReport') {
-      if (!this.runDir || this.generatingReport || this.lastRun?.timeline.status === 'running') return;
-      const directory = this.runDir;
+      if (!this.runDir || this.generatingReport || (this.lastRun?.cases?.status ?? this.lastRun?.timeline.status) === 'running'
+        || this.lastRun?.cases && !this.lastRun.cases.reportAvailable) return;
+      const directory = this.displayedTest?.directory ?? this.runDir;
       this.generatingReport = true;
       this.postReportState();
       try {
@@ -211,17 +340,19 @@ export class ViewerPanel {
   }
 
   /** Read a snapshot artifact (relative to the run dir) and post its parsed JSON back. */
-  private async handleRequestSnapshot(path: string): Promise<void> {
-    if (!this.panel || !this.runDir) return;
+  private async handleRequestSnapshot(path: string, evidenceId: string): Promise<void> {
+    const panel = this.panel;
+    const directory = this.runDir;
+    if (!panel || !directory || evidenceId !== this.lastRun?.screenshotBaseUrl) return;
     let data: unknown = null;
     try {
-      const uri = vscode.Uri.joinPath(this.runDir, path);
+      const uri = vscode.Uri.joinPath(directory, path);
       const buf = await vscode.workspace.fs.readFile(uri);
       data = JSON.parse(Buffer.from(buf).toString('utf8'));
     } catch {
       data = null;
     }
-    void this.panel.webview.postMessage({ type: 'snapshot', path, data });
+    if (this.panel === panel && this.runDir === directory) void panel.webview.postMessage({ type: 'snapshot', path, evidenceId, data });
   }
 
   private async openSource(file: string, line?: number, column?: number): Promise<void> {
@@ -238,7 +369,7 @@ export class ViewerPanel {
     }
   }
 
-  private toSerializableRun(loaded: LoadedRun, webview: vscode.Webview): SerializableRun {
+  private toSerializableRun(loaded: LiveRunSnapshot, webview: vscode.Webview): SerializableRun {
     const total = loaded.logs.length;
     const logs = total > LOG_CAP ? loaded.logs.slice(total - LOG_CAP) : loaded.logs;
     const run: SerializableRun = {
@@ -249,11 +380,14 @@ export class ViewerPanel {
       traceBaseUrl: webview.asWebviewUri(vscode.Uri.joinPath(loaded.runDir, TIMELINE_TRACE_DIR)).toString(),
     };
     if (loaded.trace) run.trace = loaded.trace;
+    if (loaded.live) run.live = loaded.live;
+    if (loaded.cases) run.cases = loaded.cases;
+    if (loaded.executionMessage) run.executionMessage = loaded.executionMessage;
     if (loaded.parity) run.parity = loaded.parity;
     if (loaded.hasIosSimulatorLog) run.hasIosSimulatorLog = true;
-    if (total > LOG_CAP) {
+    if (total > LOG_CAP || loaded.logsTruncated) {
       run.logsTruncated = true;
-      run.logsTotal = total;
+      if (!loaded.logsTruncated) run.logsTotal = total;
     }
     return run;
   }
@@ -271,7 +405,7 @@ export class ViewerPanel {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${cspSource} data:; style-src ${cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link nonce="${nonce}" rel="stylesheet" href="${styleUri}">
-  <title>Fliwright Trace Viewer</title>
+  <title>Fliwright Run Viewer</title>
 </head>
 <body>
   <div id="root"></div>

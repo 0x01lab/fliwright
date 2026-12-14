@@ -398,19 +398,20 @@ export class CloudStore {
   createCatalogScan(projectId: string, commit = unresolvedCatalogCommit, push?: CatalogScanLease['push'], branchName?: string): CatalogScan {
     const project = this.project(projectId);
     if (!/^[0-9a-f]{40}$/.test(commit)) throw new CloudError(400, 'Commit must be a 40 character SHA');
-    const branch = push?.branch ?? (commit === unresolvedCatalogCommit ? branchName ?? project.defaultBranch : undefined);
+    const branch = push?.branch ?? branchName ?? (commit === unresolvedCatalogCommit ? project.defaultBranch : undefined);
+    const verifyBranch = Boolean(branchName && commit !== unresolvedCatalogCommit && !push);
     return this.transaction(() => {
       const pending = this.db.prepare("SELECT * FROM catalog_scans WHERE project_id=? AND status IN ('queued','running') ORDER BY created_at DESC, rowid DESC").all(projectId);
       const duplicate = pending.find(row => {
         if (row.commit_sha !== commit || row.config_revision !== project.configRevision) return false;
         const job = JSON.parse(String(row.data));
-        return job?.branch === branch && JSON.stringify(job?.push) === JSON.stringify(push);
+        return job?.branch === branch && Boolean(job?.verifyBranch) === verifyBranch && JSON.stringify(job?.push) === JSON.stringify(push);
       });
       if (duplicate) return this.catalogScanFromRow(duplicate);
       if (pending.length >= 100) throw new CloudError(429, 'Project scan queue is full');
       const now = this.now();
       const scan = catalogScanSchema.parse({ scanId: identifier(), projectId, commit, branch, configRevision: project.configRevision, status: 'queued', createdAt: now, updatedAt: now });
-      const data = JSON.stringify({ project: { ...project, webhookSecretDigest: null }, push, branch });
+      const data = JSON.stringify({ project: { ...project, webhookSecretDigest: null }, push, branch, ...(verifyBranch ? { verifyBranch } : {}) });
       this.db.prepare('INSERT INTO catalog_scans(scan_id,project_id,commit_sha,config_revision,status,created_at,updated_at,error_summary,data) VALUES(?,?,?,?,?,?,?,NULL,?)')
         .run(scan.scanId, projectId, commit, scan.configRevision, scan.status, now, now, data);
       this.event(null, 'catalog-scan-queued', { projectId, scanId: scan.scanId, commit, branch, configRevision: scan.configRevision });
@@ -515,7 +516,8 @@ export class CloudStore {
       const job = row.data ? JSON.parse(String(row.data)) : { project: this.project(String(row.project_id)) };
       const token = identifier();
       this.db.prepare("UPDATE catalog_scans SET status='running',updated_at=?,data=? WHERE scan_id=?").run(this.now(), JSON.stringify({ ...job, workerId, tokenHash: digest(token) }), String(row.scan_id));
-      return { scan: this.catalogScan(String(row.project_id), String(row.scan_id)), project: job.project, token, expiresAt: this.now() + catalogLeaseMs, ...(job.push ? { push: job.push } : {}) };
+      return { scan: this.catalogScan(String(row.project_id), String(row.scan_id)), project: job.project, token, expiresAt: this.now() + catalogLeaseMs,
+        ...(job.push ? { push: job.push } : {}), ...(job.verifyBranch ? { verifyBranch: true } : {}) };
     });
   }
   expireCatalogScans(): void {
@@ -552,6 +554,9 @@ export class CloudStore {
       const job = JSON.parse(String(row.data));
       const catalog = catalogSchema.parse(value);
       if (catalog.catalogId !== scanId || catalog.projectId !== row.project_id) throw new CloudError(400, 'Scan identity mismatch');
+      if (job.verifyBranch && !catalogCommitSchema.safeParse(head).success) {
+        throw new CloudError(409, 'Worker did not verify the candidate against the branch HEAD');
+      }
       if (job.push && head) {
         if (!/^[0-9a-f]{40}$/.test(head)) throw new CloudError(400, 'Invalid branch head');
         // Worker verifies current remote HEAD; delayed events cannot overwrite it with their old SHA.
@@ -685,7 +690,7 @@ export class CloudStore {
     `).get(projectId, commit, configRevision);
     return row && String(row.catalog_id);
   }
-  resolveProjectSubmission(input: ProjectSubmission) {
+  resolveProjectSubmission(input: ProjectSubmission, loadedCatalog?: TestCatalog) {
     const project = this.project(input.projectId);
     const catalogId = input.catalogId ?? this.readyCatalogId(project.id, input.commit, project.configRevision);
     const directoryMode = project.suiteMode === 'directories';
@@ -695,7 +700,8 @@ export class CloudStore {
     if (input.mode === 'case' || input.catalogId || directoryMode) {
       if (!input.catalogId && input.mode === 'case') throw new CloudError(400, 'Case selection requires catalogId');
       if (!catalogId) throw new CloudError(409, 'A ready catalog is required for directory suites');
-      const catalog = this.catalog(input.projectId, catalogId);
+      const catalog = loadedCatalog?.catalogId === catalogId && loadedCatalog.projectId === input.projectId
+        ? loadedCatalog : this.catalog(input.projectId, catalogId);
       if (catalog.commit !== input.commit || catalog.configRevision !== project.configRevision || catalog.status !== 'ready') throw new CloudError(409, 'Catalog does not match project commit or revision');
       selectedSuite = catalog.suites.find((candidate) => candidate.id === input.suite);
       if (!selectedSuite || (input.scenario && !catalog.scenarios.some(scenario => scenario.name === input.scenario))) throw new CloudError(400, 'Unknown catalog suite or scenario');
@@ -704,7 +710,7 @@ export class CloudStore {
     }
     return { project, catalogId, selectedSuite, selectedCase };
   }
-  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution']): TestRequest {
+  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution'], loadedCatalog?: TestCatalog): TestRequest {
     const input = projectSubmissionSchema.parse(value);
     if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required (max 200 characters)');
     const fingerprint = digest(JSON.stringify(planExecution ? { input, planExecution } : input));
@@ -713,8 +719,9 @@ export class CloudStore {
       if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
       return JSON.parse(String(old.data));
     }
-    const { project, catalogId, selectedSuite, selectedCase } = this.resolveProjectSubmission(input);
-    const branch = catalogId ? this.catalogScan(project.id, catalogId).branch : input.source.branch;
+    const { project, catalogId, selectedSuite, selectedCase } = this.resolveProjectSubmission(input, loadedCatalog);
+    const branch = catalogId ? (loadedCatalog?.catalogId === catalogId && loadedCatalog.projectId === project.id
+      ? loadedCatalog.branch : this.catalogScan(project.id, catalogId).branch) : input.source.branch;
     const source = { ...input.source, branch };
     const snapshot: Submission = { projectId: project.id, commit: input.commit, suite: input.suite, ...(input.scenario ? { scenario: input.scenario } : {}), source };
     return this.transaction(() => {

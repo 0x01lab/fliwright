@@ -6,6 +6,7 @@ import {
   openSync,
   closeSync,
   fstatSync,
+  statSync,
   readSync,
 } from 'node:fs';
 import { join, resolve as resolvePath } from 'node:path';
@@ -74,19 +75,36 @@ function groupExists(pid: number) {
     throw e;
   }
 }
+function journalPredatesBoot(path: string): boolean {
+  try {
+    let bootSeconds: string | undefined;
+    if (process.platform === 'darwin') {
+      const bootTime = execFileSync('/usr/sbin/sysctl', ['-n', 'kern.boottime'], { encoding: 'utf8' });
+      bootSeconds = /\bsec\s*=\s*(\d+)\b/.exec(bootTime)?.[1];
+    } else if (process.platform === 'linux') {
+      bootSeconds = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))?.[1];
+    }
+    return bootSeconds !== undefined && statSync(path).mtimeMs < Number(bootSeconds) * 1000;
+  } catch {
+    return false;
+  }
+}
 const stopping = new Map<string, Promise<void>>();
 /** Refuse ambiguous PID reuse instead of terminating unrelated processes. */
 export function stopOwnedProcesses(directory: string): Promise<void> {
   const current = stopping.get(directory);
   if (current) return current;
-  const pending = stopGroup(directory).then(() => rm(join(directory, 'secure-files'), { recursive: true, force: true })).finally(() =>
+  const journal = join(directory, 'process.json');
+  const pending = stopGroup(journal).then(async () => {
+    await rm(journal, { force: true });
+    await rm(join(directory, 'secure-files'), { recursive: true, force: true });
+  }).finally(() =>
     stopping.delete(directory),
   );
   stopping.set(directory, pending);
   return pending;
 }
-async function stopGroup(directory: string) {
-  const path = join(directory, 'process.json');
+async function stopGroup(path: string) {
   if (!existsSync(path)) return;
   const owned = JSON.parse(readFileSync(path, 'utf8')) as {
     pid: number;
@@ -94,12 +112,18 @@ async function stopGroup(directory: string) {
   };
   if (!Number.isSafeInteger(owned.pid) || owned.pid <= 1)
     throw new Error('Invalid owned process identity');
-  if (!groupExists(owned.pid)) return;
-  const actual = startIdentity(owned.pid);
-  if (!actual || !owned.start || actual !== owned.start)
-    throw new Error(
-      'Ambiguous owned process group; inspect locally before recovery',
-    );
+  try {
+    if (!groupExists(owned.pid)) return;
+    const actual = startIdentity(owned.pid);
+    if (!actual || !owned.start || actual !== owned.start)
+      throw new Error(
+        'Ambiguous owned process group; inspect locally before recovery',
+      );
+  } catch (error) {
+    // Process groups cannot survive a host reboot, even when the new group at this PID is inaccessible.
+    if (journalPredatesBoot(path)) return;
+    throw error;
+  }
   // Give the executor a chance to abort its runner and export partial evidence.
   // The supervisor still owns every descendant and force-reaps the entire group.
   process.kill(owned.pid, 'SIGTERM');

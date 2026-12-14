@@ -1,8 +1,10 @@
 import * as fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { FliwrightFlowDocument, FormAnalyzeResult, FormFillResult, RecordingCheckpointCandidate } from '@fliwright/core';
 import { resolveProjectConfig } from '@fliwright/cli';
+import type { RetainedRunApp } from '@fliwright/cli/run';
 import {
   resolveFliwrightRuntimeRoot,
   workspaceConfigPath,
@@ -20,7 +22,7 @@ import {
   explicitEndpointSource,
   writeWorkspaceVmServiceUrl,
 } from '@fliwright/core';
-import { getWorkspaceRoot, loadConfig, loadWorkspaceConfig, resolveWorkspacePath } from './config.js';
+import { getWorkspaceRoot, loadConfig, loadTestRunStrategy, loadWorkspaceConfig, resolveWorkspacePath } from './config.js';
 import { invalidateWorkspaceProjectConfig } from './WorkspaceProjectConfig.js';
 import { registerSupportSettingsView, showMissingSupportSetting } from './support/SupportSettingsView.js';
 import { FlowFileService } from './flows/FlowFileService.js';
@@ -68,11 +70,13 @@ import { TestEditorProvider } from './editor/TestEditorProvider.js';
 import { setEditorOutput } from './editor/TestEditorPanel.js';
 import { RecordingPanel } from './webview/RecordingPanel.js';
 import { ViewerPanel } from './viewer/ViewerPanel.js';
+import { LiveTestRun } from './runviewer/LiveTestRun.js';
 import { RunViewerService } from './runviewer/RunViewerService.js';
 import { FileTddLoopStatusSource, TddLoopController } from './tddloop/index.js';
 import { TraceStore } from '@fliwright/core';
 
 let output: vscode.OutputChannel;
+let disposeTestRuns: (() => Promise<void>) | undefined;
 const LAST_VM_SERVICE_URL_KEY = 'fliwright.vmServiceUrl.lastSuccess';
 const CONNECTION_HEALTH_CHECK_INTERVAL_MS = 5000;
 
@@ -95,7 +99,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   formHelperService.setDebugLogger((message) => output.appendLine(message));
   const testDiscoveryService = new TestDiscoveryService();
   const scriptDiscoveryService = new ScriptDiscoveryService();
-  const runner = new ProjectTestRunner(() => loadConfig().runner);
+  const runner = new ProjectTestRunner();
   const scriptRunner = new ScriptRunner();
   const screenshotService = new ScreenshotService();
   const screenshotPreviewPanel = new ScreenshotPreviewPanel();
@@ -218,6 +222,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   void updateRecordingContext(recorderService.getSession());
 
   context.subscriptions.push(session);
+  context.subscriptions.push(viewerPanel);
   context.subscriptions.push(screenshotPreviewPanel);
   context.subscriptions.push(statusBar);
   context.subscriptions.push(
@@ -230,7 +235,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     void vscode.commands.executeCommand('setContext', 'fliwright.connected', isActiveSessionState(state.status));
   }));
 
-  const debugOutput = new VmServiceDebugOutput();
+  const debugOutputs = new Map<string, VmServiceDebugOutput>();
   const connectionController = new VmServiceConnectionController(
     async (options) => {
       try {
@@ -250,7 +255,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   let websocketMockSupported: boolean | undefined;
   const stateProviderWatches = new Map<string, () => void>();
 
-  const rememberDebugMessage = (message: unknown) => {
+  const rememberDebugMessage = (debugOutput: VmServiceDebugOutput, message: unknown) => {
     const latestUrl = debugOutput.accept(message);
     if (!latestUrl) return;
 
@@ -382,20 +387,24 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.debug.registerDebugAdapterTrackerFactory('*', {
       createDebugAdapterTracker(debugSession) {
-        const sessionIdentity = `${debugSession.type} ${debugSession.name}`;
-        const isFlutterOrDart = /flutter|dart/i.test(sessionIdentity);
+        if (!/flutter|dart/i.test(`${debugSession.type} ${debugSession.name}`)) return undefined;
+        const configuredDeviceId: unknown = debugSession.configuration.deviceId;
+        const debugOutput = new VmServiceDebugOutput(typeof configuredDeviceId === 'string' ? configuredDeviceId.trim() || undefined : undefined);
+        debugOutputs.set(debugSession.id, debugOutput);
         return {
           onDidSendMessage(message: unknown) {
-            if (isFlutterOrDart) rememberDebugMessage(message);
+            rememberDebugMessage(debugOutput, message);
           },
         };
       },
     }),
     vscode.debug.onDidStartDebugSession((debugSession) => {
       if (/flutter|dart/i.test(`${debugSession.type} ${debugSession.name}`)) {
-        debugOutput.clear();
         scheduleAutoConnect('Flutter debug session', 500);
       }
+    }),
+    vscode.debug.onDidTerminateDebugSession((debugSession) => {
+      debugOutputs.delete(debugSession.id);
     }),
     {
       dispose() {
@@ -892,12 +901,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // `unknown` because the legacy tree entries still feed this command).
       // Use the discovered full-name pattern rather than decoding the node id:
       // test titles may contain slashes and regular-expression characters.
-      const n = node as { kind?: string; id?: string; uri?: vscode.Uri; fileUri?: vscode.Uri; testNamePattern?: string } | undefined;
-      if (n?.kind === 'testCase' && n.id) {
-        await runTests(n, { testNamePattern: n.testNamePattern });
-      } else {
-        await runTests(n, {});
-      }
+      const n = node as { kind?: string; label?: string; uri?: vscode.Uri; fileUri?: vscode.Uri; testNamePattern?: string } | undefined;
+      await runTests(n, { testNamePattern: n?.kind === 'testCase' ? n.testNamePattern : undefined, showLive: true });
     }),
     vscode.commands.registerCommand('fliwright.runWorkspaceTests', async () => {
       await runTests(undefined, { workspace: true });
@@ -968,7 +973,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       const index = await statusStore.loadIndex();
       const loaded = await runViewerService.findLatestRunForTestIndexed(runsDir, node.id, index);
       if (!loaded) { vscode.window.showInformationMessage('No run recorded for this test yet.'); return; }
-      await viewerPanel.openRun(loaded.runDir);
+      await viewerPanel.openRun(loaded.parentRunDir ?? loaded.runDir, loaded.selection);
     }),
     vscode.commands.registerCommand('fliwright.generateTestReport', async (node?: TestTreeNode) => {
       if (node?.kind !== 'testCase') {
@@ -1016,7 +1021,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       });
     }),
     vscode.commands.registerCommand('fliwright.recordAfterTest', async (node: { uri?: vscode.Uri }) => {
-      await recordAfterPassingTest(() => runTests(node), async () => vscode.commands.executeCommand('fliwright.startRecording'));
+      await recordAfterPassingTest(() => runTests(node, { recordAfter: true }), async () => vscode.commands.executeCommand('fliwright.startRecording'));
     }),
     vscode.commands.registerCommand('fliwright.startRecording', async () => {
       await runCommand('Start Recording', async () => {
@@ -1506,7 +1511,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const candidates = await discoverVmServiceCandidates({
       cachedUrl: context.workspaceState.get<string>(LAST_VM_SERVICE_URL_KEY),
       workspaceConfigUrl: workspaceRoot ? readWorkspaceConfigSync(workspaceRoot.fsPath).vmServiceUrl : undefined,
-      logText: debugOutput.text,
+      logText: [...debugOutputs.values()].map(output => output.text).join('\n'),
     });
 
     if (candidates.length === 0) {
@@ -1651,6 +1656,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // invocations during the extension's activation lifetime.
   let runningPromise: Promise<void> | undefined;
   let runningAbortController: AbortController | undefined;
+  let retainedTestApp: RetainedRunApp | undefined;
+
+  disposeTestRuns = async () => {
+    runningAbortController?.abort();
+    await runningPromise;
+    await stopRetainedTestApp();
+  };
+
+  async function stopRetainedTestApp(): Promise<void> {
+    const app = retainedTestApp;
+    retainedTestApp = undefined;
+    await app?.stop();
+  }
 
   /**
    * Run tests for a node (file/case), the active editor, or the whole workspace.
@@ -1661,8 +1679,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
    * up statuses) and the tests tree is refreshed.
    */
   async function runTests(
-    node: { uri?: vscode.Uri; fileUri?: vscode.Uri } | undefined,
-    opts: { workspace?: boolean; testNamePattern?: string } = {},
+    node: { uri?: vscode.Uri; fileUri?: vscode.Uri; label?: string } | undefined,
+    opts: { workspace?: boolean; testNamePattern?: string; showLive?: boolean; recordAfter?: boolean } = {},
   ): Promise<RunResult | undefined> {
     if (runningPromise) {
       void vscode.window.showWarningMessage('A Fliwright run is already in progress.');
@@ -1684,15 +1702,32 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
         runsRoot = await runArtifactStore.ensureRunsDir(root);
         const recordingMode = (await loadWorkspaceConfig(root)).recording.mode;
-        const runId = runArtifactStore.generateBaseRunId();
+        const attachedApp = session.captureAttachedApp();
+        const vmServiceUrl = attachedApp?.url;
+        const deviceId = vmServiceUrl === undefined ? undefined : [...debugOutputs.values()]
+          .map(debugOutput => debugOutput.deviceIdForUrl(vmServiceUrl)).find(id => id !== undefined);
+        const strategy = opts.recordAfter
+          ? { start: 'attach', finish: 'keep-alive', homeRoute: '/' } as const
+          : loadTestRunStrategy(root, deviceId);
+        if (strategy.start === 'build-install') await stopRetainedTestApp();
+        const runId = `${runArtifactStore.generateBaseRunId()}-${randomUUID()}`;
         const abortController = new AbortController();
+        const liveRun = opts.workspace || file && opts.showLive ? new LiveTestRun(runsRoot, runId, {
+          workspace: root, file, name: file ? node?.label ?? path.basename(file.fsPath) : 'Workspace tests',
+          pattern: opts.testNamePattern, recordingOff: recordingMode === 'off',
+        }, abortController) : undefined;
         runningAbortController = abortController;
 
+        let retainedVm: string | undefined;
         const previousSessionState = session.setRunning(opts.workspace ? 'workspace tests' : file?.fsPath ?? 'tests');
         let result: RunResult;
         let hasSimulatorDiagnostics = false;
         testsTree.setRunning(opts.workspace ? { workspace: true } : relPath ? { relPath, testId } : {});
         try {
+          if (liveRun) {
+            try { viewerPanel.startTestRun(liveRun); }
+            catch (error) { output.appendLine(`Could not open Run Viewer: ${messageOf(error)}`); }
+          }
           result = await withWindowProgress(`Fliwright: ${opts.workspace ? 'running workspace tests' : 'running tests'}...`, progressView => (
             runner.run({
               workspaceRoot: root,
@@ -1700,10 +1735,18 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
               testNamePattern: opts.testNamePattern,
               runsRoot,
               runId,
-              vmServiceUrl: session.currentUrl,
+              vmServiceUrl,
+              strategy,
+              onRetainedApp: app => {
+                retainedTestApp = app;
+                retainedVm = app.url;
+              },
               failureContextDir,
               signal: abortController.signal,
-              onTestProgress: progress => testsTree.updateTestProgress(progress),
+              onTestProgress: progress => {
+                testsTree.updateTestProgress(progress);
+                liveRun?.progress(progress);
+              },
               onDiagnosticProgress: ({ testName, attemptId, message }) => {
                 hasSimulatorDiagnostics = true;
                 output.appendLine(`[iOS Simulator] ${testName} (${attemptId}) ${message}`);
@@ -1711,12 +1754,41 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
               },
             })
           ));
+          if (liveRun) {
+            const skipped = result.results.length > 0 && result.results.every(test => test.status === 'skipped');
+            const status = result.status === 'interrupted' || abortController.signal.aborted && !result.passed ? 'interrupted'
+              : !result.passed ? 'failed' : skipped ? 'skipped' : 'passed';
+            liveRun.finish(status, runErrors(result).find(Boolean));
+          }
+        } catch (error) {
+          liveRun?.finish(abortController.signal.aborted ? 'interrupted' : 'failed', messageOf(error));
+          throw error;
         } finally {
+          if (liveRun) viewerPanel.completeTestRun(liveRun);
           if (runningAbortController === abortController) {
             runningAbortController = undefined;
           }
           testsTree.setRunning(undefined, abortController.signal.aborted ? 'interrupted' : 'failed');
-          session.finishRunning(previousSessionState);
+          try {
+            await connectionController.run(async () => {
+              if (strategy.start === 'fixture') return;
+              if (retainedVm) {
+                const state = await session.connect(retainedVm);
+                if (state.status !== 'connected') throw new Error(state.status === 'error' ? state.message : 'VM Service connection could not be established.');
+                await onConnected(state.url, false);
+              }
+              if (strategy.finish === 'reset-home') {
+                const app = strategy.start === 'attach' ? attachedApp : retainedVm ? session.captureAttachedApp() : undefined;
+                await app?.resetToHome(strategy.homeRoute);
+              }
+            });
+          } catch (error) {
+            const message = `Fliwright could not finish the test app workflow. ${messageOf(error)}`;
+            output.appendLine(message);
+            void vscode.window.showWarningMessage(message);
+          } finally {
+            session.finishRunning(previousSessionState);
+          }
         }
 
         // Record the run into the per-project status store so the Tests panel
@@ -1747,7 +1819,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           const notification = showMissingSupportSetting(runErrors(result), ...actions)
             ?? vscode.window.showErrorMessage(`Fliwright tests failed: ${result.failedTests}`, ...actions);
           notification.then(async (selection) => {
-            if (selection === 'View Trace') {
+            if (liveRun && (selection === 'View Trace' || selection === 'Open Failure')) {
+              viewerPanel.openTestRun(liveRun);
+            } else if (selection === 'View Trace') {
               await viewerPanel.openLatest();
             } else if (selection === 'Open Failure') {
               await viewerPanel.openLatest({ failedOnly: true });
@@ -1757,7 +1831,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           const actions = recordingMode !== 'off' || hasSimulatorDiagnostics ? ['View Trace'] : [];
           vscode.window.showInformationMessage(`Fliwright tests passed: ${result.passedTests}/${result.totalTests}`, ...actions).then(async (selection) => {
             if (selection === 'View Trace') {
-              await viewerPanel.openLatest();
+              if (liveRun) viewerPanel.openTestRun(liveRun);
+              else await viewerPanel.openLatest();
             }
           });
         }
@@ -1928,8 +2003,9 @@ Observer-only providers support list, read, and watch. Override requires a writa
 `;
 }
 
-export function deactivate(): void {
-  output?.dispose();
+export async function deactivate(): Promise<void> {
+  try { await disposeTestRuns?.(); }
+  finally { output?.dispose(); }
 }
 
 async function openUriFromNode(node?: { uri?: vscode.Uri }): Promise<void> {

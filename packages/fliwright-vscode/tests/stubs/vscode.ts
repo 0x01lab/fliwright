@@ -260,6 +260,7 @@ export const window = {
   },
   createWebviewPanel() {
     const panel = {
+      visible: true,
       webview: {
         cspSource: 'vscode-resource:',
         html: '',
@@ -276,6 +277,9 @@ export const window = {
         },
       },
       onDidDispose() {
+        return { dispose() {} };
+      },
+      onDidChangeViewState() {
         return { dispose() {} };
       },
       reveal() {},
@@ -332,6 +336,9 @@ export const debug = {
     return { dispose() {} };
   },
   onDidStartDebugSession() {
+    return { dispose() {} };
+  },
+  onDidTerminateDebugSession() {
     return { dispose() {} };
   },
 };

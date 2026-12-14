@@ -5,6 +5,7 @@ import { buildTimelineTimeAxis as buildTimeAxis, timelineNodeAtTime as stepAtTim
 import type { TimelineNode as ReplayNode } from '@fliwright/core';
 import type { ScreenshotMode } from '../types.js';
 import { createTimeScale, durationLabel } from '../timeScale.js';
+import { useLiveClock } from '../live.js';
 
 const statuses: Record<string, string> = {
   passed: '通过',
@@ -38,7 +39,9 @@ export function ExecutionTimeline({
   screenshotMode,
   onScreenshotModeChange,
   resetCursorToken,
+  live = false,
 }: {
+  live?: boolean;
   zoom: number;
   onZoomChange: (zoom: number) => void;
   screenshotMode: ScreenshotMode;
@@ -59,7 +62,14 @@ export function ExecutionTimeline({
     onEnd: () => void;
   };
 }) {
-  const axis = useMemo(() => buildTimeAxis(nodes, bounds), [nodes, bounds]);
+  const now = useLiveClock(live);
+  const axis = useMemo(() => {
+    if (now === undefined) return buildTimeAxis(nodes, bounds);
+    const endedAt = new Date(now).toISOString();
+    const projected = nodes.map(node => node.status === 'running' && !node.endedAt
+      ? { ...node, durationMs: Math.max(0, now - Date.parse(node.startedAt)) } : node);
+    return buildTimeAxis(projected, { ...bounds, endedAt });
+  }, [nodes, bounds, now]);
   const setZoom = onZoomChange;
   const ticks = createTimeScale(axis.durationMs).ticks;
   const [hover, setHover] = useState<{ time: number }>();
@@ -153,6 +163,7 @@ export function ExecutionTimeline({
     else if (x < view.left + 12) container.scrollLeft += x - view.left - 12;
   }, [playing, cursorTime, zoom, surfaceWidth]);
   const seek = (time: number) => {
+    if (live) return;
     time = Math.max(0, Math.min(axis.durationMs, Math.round(time)));
     const node = stepAtTime(axis, time);
     if (node) {
@@ -168,7 +179,7 @@ export function ExecutionTimeline({
     const frameLaneEnds: number[] = [];
     const frames = axis.entries.flatMap((entry) =>
       (screenshotMode === 'none' || screenshotMode === 'failed' && entry.node.status !== 'failed' ? [] : screenshots?.(entry.node) ?? []).map((url, imageIndex) => ({
-        entry, url, imageIndex, time: entry.endMs,
+        entry, url, imageIndex, time: live && entry.node.status === 'running' && !entry.node.endedAt ? entry.startMs : entry.endMs,
       })),
     ).sort((a, b) => a.time - b.time).map((frame) => {
       const x = timeScale(frame.time) / 100 * surfaceWidth;
@@ -179,7 +190,7 @@ export function ExecutionTimeline({
       return { ...frame, left, lane };
     });
     return { frames, frameLaneCount: frameLaneEnds.length };
-  }, [axis, screenshots, surfaceWidth, screenshotMode]);
+  }, [axis, screenshots, surfaceWidth, screenshotMode, live]);
   const frameLaneHeight = frameHeight + 8;
   const height = actionsHeight + (frames.length ? frameLaneCount * frameLaneHeight + 8 : 0);
   return (
@@ -188,59 +199,14 @@ export function ExecutionTimeline({
         <div className="flex items-center gap-1.5 text-xs [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>span]:text-[11px] [&>span]:text-muted-foreground" data-ui="trace-title">
           <Clock />
           <b>执行时间轴</b>
+          {live && <span className="font-medium">LIVE</span>}
           <span>
             {durationLabel(axis.durationMs)}
             <span className="mx-1 text-border" data-ui="trace-separator">/</span>
             {axis.entries.length} 个操作
           </span>
         </div>
-        <div className="flex items-center gap-1 max-sm:ml-auto" data-ui="trace-tools">
-          <label className="flex items-center gap-1 text-[11px] text-muted-foreground">截图
-            <select aria-label="时间轴截图显示" className="box-border h-6 shrink-0 rounded border border-border bg-card px-1.5 py-0 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              value={screenshotMode} onChange={event => onScreenshotModeChange(event.target.value as ScreenshotMode)}>
-              <option value="failed">仅失败帧</option><option value="all">全部截图</option><option value="none">隐藏截图</option>
-            </select>
-          </label>
-          <span className="mx-1 flex items-center gap-1.5 text-[10px] text-muted-foreground max-sm:hidden [&_i]:size-2 [&_i]:rounded-sm" data-ui="trace-legend">
-            <i className="bg-pass" />
-            通过
-            <i className="bg-destructive" data-ui="failed" />
-            失败
-          </span>
-          <span className="min-w-6 text-center font-mono text-[10px] text-muted-foreground" aria-label="时间轴缩放倍数" data-ui="trace-zoom">{zoom}×</span>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="h-6 w-6 shrink-0 [&_svg]:size-3"
-            aria-label="缩小时间轴"
-            title="缩小时间轴"
-            disabled={zoom === 1}
-            onClick={() => setZoom(zoom / 2)}
-          >
-            <Minus />
-          </Button>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="h-6 w-6 shrink-0 [&_svg]:size-3"
-            aria-label="重置时间轴缩放"
-            title="重置时间轴缩放"
-            onClick={() => setZoom(1)}
-          >
-            <RotateCcw />
-          </Button>
-          <Button
-            variant="secondary"
-            size="icon"
-            className="h-6 w-6 shrink-0 [&_svg]:size-3"
-            aria-label="放大时间轴"
-            title="放大时间轴"
-            disabled={zoom === 8}
-            onClick={() => setZoom(zoom * 2)}
-          >
-            <Plus />
-          </Button>
-        </div>
+
       </div>
       {axis.missing.length > 0 && <p className="shrink-0 px-3 py-1 text-[11px] text-muted-foreground">{axis.missing.length} 个步骤缺少有效时间，可在步骤列表查看。</p>}
       {axis.entries.length ? (
@@ -261,7 +227,7 @@ export function ExecutionTimeline({
                     </span>
                   ))}
                 </div>
-                <button
+                {!live && <button
                   type="button"
                   role="slider"
                   className={`absolute bottom-0 z-10 size-6 -translate-x-1/2 cursor-ew-resize touch-none border-0 bg-transparent p-0 select-none before:absolute before:inset-x-1 before:top-1 before:bottom-0 before:rounded-sm before:bg-primary before:[clip-path:polygon(0_0,100%_0,100%_60%,50%_100%,0_60%)] after:absolute after:top-2 after:left-2.5 after:h-2 after:w-1 after:border-x after:border-primary-foreground after:opacity-80 hover:before:brightness-110 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-1 disabled:cursor-default disabled:opacity-50 ${dragging ? "before:brightness-110" : ''}`}
@@ -324,7 +290,7 @@ export function ExecutionTimeline({
                     e.stopPropagation();
                     seek(target);
                   }} data-ui={`trace-playhead ${dragging ? 'dragging' : ''}`}
-                />
+                />}
               </div>
               {/* Keep action, frame and cursor layers below the sticky ruler while scrolling. */}
               <div
@@ -414,7 +380,7 @@ export function ExecutionTimeline({
                     </Button>
                   </React.Fragment>
                 ))}
-                {selected && <span
+                {!live && selected && <span
                   className="pointer-events-none absolute inset-y-0 z-20 w-px bg-primary"
                   style={{ left: percent(cursorTime ?? 0) }} data-ui="trace-cursor"
                 />}
@@ -430,11 +396,58 @@ export function ExecutionTimeline({
         </>
       ) : (
         <div className="grid min-h-0 flex-1 content-center justify-items-center gap-2 overflow-auto px-2.5 py-4 text-center text-xs text-muted-foreground" data-ui="empty compact">
-          本次运行未采集有效时间，可在步骤列表中查看已有证据。
+          {live ? '等待步骤记录…' : '本次运行未采集有效时间，可在步骤列表中查看已有证据。'}
         </div>
       )}
       <div className="flex shrink-0 flex-wrap items-center gap-1 border-t border-border px-2 py-1" data-ui="trace-controls">
         {controls}
+        <div className="flex items-center gap-1 flex-wrap" data-ui="trace-tools">
+          <label className="flex items-center gap-1 text-[11px] text-muted-foreground">截图
+            <select aria-label="时间轴截图显示" className="box-border h-6 shrink-0 rounded border border-border bg-card px-1.5 py-0 text-[11px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              value={screenshotMode} onChange={event => onScreenshotModeChange(event.target.value as ScreenshotMode)}>
+              <option value="failed">仅失败帧</option><option value="all">全部截图</option><option value="none">隐藏截图</option>
+            </select>
+          </label>
+          <span className="mx-1 flex items-center gap-1.5 text-[10px] text-muted-foreground max-sm:hidden [&_i]:size-2 [&_i]:rounded-sm" data-ui="trace-legend">
+            <i className="bg-pass" />
+            通过
+            <i className="bg-destructive" data-ui="failed" />
+            失败
+          </span>
+          <span className="min-w-6 text-center font-mono text-[10px] text-muted-foreground" aria-label="时间轴缩放倍数" data-ui="trace-zoom">{zoom}×</span>
+          <Button
+            variant="secondary"
+            size="icon"
+            className="h-6 w-6 shrink-0 [&_svg]:size-3"
+            aria-label="缩小时间轴"
+            title="缩小时间轴"
+            disabled={zoom === 1}
+            onClick={() => setZoom(zoom / 2)}
+          >
+            <Minus />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            className="h-6 w-6 shrink-0 [&_svg]:size-3"
+            aria-label="重置时间轴缩放"
+            title="重置时间轴缩放"
+            onClick={() => setZoom(1)}
+          >
+            <RotateCcw />
+          </Button>
+          <Button
+            variant="secondary"
+            size="icon"
+            className="h-6 w-6 shrink-0 [&_svg]:size-3"
+            aria-label="放大时间轴"
+            title="放大时间轴"
+            disabled={zoom === 8}
+            onClick={() => setZoom(zoom * 2)}
+          >
+            <Plus />
+          </Button>
+        </div>
         <span className="ml-auto inline-flex items-center gap-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums [&_b]:font-medium [&_b]:text-foreground" aria-label="当前时间 / 总时长" data-ui="trace-current-time">
           <b>{elapsed(cursorTime ?? 0)}</b>
           <span>/</span>

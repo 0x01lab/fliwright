@@ -3,7 +3,7 @@ import type { SQLOutputValue } from 'node:sqlite';
 import { CloudStore, digest, identifier, terminalStates } from './CloudStore.js';
 import type { ReportStore } from './ReportStore.js';
 import { expandScope, unique, type PlannedCheck, type PlanRevision, type RegressionRevision } from './PlanScope.js';
-import { configurationsRequiringCatalog, configurationsWithChecks, resolvePlanCheck, type ResolvedCheck } from './test-plan-configurations.js';
+import { catalogCases, cycleScope, resolvePlanCheck, type ResolvedCheck } from './test-plan-configurations.js';
 import { cycleInputSchema, manualResultSchema, planExecutionSchema, publishPlanReportSchema, regressionSetSchema, reviewDecisionSchema, testPlanDefinitionSchema } from './test-plan-contracts.js';
 
 interface Candidate {
@@ -20,6 +20,7 @@ export interface TestCycle {
   revision: number;
   name: string;
   candidates: Candidate[];
+  checks?: PlannedCheck[];
   resolution: ResolvedCheck[];
   author: string;
   createdAt: number;
@@ -151,17 +152,19 @@ export class TestPlanStore {
 
   cycles(projectId: string, planId: string) {
     this.plan(projectId, planId);
-    return this.store.db.prepare('SELECT data FROM test_cycles WHERE plan_id=? ORDER BY rowid DESC').all(planId)
-      .map(row => { const { resolution, ...cycle } = read<TestCycle>(row); return cycle; });
+    return this.store.db.prepare("SELECT json_remove(data,'$.resolution','$.checks') AS data FROM test_cycles WHERE plan_id=? ORDER BY rowid DESC").all(planId)
+      .map(row => read<Omit<TestCycle, 'resolution' | 'checks'>>(row));
   }
 
   scanRegressionCandidate(projectId: string, planId: string, commit: string) {
     return this.store.transaction(() => {
-      if (this.plan(projectId, planId).kind !== 'regression') throw new CloudError(403, 'Candidate scans are available for regression plans');
+      const plan = this.plan(projectId, planId);
+      if (plan.kind !== 'regression') throw new CloudError(403, 'Candidate scans are available for regression plans');
       const project = this.store.project(projectId);
       const ready = this.store.catalogs(projectId).find(catalog => catalog.status === 'ready'
-        && catalog.commit === commit && catalog.configRevision === project.configRevision);
-      return ready ? this.store.catalogScan(projectId, ready.catalogId) : this.store.createCatalogScan(projectId, commit);
+        && catalog.commit === commit && catalog.configRevision === project.configRevision
+        && (!plan.branch || catalog.branch === plan.branch));
+      return ready ? this.store.catalogScan(projectId, ready.catalogId) : this.store.createCatalogScan(projectId, commit, undefined, plan.branch);
     });
   }
 
@@ -177,15 +180,16 @@ export class TestPlanStore {
     return this.command(actor, `${projectId}:plan:${planId}:cycle`, key, value, () => {
       const plan = this.plan(projectId, planId, value.revision);
       if (ci && plan.kind !== 'regression') throw new CloudError(403, 'CI can trigger regression plans');
+      if (value.scope === 'catalog' && !plan.branch) throw new CloudError(400, 'Bind a plan branch to run its full catalog');
+      const { fullCatalog, checks, configurations, requiredCatalogs } = cycleScope(plan, value.scope);
       unique(value.candidates.map(candidate => candidate.configurationId), 'candidate configuration');
       const provided = new Set(value.candidates.map(candidate => candidate.configurationId));
-      if ([...configurationsWithChecks(plan.checks)].some(id => !provided.has(id))) {
-        throw new CloudError(400, 'Provide a candidate for every configuration with planned checks');
+      if (configurations.some(config => !provided.has(config.id))) {
+        throw new CloudError(400, 'Provide a candidate for every configuration in the cycle scope');
       }
       const catalogs = new Map<string, TestCatalog>();
-      const requiredCatalogs = configurationsRequiringCatalog(plan.checks);
       const { configRevision } = this.store.project(projectId);
-      const candidates = value.candidates.map(candidate => {
+      const candidates: Candidate[] = value.candidates.map(candidate => {
         const config = plan.configurations.find(item => item.id === candidate.configurationId);
         if (!config) throw new CloudError(400, 'Unknown candidate configuration');
         if ('commit' in candidate) {
@@ -196,20 +200,47 @@ export class TestPlanStore {
         if (catalog.status !== 'ready' || catalog.configRevision !== configRevision) {
           throw new CloudError(409, 'Scan the candidate using the current project configuration');
         }
+        if (plan.branch && catalog.branch !== plan.branch) {
+          throw new CloudError(409, `Select a candidate scanned from plan branch ${plan.branch}`);
+        }
         const scenario = catalog.scenarios.find(item => item.name === config.scenario);
         if (config.scenario && !scenario) throw new CloudError(409, `Scenario not in the selected catalog: ${config.scenario}`);
         catalogs.set(config.id, catalog);
         return { ...candidate, commit: catalog.commit, configRevision: catalog.configRevision, scenarioFingerprint: scenario?.fingerprint };
       });
-      const resolution = plan.checks.map(check => resolvePlanCheck(check, catalogs.get(check.configurationId)));
+      const resolution = checks.map(check => resolvePlanCheck(check, catalogs.get(check.configurationId)));
       const cycle: TestCycle = { id: identifier(), planId, revision: value.revision, name: value.name,
         candidates, resolution, author: actor, createdAt: this.store.now() };
+      if (fullCatalog) {
+        const [catalog] = catalogs.values();
+        if (!catalog || candidates.some(candidate => candidate.catalogId !== catalog.catalogId)) {
+          throw new CloudError(409, 'Select one scanned version for the full-catalog cycle');
+        }
+        cycle.checks = [...checks];
+        const linked = new Map<string, Set<string>>();
+        checks.forEach((check, index) => {
+          const caseId = resolution[index].selection?.caseId;
+          if (!caseId) return;
+          const ids = linked.get(check.configurationId) ?? new Set<string>();
+          ids.add(caseId);
+          linked.set(check.configurationId, ids);
+        });
+        const cases = catalogCases(catalog);
+        for (const { id: configurationId } of configurations) {
+          for (const [caseId, { suite, entry }] of cases) {
+            if (linked.get(configurationId)?.has(caseId)) continue;
+            const id = digest(JSON.stringify(['catalog', configurationId, caseId]));
+            cycle.checks.push({ id, configurationId, caseKey: caseId, version: '1',
+              title: entry.titlePath.join(' › '), module: suite, method: 'automated', required: true,
+              binding: { caseId }, criteria: [], sources: [{ kind: 'additional', id: 'branch-catalog', title: '分支目录' }] });
+            resolution.push({ id, selection: { suite, caseId } });
+          }
+        }
+      }
       this.store.db.prepare('INSERT INTO test_cycles VALUES(?,?,?,?)').run(cycle.id, planId, value.revision, JSON.stringify(cycle));
-      if (value.carryFrom) this.carry(projectId, plan, cycle, value.carryFrom, actor);
+      const carried = value.carryFrom ? this.carry(projectId, plan, cycle, value.carryFrom, actor) : new Set<string>();
       if (value.execute) {
-        const ids = this.summary(projectId, planId, cycle.id).items
-          .filter(item => item.result.status === 'pending' && item.check.method !== 'manual' && !item.issue)
-          .map(item => item.check.id);
+        const ids = resolution.filter(item => item.selection && !carried.has(item.id)).map(item => item.id);
         this.queueChecks(projectId, plan, cycle, actor, ids);
       }
       return cycle;
@@ -229,7 +260,7 @@ export class TestPlanStore {
     const value = manualResultSchema.parse(input);
     return this.command(actor, `${projectId}:${planId}:${cycleId}:manual`, key, value, () => {
       const cycle = this.cycle(projectId, planId, cycleId);
-      const check = this.plan(projectId, planId, cycle.revision).checks.find(item => item.id === value.checkId);
+      const check = (cycle.checks ?? this.plan(projectId, planId, cycle.revision).checks).find(item => item.id === value.checkId);
       if (!check) throw new CloudError(404, 'Planned check not found');
       if (check.method === 'automated') throw new CloudError(409, 'This check requires automated execution');
       if (cycle.candidates.find(item => item.configurationId === check.configurationId)?.build !== value.build) {
@@ -254,9 +285,10 @@ export class TestPlanStore {
       entries.push(this.refreshEvidence(saved.kind === 'request' ? this.automatedResult(saved) : saved));
       history.set(id, entries);
     }
-    const counts = { total: plan.checks.length, pending: 0, running: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, interrupted: 0 };
+    const checks = cycle.checks ?? plan.checks;
+    const counts = { total: checks.length, pending: 0, running: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, interrupted: 0 };
     const coverageItems = new Map<string, CheckResult[]>();
-    const items: CheckResult[] = plan.checks.map(check => {
+    const items: CheckResult[] = checks.map(check => {
       const results = history.get(check.id) ?? [];
       const issue = resolutions.get(check.id)?.issue;
       const result: PlanResult = results.at(-1) ?? { kind: check.method === 'manual' ? 'manual' : 'automated',
@@ -282,7 +314,8 @@ export class TestPlanStore {
     const failed = items.some(item => item.check.required && item.result.status === 'failed') || coverage.some(item => item.required && item.status === 'failed');
     const incomplete = !counts.total || plan.sources.some(source => source.openQuestions.length) ||
       items.some(item => item.check.required && item.result.status !== 'passed') || coverage.some(item => item.required && item.status !== 'passed');
-    return { cycle, plan, items, counts, coverage, conclusion: failed ? 'failed' : incomplete ? 'incomplete' : 'passed' };
+    const { checks: _checks, ...cycleSummary } = cycle;
+    return { cycle: cycleSummary, plan, items, counts, coverage, conclusion: failed ? 'failed' : incomplete ? 'incomplete' : 'passed' };
   }
 
   publish(projectId: string, planId: string, cycleId: string, input: unknown, actor: string, key: string, ci = false) {
@@ -346,21 +379,34 @@ export class TestPlanStore {
   private queueChecks(projectId: string, plan: PlanRevision, cycle: TestCycle, actor: string, ids?: string[]) {
     if (ids) unique(ids, 'check ID');
     const resolved = new Map(cycle.resolution.map(entry => [entry.id, entry.selection]));
+    const checks = cycle.checks ?? plan.checks;
+    const byId = new Map(checks.map(check => [check.id, check]));
     const selected = ids ? ids.map(id => {
-      const check = plan.checks.find(item => item.id === id);
+      const check = byId.get(id);
       if (!check) throw new CloudError(404, 'Planned check not found');
       if (!resolved.get(id)) throw new CloudError(409, 'Selected check has no executable binding');
       return check;
-    }) : plan.checks.filter(check => resolved.get(check.id));
+    }) : checks.filter(check => resolved.get(check.id));
     const groups = new Map(plan.configurations.map(configuration => [configuration.id, identifier()]));
+    const submissions = new Map<string, string>();
+    const catalogs = new Map<string, TestCatalog>();
     const requests = selected.map(check => {
       const candidate = cycle.candidates.find(item => item.configurationId === check.configurationId)!;
       const configuration = plan.configurations.find(item => item.id === check.configurationId)!;
-      const request = this.store.submitProject({ projectId, mode: 'case', ...resolved.get(check.id),
-        commit: candidate.commit, catalogId: candidate.catalogId, scenario: configuration.scenario }, actor,
-      `plan:${identifier()}`, { cycleId: cycle.id, platform: configuration.platform, groupId: groups.get(configuration.id)! });
-      this.append(cycle.id, check.id, { kind: 'request', requestId: request.id, author: actor, at: this.store.now() });
-      return { checkId: check.id, requestId: request.id };
+      const selection = resolved.get(check.id)!;
+      const key = JSON.stringify([check.configurationId, selection.caseId]);
+      let requestId = cycle.checks ? submissions.get(key) : undefined;
+      if (!requestId) {
+        const catalogId = candidate.catalogId!;
+        const catalog = catalogs.get(catalogId) ?? this.store.catalog(projectId, catalogId);
+        catalogs.set(catalogId, catalog);
+        requestId = this.store.submitProject({ projectId, mode: 'case', ...selection,
+          commit: candidate.commit, catalogId, scenario: configuration.scenario }, actor,
+        `plan:${identifier()}`, { cycleId: cycle.id, platform: configuration.platform, groupId: groups.get(configuration.id)! }, catalog).id;
+        submissions.set(key, requestId);
+      }
+      this.append(cycle.id, check.id, { kind: 'request', requestId, author: actor, at: this.store.now() });
+      return { checkId: check.id, requestId };
     });
     return { requests };
   }
@@ -406,6 +452,7 @@ export class TestPlanStore {
   }
 
   private carry(projectId: string, plan: PlanRevision, cycle: TestCycle, from: string, actor: string) {
+    const carried = new Set<string>();
     const previous = this.summary(projectId, plan.id, from);
     const oldItems = new Map(previous.items.map(item => [item.check.id, item]));
     const effectiveDefinition = (definition: PlanRevision, check: PlannedCheck) => {
@@ -413,14 +460,16 @@ export class TestPlanStore {
       return JSON.stringify([check.version, check.steps, check.expected, check.binding, criteria,
         definition.configurations.find(config => config.id === check.configurationId)]);
     };
-    for (const check of plan.checks) {
+    for (const check of cycle.checks ?? plan.checks) {
       const old = oldItems.get(check.id);
       if (old?.result.status !== 'passed') continue;
       const candidate = cycle.candidates.find(item => item.configurationId === check.configurationId);
       const oldCandidate = previous.cycle.candidates.find(item => item.configurationId === check.configurationId);
       if (JSON.stringify(candidate) !== JSON.stringify(oldCandidate) || effectiveDefinition(plan, check) !== effectiveDefinition(previous.plan, old.check)) continue;
       this.append(cycle.id, check.id, { ...old.result, kind: 'carried', author: actor, at: this.store.now(), carriedFrom: from });
+      carried.add(check.id);
     }
+    return carried;
   }
 
   private append(cycleId: string, checkId: string, value: PlanResult | SubmissionResult) {

@@ -327,6 +327,26 @@ export { Assertion, AssertionError, createExpect } from './Assertion.js';
 export type { AssertionOptions, AssertionTimelineOptions } from './Assertion.js';
 export { FailureCollector } from './FailureCollector.js';
 export { TraceCollector, isActionMethod, TraceStore } from './TraceCollector.js';
+export { DiscoveryTask, discoveryArtifactRef, observationScreenshotStatus, projectObservedTransitions } from './DiscoveryContracts.js';
+export type {
+  ActionAvailability, ActionSpec, BranchCandidate, DiscoveryActionKind, DiscoveryArtifactRef, DiscoveryCapability,
+  DiscoveryCatalog, DiscoveryMode, DiscoveryObservation, DiscoveryTaskError, DiscoveryTaskRequest, DiscoveryTaskResult,
+  DiscoveryTaskSnapshot, DiscoveryTaskState, DiscoveryTrace, InteractionAttempt, InteractionTarget, ObservationContext,
+  ObservationFrame, ObservedTransition, TargetObservation,
+} from './DiscoveryContracts.js';
+export { appMapContextKey, appMapEntityRevision, appMapRevision, serializeAppMap, updateAppMapEvidence } from './LivingAppMap.js';
+export type {
+  AppMap, AppMapContext, AppMapEntity, AppMapEvidence, AppMapEvidenceContext, AppMapEvidenceRecord, AppMapLifecycle,
+  AppMapSurface, AppMapVersion,
+} from './LivingAppMap.js';
+export { DiscoveryOverlay } from './DiscoveryOverlay.js';
+export { captureDiscoveryScreenshot, discoverInteractions, DiscoveryProtocolError } from './DiscoverInteractions.js';
+export type { DiscoveredAction, DiscoveredTarget, InteractionDiscovery } from './DiscoverInteractions.js';
+export { readDiscoveryWorkspace, saveDiscovery } from './DiscoveryStore.js';
+export type { DiscoveryWorkspace, SavedDiscovery } from './DiscoveryStore.js';
+export type {
+  AppMapChange, AppMapFileDiff, AppMapView, DiscoveryOverlaySnapshot, OverlayApplied, OverlayBlockReason, OverlayEntry, OverlayPreview,
+} from './DiscoveryOverlay.js';
 export type { TraceStep, TraceMeta, TraceData, TraceMode } from './TraceCollector.js';
 export {
   FLIWRIGHT_RUNS_ROOT_ENV,

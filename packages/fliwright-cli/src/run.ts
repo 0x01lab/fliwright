@@ -7,6 +7,7 @@ export {
   type RunOptions,
   type RunDeps,
 } from './commands/run.js';
+export { runWithManagedApp, type ManagedRunDeps, type ManagedRunOptions, type RetainedRunApp } from './RunWithManagedApp.js';
 export { prepareNativeRun, type ManagedNativeRun, type ManagedNativeGrant, type ManagedNativeLaunch } from './ManagedNativeRun.js';
 export { ManagedNativeTelemetry, type ManagedNativePhase, type ManagedNativePhaseEvent, type ManagedNativePhaseObserver } from './ManagedNativeTelemetry.js';
 export { startManagedAppControl } from './ManagedAppRun.js';

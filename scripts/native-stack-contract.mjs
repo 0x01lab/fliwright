@@ -18,7 +18,7 @@ export function validateNativeStack(root, stack) {
       }
     }
     if (/XCRemoteSwiftPackageReference|XCSwiftPackageProductDependency|packageReferences\s*=/.test(project)
-      || /PBXFileReference[^\n]*\.(?:a|framework|xcframework)/.test(project)) {
+      || /PBXFileReference[^\n]*\.(?:a|framework|xcframework)\b/.test(project)) {
       errors.push(`${relativeRoot}: external dependencies require an explicit native stack contract.`);
     }
     for (const file of files) {

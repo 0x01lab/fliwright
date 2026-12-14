@@ -1,7 +1,7 @@
 ---
 package: "fliwright_bridge"
 path: "packages/fliwright-bridge"
-source_fingerprint: "6c83cff6106e076f735458c2254dd8349037af3dcda36924ff56603b883f1109"
+source_fingerprint: "bee3f3fe59e183667bf721d96a918d448167b5d94ced0490f242036d7b5eeca8"
 generated: true
 ---
 
@@ -39,6 +39,8 @@ Run inside Flutter applications and expose ext.fliwright.* VM-service methods fo
 - `ext.fliwright.click`
 - `ext.fliwright.context`
 - `ext.fliwright.currentRoute`
+- `ext.fliwright.discover`
+- `ext.fliwright.discoveryScreenshot`
 - `ext.fliwright.dragFrom`
 - `ext.fliwright.extractForm`
 - `ext.fliwright.gesture`
@@ -93,6 +95,7 @@ Run inside Flutter applications and expose ext.fliwright.* VM-service methods fo
 - `diagnostics`
 - `dio_mock_extension`
 - `dio_mock_interceptor`
+- `discovery`
 - `form_extract`
 - `gesture`
 - `hive_mock_rule_storage`
@@ -131,6 +134,7 @@ Run inside Flutter applications and expose ext.fliwright.* VM-service methods fo
 - `ContextExtension`
 - `DebugValueEncoder`
 - `DioMockExtension`
+- `DiscoveryExtension`
 - `ExtensionRegistry`
 - `ExtractedSemantics`
 - `FliwrightAppCapability`
@@ -193,6 +197,9 @@ Run inside Flutter applications and expose ext.fliwright.* VM-service methods fo
 - `packages/fliwright-bridge/lib/src/bridge_module.dart`
 - `packages/fliwright-bridge/lib/src/click_indicator.dart`
 - `packages/fliwright-bridge/lib/src/debug_value_encoder.dart`
+- `packages/fliwright-bridge/lib/src/discovery_actions.dart`
+- `packages/fliwright-bridge/lib/src/discovery_hit_test.dart`
+- `packages/fliwright-bridge/lib/src/discovery_ownership.dart`
 - `packages/fliwright-bridge/lib/src/extension_registry.dart`
 - `packages/fliwright-bridge/lib/src/extensions/app_instance.dart`
 - `packages/fliwright-bridge/lib/src/extensions/capture_frame.dart`
@@ -200,6 +207,7 @@ Run inside Flutter applications and expose ext.fliwright.* VM-service methods fo
 - `packages/fliwright-bridge/lib/src/extensions/diagnostics.dart`
 - `packages/fliwright-bridge/lib/src/extensions/dio_mock_extension.dart`
 - `packages/fliwright-bridge/lib/src/extensions/dio_mock_interceptor.dart`
+- `packages/fliwright-bridge/lib/src/extensions/discovery.dart`
 - `packages/fliwright-bridge/lib/src/extensions/form_extract.dart`
 - `packages/fliwright-bridge/lib/src/extensions/gesture.dart`
 - `packages/fliwright-bridge/lib/src/extensions/hive_mock_rule_storage.dart`

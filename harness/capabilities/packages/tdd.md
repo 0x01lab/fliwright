@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/tdd"
 path: "packages/fliwright-tdd"
-source_fingerprint: "ced5d7cefda0f7a59329b8aae38eb071050f57905799a467e985f103fb2ef977"
+source_fingerprint: "801b3884c72fcf98cb99f74568937c913e0eb9010db1d235896120390d50d055"
 generated: true
 ---
 
@@ -32,6 +32,7 @@ Own persistent focused test execution, Flutter synchronization, baseline reset a
 ## Package Entrypoints
 
 - `.`
+- `./daemon`
 
 ## Public Exports
 
@@ -104,6 +105,7 @@ Own persistent focused test execution, Flutter synchronization, baseline reset a
 - `packages/fliwright-tdd/src/daemon/FlutterDaemonEndpointSource.ts`
 - `packages/fliwright-tdd/src/daemon/ReloadStrategy.ts`
 - `packages/fliwright-tdd/src/daemon/SubprocessDaemonTransport.ts`
+- `packages/fliwright-tdd/src/daemon/index.ts`
 - `packages/fliwright-tdd/src/diagnostics/TddFailureContext.ts`
 - `packages/fliwright-tdd/src/executor/FocusedRerunRecipe.ts`
 - `packages/fliwright-tdd/src/executor/PersistentTestExecutor.ts`

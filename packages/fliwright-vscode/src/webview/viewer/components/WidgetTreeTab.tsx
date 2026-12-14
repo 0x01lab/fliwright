@@ -8,34 +8,29 @@ import { JsonTree } from './JsonTree.js';
 import { Input } from '../../components/ui/input.js';
 import { ScrollArea } from '../../components/ui/scroll-area.js';
 
-// Per-path snapshot cache for the lifetime of the webview.
-const snapshotCache = new Map<string, unknown>();
-
-export function WidgetTreeTab({ selection }: { selection: Selection }): JSX.Element {
+export function WidgetTreeTab({ selection, evidenceId }: { selection: Selection; evidenceId: string }): JSX.Element {
   const [query, setQuery] = useState('');
   const inline = selection.step?.widgetTree;
   const path = selection.snapshotPath;
-  const [fetched, setFetched] = useState<{ path: string; data: unknown } | null>(null);
+  const [fetched, setFetched] = useState<{ path: string; evidenceId: string; data: unknown } | null>(null);
 
   // Action steps carry the widget tree inline; timeline snapshots are fetched
   // lazily from the host (keeps the initial run payload lean).
   useEffect(() => {
     if (inline !== undefined || !path) { setFetched(null); return; }
-    if (snapshotCache.has(path)) { setFetched({ path, data: snapshotCache.get(path) }); return; }
     setFetched(null);
     const onMsg = (e: MessageEvent<ViewerInbound>) => {
       const m = e.data;
-      if (m?.type === 'snapshot' && m.path === path) {
-        snapshotCache.set(path, m.data);
-        setFetched({ path, data: m.data });
+      if (m?.type === 'snapshot' && m.path === path && m.evidenceId === evidenceId) {
+        setFetched({ path, evidenceId, data: m.data });
       }
     };
     window.addEventListener('message', onMsg);
-    vscode.postMessage({ type: 'requestSnapshot', path });
+    vscode.postMessage({ type: 'requestSnapshot', path, evidenceId });
     return () => window.removeEventListener('message', onMsg);
-  }, [inline, path]);
+  }, [inline, path, evidenceId]);
 
-  const data = inline !== undefined ? inline : (fetched && fetched.path === path ? fetched.data : undefined);
+  const data = inline !== undefined ? inline : (fetched?.path === path && fetched?.evidenceId === evidenceId ? fetched.data : undefined);
 
   return (
     <div className="flex h-full flex-col gap-2 p-2">

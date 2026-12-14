@@ -1,0 +1,1785 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fliwright Run Viewer · 设计稿</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 22px;
+    background: #171717; color: #d4d4d4;
+    font: 12px/1.5 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .stage { max-width: 1440px; margin: 0 auto; }
+  .stage-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 12px; padding: 0 2px; }
+  .stage-head h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  .stage-head .hint { color: #8b949e; font-size: 11px; min-width: 260px; }
+  .tools { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+  .tools span { color: #8b949e; font-size: 11px; margin-left: 7px; }
+  .tools button {
+    appearance: none; border: 1px solid #3c3c3c; background: #252526; color: #d4d4d4;
+    border-radius: 5px; padding: 5px 9px; font: inherit; cursor: pointer;
+  }
+  .tools button:hover { background: #2f2f31; }
+  .tools button[aria-pressed="true"] { background: #00bfa6; border-color: #00bfa6; color: #142d4e; font-weight: 600; }
+  .tools button:focus-visible { outline: 2px solid #00bfa6; outline-offset: 1px; }
+
+  .rv {
+    --bg: #1e1e1e; --panel: #252526; --panel-2: #2d2d30; --fg: #d4d4d4; --muted: #9d9d9d;
+    --line: #3c3c3c; --hover: #2a2d2e; --sel: #223a42; --accent: #00bfa6; --on-accent: #142d4e;
+    --pass: #36d98a; --fail: #f48771; --warn: #ffd84d; --info: #00c9d8; --code: #0f1b24;
+    background: var(--bg); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    display: flex; flex-direction: column; height: 780px; container-type: inline-size;
+    box-shadow: 0 18px 50px rgba(0,0,0,.28);
+  }
+  .rv[data-theme="light"] {
+    --bg: #f5f8f7; --panel: #ffffff; --panel-2: #eef4f3; --fg: #142d4e; --muted: #586d7d;
+    --line: #d8e3e4; --hover: #eaf1f0; --sel: #e3f0ec; --accent: #007f73; --on-accent: #ffffff;
+    --pass: #138346; --fail: #bf3c2e; --warn: #996400; --info: #007f73; --code: #0b1522;
+    box-shadow: 0 18px 50px rgba(20,45,78,.12);
+  }
+  .rv * { box-sizing: border-box; }
+  .rv :where(button) { font: inherit; color: inherit; background: transparent; border: 0; padding: 0; cursor: pointer; text-align: left; }
+  .rv button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; border-radius: 4px; }
+  .rv .mono { font-family: ui-monospace, SFMono-Regular, "JetBrains Mono", Consolas, monospace; font-variant-numeric: tabular-nums; }
+  .rv .muted { color: var(--muted); }
+  .rv .pass { color: var(--pass); }
+  .rv .fail { color: var(--fail); }
+  .rv .warn { color: var(--warn); }
+  .rv svg { width: 13px; height: 13px; }
+
+  /* ── top bar ─────────────────────────────────────────────── */
+  .rv-top {
+    display: flex; align-items: center; gap: 7px 10px; flex-wrap: wrap;
+    padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none;
+  }
+  .rv-brand { width: 18px; height: 18px; color: var(--accent); flex: none; }
+  .rv-status { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+  .rv-status[data-kind="running"] { color: var(--info); }
+  .rv-status[data-kind="stalled"] { color: var(--warn); }
+  .rv-status[data-kind="failed"] { color: var(--fail); }
+  .rv-status[data-kind="passed"] { color: var(--pass); }
+  .rv-status[data-kind="inconclusive"] { color: var(--warn); }
+  .rv-status[data-kind="cancelled"] { color: var(--muted); }
+  .rv-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  .rv-status[data-kind="running"] .rv-dot, .rv-status[data-kind="stalled"] .rv-dot, .rv-ribbon .rv-dot.live { animation: rv-breathe 1.6s ease-in-out infinite; }
+  .rv-name { min-width: 0; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-name small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: 10.5px; }
+  .rv-clock { font-size: 11.5px; padding: 1px 7px; border-radius: 4px; background: var(--panel-2); }
+  .rv-counts { display: flex; gap: 8px; font-size: 10.5px; white-space: nowrap; }
+  .rv-fresh { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .rv-fresh[data-stalled="true"] { color: var(--warn); font-weight: 600; }
+  .rv-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .rv-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 5px; background: var(--panel-2); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
+  .rv-btn:hover { background: var(--hover); }
+  .rv-btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .rv-btn.danger { color: var(--fail); }
+  .rv-btn[disabled] { opacity: .4; cursor: default; }
+  .rv-btn svg { width: 12px; height: 12px; }
+
+  /* ── live ribbon: same slot before and after the run ─────── */
+  .rv-ribbon {
+    flex: none; display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+    min-height: 34px; padding: 5px 12px; background: var(--panel-2); border-bottom: 1px solid var(--line);
+    font-size: 10.5px;
+  }
+  .rv-ribbon[data-tone="stall"] { background: color-mix(in srgb, var(--warn) 11%, var(--panel)); }
+  .rv-ribbon[data-tone="fail"] { background: color-mix(in srgb, var(--fail) 8%, var(--panel)); }
+  .rv-ribbon .label { font-weight: 600; white-space: nowrap; }
+  .rv-ribbon .label.stall { color: var(--warn); }
+  .rv-ribbon .label.fail { color: var(--fail); }
+  .rv-ribbon .now { min-width: 0; max-width: 42ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .rv-chip { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 3px; background: color-mix(in srgb, var(--fg) 8%, transparent); font-size: 9.5px; color: var(--muted); }
+  .rv-ribbon .idle[data-stalled="true"] { color: var(--warn); font-weight: 600; }
+  .rv-ribbon .grow { margin-left: auto; }
+  .rv-link { color: var(--accent); font-size: 10.5px; font-weight: 600; }
+  .rv-link:hover { text-decoration: underline; }
+  .rv-ribbon .last { color: var(--muted); min-width: 0; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ── parity strip: same slot as the live ribbon ──────────── */
+  .rv-parity-strip { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 12px; }
+  .rv-parity-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0; }
+  .rv-parity-ticks { display: flex; align-items: center; gap: 4px; overflow-x: auto; padding-bottom: 1px; scrollbar-width: thin; }
+  .rv-parity-tick { display: inline-flex; align-items: center; gap: 5px; height: 23px; padding: 0 7px; border-radius: 4px; background: var(--panel-2); color: var(--fg); font-size: 9.5px; white-space: nowrap; flex: none; }
+  .rv-parity-tick:hover { background: var(--hover); }
+  .rv-parity-tick[aria-pressed="true"] { background: var(--sel); font-weight: 600; }
+  .rv-parity-tick .n { color: var(--muted); font-size: 9px; font-weight: 400; }
+  .rv-parity-tick .rv-dot { width: 6px; height: 6px; }
+
+  /* ── body: rail + center ─────────────────────────────────── */
+  .rv-body { flex: 1; min-height: 0; display: flex; }
+  .rv-rail { width: 264px; flex: none; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
+  .rv-center { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+
+  /* ── test list + steps (left) ────────────────────────────── */
+  .rv-tests { flex: none; max-height: 43%; min-height: 108px; display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+  .rv-rail-head { display: flex; align-items: center; gap: 6px; padding: 7px 9px 5px; }
+  .rv-rail-head b { font-size: 10.5px; font-weight: 600; }
+  .rv-rail-head .n { color: var(--muted); font-size: 9.5px; }
+  .rv-follow { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 5px; border-radius: 4px; font-size: 9.5px; color: var(--muted); }
+  .rv-follow[aria-pressed="true"] { background: var(--sel); color: var(--fg); }
+  .rv-follow svg { width: 10px; height: 10px; }
+  .rv-testlist { overflow: auto; padding: 0 4px 5px; scrollbar-width: thin; }
+  .rv-group { display: flex; align-items: center; gap: 6px; padding: 6px 6px 2px; font-size: 9.5px; font-weight: 600; color: var(--muted); }
+  .rv-test { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 5px 6px; border-radius: 4px; }
+  .rv-test:hover { background: var(--hover); }
+  .rv-test[aria-pressed="true"] { background: var(--sel); }
+  .rv-test-label { min-width: 0; display: flex; flex-direction: column; gap: 0; }
+  .rv-test-title { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-test[data-status="queued"] .rv-test-title { color: var(--muted); }
+  .rv-test-sub { font-size: 9px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-test-tail { font-size: 9px; color: var(--muted); white-space: nowrap; }
+  .rv-test[data-stalled="true"] .rv-test-tail { color: var(--warn); font-weight: 600; }
+
+  .rv-steps { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .rv-steps-head { display: flex; align-items: center; gap: 5px; padding: 6px 8px 4px; }
+  .rv-steps-head b { font-size: 10.5px; font-weight: 600; }
+  .rv-steps-head .n { color: var(--muted); font-size: 9.5px; margin-right: auto; }
+  .rv-seg { display: flex; border-radius: 4px; overflow: hidden; background: var(--panel-2); }
+  .rv-seg button { height: 20px; padding: 0 6px; font-size: 9.5px; color: var(--muted); }
+  .rv-seg button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .rv-seg button[disabled] { opacity: .4; cursor: default; }
+  .rv-filter { margin: 0 8px 4px; height: 22px; border-radius: 4px; background: var(--panel-2); display: flex; align-items: center; padding: 0 6px; color: var(--muted); font-size: 9.5px; }
+  .rv-steplist { flex: 1; min-height: 0; overflow: auto; padding: 0 4px 8px; scrollbar-width: thin; }
+  .rv-step { display: grid; grid-template-columns: 12px 14px auto minmax(0,1fr) auto; align-items: center; gap: 4px; width: 100%; padding: 3px 6px; border-radius: 4px; min-height: 23px; }
+  .rv-step:hover { background: var(--hover); }
+  .rv-step[aria-pressed="true"] { background: var(--sel); }
+  .rv-step[data-status="failed"]:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--fail) 7%, transparent); }
+  .rv-step[data-status="queued"] .rv-step-title { color: var(--muted); }
+  .rv-caret { display: grid; place-items: center; width: 12px; color: var(--muted); }
+  .rv-caret svg { width: 9px; height: 9px; transition: transform .12s ease; }
+  .rv-caret[data-open="true"] svg { transform: rotate(90deg); }
+  .rv-caret[data-leaf="true"] { opacity: 0; }
+  .rv-glyph { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; font-size: 8px; color: #fff; background: var(--muted); }
+  .rv-glyph[data-status="passed"] { background: var(--pass); }
+  .rv-glyph[data-status="failed"] { background: var(--fail); }
+  .rv-glyph[data-status="running"] { background: var(--info); animation: rv-breathe 1.6s ease-in-out infinite; }
+  .rv-glyph[data-status="queued"] { background: transparent; color: var(--muted); }
+  .rv-glyph[data-status="inconclusive"] { background: var(--warn); color: #142d4e; }
+  .rv[data-theme="light"] .rv-glyph[data-status="inconclusive"] { color: #fff; }
+  .rv-kind { font-size: 8px; color: var(--muted); background: var(--panel-2); border-radius: 3px; padding: 0 3px; white-space: nowrap; }
+  .rv-step-title { min-width: 0; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-step-dur { font-size: 9px; color: var(--muted); white-space: nowrap; }
+  .rv-step-dur.run { color: var(--info); }
+  .rv-step-dur.stall { color: var(--warn); }
+
+  /* ── timeline (same component in both modes) ─────────────── */
+  .rv-timeline { flex: none; height: 36%; min-height: 245px; max-height: 300px; display: flex; flex-direction: column; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .rv-timeline[data-collapsed="true"] { height: auto; min-height: 0; max-height: none; }
+  .rv-timeline[data-collapsed="true"] > :not(.rv-tl-head):not(.rv-tl-mini) { display: none; }
+  .rv-timeline[data-collapsed="true"] .rv-tl-head { padding-bottom: 1px; }
+  .rv-tl-mini { position: relative; height: 12px; margin: 0 10px 8px; }
+  .rv-tl-mini:before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 1px; background: var(--line); }
+  .rv-mini-bar { position: absolute; top: 3px; height: 6px; border-radius: 2px; background: var(--pass); opacity: .6; min-width: 3px; }
+  .rv-mini-bar[data-status="failed"] { background: var(--fail); opacity: .95; }
+  .rv-mini-bar[data-status="inconclusive"] { background: var(--warn); opacity: .9; }
+  .rv-mini-bar[aria-pressed="true"] { opacity: 1; outline: 1px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: 1px; }
+  .rv-tl-head .fold { margin-left: 2px; }
+  .rv-tl-head .fold svg { width: 12px; height: 12px; }
+  .rv-tl-head .sub .folded { color: var(--fg); }
+  .rv-tl-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 7px 10px 5px; }
+  .rv-tl-head b { font-size: 10.5px; font-weight: 600; }
+  .rv-tl-head .sub { color: var(--muted); font-size: 9.5px; margin-right: auto; }
+  .rv-range { color: var(--muted); font-size: 9px; white-space: nowrap; }
+  .rv-live-badge { display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--info) 14%, transparent); color: var(--info); font-size: 9px; font-weight: 600; }
+  .rv-live-badge[data-off="true"] { background: var(--panel-2); color: var(--muted); }
+  .rv-live-badge[data-stalled="true"] { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+  .rv-tl-tools { display: flex; align-items: center; gap: 4px; }
+  .rv-iconbtn { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 4px; color: var(--muted); }
+  .rv-iconbtn:hover { background: var(--hover); }
+  .rv-iconbtn[disabled] { opacity: .35; cursor: default; }
+  .rv-select { height: 22px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); font-size: 9.5px; padding: 0 3px; }
+  .rv-legend { display: inline-flex; align-items: center; gap: 4px; font-size: 9px; color: var(--muted); }
+  .rv-legend i { width: 6px; height: 6px; border-radius: 2px; background: var(--pass); opacity: .7; }
+  .rv-legend i.fail { background: var(--fail); }
+  .rv-legend i.run { background: var(--info); }
+  .rv-legend i.warn { background: var(--warn); }
+
+  .rv-ruler { display: grid; grid-template-columns: 1fr; padding: 0 10px 2px; position: relative; height: 20px; }
+  .rv-ruler .ticks { position: relative; height: 100%; font-size: 8.5px; color: var(--muted); }
+  .rv-ruler .ticks span { position: absolute; border-left: 1px solid var(--line); padding-left: 3px; height: 100%; display: flex; align-items: flex-end; }
+  .rv-ruler .live-edge { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--info); }
+  .rv-tracks { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 0 10px; }
+  .rv-gridline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); opacity: .55; }
+  .rv-lane { position: absolute; left: 10px; right: 10px; height: 12px; }
+  .rv-bar { position: absolute; top: 3px; height: 6px; border-radius: 3px; background: var(--pass); opacity: .62; min-width: 3px; }
+  .rv-bar[data-status="failed"] { background: var(--fail); opacity: .9; }
+  .rv-bar[data-status="running"] { background: var(--info); opacity: .55; }
+  .rv-bar[data-status="skipped"] { background: var(--muted); opacity: .45; }
+  .rv-bar[data-status="inconclusive"] { background: var(--warn); opacity: .85; }
+  .rv-bar[aria-pressed="true"] { opacity: 1; outline: 1px solid color-mix(in srgb, var(--fg) 45%, transparent); outline-offset: 1px; }
+  .rv-bar-head { position: absolute; top: 0; width: 2px; height: 12px; border-radius: 1px; background: var(--info); transform: translateX(-1px); animation: rv-breathe 1.5s ease-in-out infinite; }
+  .rv-bar-head[data-stalled="true"] { background: var(--warn); animation: none; }
+  .rv-playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--accent); z-index: 3; pointer-events: none; }
+  .rv-playhead:before { content: ""; position: absolute; top: 0; left: -3px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .rv-filmstrip { flex: none; height: 96px; position: relative; margin: 3px 10px 0; overflow: hidden; border-top: 1px solid var(--line); }
+  .rv-tl-foot { flex: none; display: flex; align-items: center; gap: 4px 10px; flex-wrap: wrap; min-height: 30px; padding: 3px 10px; border-top: 1px solid var(--line); }
+  .rv-transport { display: flex; align-items: center; gap: 2px; }
+  .rv-tl-foot .rv-legend { margin-left: 2px; }
+  .rv-tl-foot .rv-tl-tools { margin-left: auto; }
+  .rv-frame { position: absolute; top: 6px; width: 48px; height: 76px; border-radius: 4px; background: var(--bg); padding: 4px; display: flex; flex-direction: column; gap: 3px; overflow: hidden; }
+  .rv-frame:hover { background: var(--hover); }
+  .rv-frame[aria-pressed="true"] { background: var(--sel); }
+  .rv-frame .mini { flex: 1; border-radius: 3px; background: var(--panel-2); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; padding: 4px 3px; }
+  .rv-frame .mini i { height: 2px; background: var(--line); border-radius: 1px; }
+  .rv-frame .mini i:last-child { height: 5px; background: var(--accent); margin-top: auto; }
+  .rv-frame span { font-size: 8px; color: var(--muted); text-align: center; }
+  .rv-frame[data-failed="true"] span { color: var(--fail); }
+  .rv-frame-empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 9.5px; }
+
+  /* ── lower: viewport + details ───────────────────────────── */
+  .rv-lower { flex: 1; min-height: 0; display: flex; }
+  .rv-viewport { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+  .rv-stage-head { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: 10.5px; }
+  .rv-stage-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .rv-stage-head .right { margin-left: auto; display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 9.5px; white-space: nowrap; }
+  .rv-stage-head .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+  .rv-canvas { flex: 1; min-height: 0; display: grid; place-items: center; padding: 12px; background-image: radial-gradient(color-mix(in srgb, var(--line) 65%, transparent) .6px, transparent .6px); background-size: 14px 14px; overflow: hidden; }
+  .rv-phone { width: 152px; height: 260px; border-radius: 18px; background: var(--panel); padding: 15px 13px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.2); }
+  .rv-phone-top { display: flex; justify-content: space-between; font-size: 8px; color: var(--muted); }
+  .rv-phone h4 { margin: 3px 0; font-size: 12px; font-weight: 600; }
+  .rv-phone .line { height: 5px; border-radius: 3px; background: var(--line); }
+  .rv-phone .line.short { width: 58%; }
+  .rv-phone .box { margin-top: 3px; border-radius: 6px; background: var(--bg); padding: 9px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .rv-phone .cta { margin-top: auto; border-radius: 4px; background: var(--accent); color: var(--on-accent); text-align: center; font-size: 8px; font-weight: 600; padding: 7px 0; }
+  .rv-canvas-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; text-align: center; }
+  .rv-canvas-empty svg { width: 22px; height: 22px; opacity: .7; }
+  .rv-stage-foot { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9.5px; flex-wrap: wrap; }
+  .rv-stage-foot .chips { display: flex; gap: 4px; }
+  .rv-mini-chip { height: 19px; padding: 0 6px; border-radius: 4px; font-size: 9px; color: var(--muted); background: var(--panel-2); display: inline-flex; align-items: center; }
+  .rv-mini-chip[aria-pressed="true"] { background: var(--sel); color: var(--fg); }
+  .rv-mini-chip[disabled] { opacity: .4; cursor: default; }
+
+  /* ── parity: aligned rows, one cell per side ─────────────── */
+  .rv-lower-parity { display: flex; flex-direction: column; background: var(--bg); }
+  .rv-pairs { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
+  .rv-pair { display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .rv-pair > .rv-pcell + .rv-pcell { border-left: 1px solid var(--line); }
+  .rv-pcell { min-width: 0; }
+  .rv-pair-fixed { position: sticky; top: 0; z-index: 3; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .rv-pair-sect { display: flex; align-items: center; gap: 5px; padding: 10px 10px 4px; font-size: 9px; font-weight: 600; color: var(--muted); }
+  .rv-pair-sect .n { font-weight: 400; }
+  .rv-pair-note { padding: 0 10px 6px; color: var(--muted); font-size: 9px; }
+  .rv-pair-shot { align-items: center; min-height: 176px; }
+  .rv-pair-verdict { display: flex; flex-wrap: wrap; gap: 3px 10px; margin: 2px 10px 6px; padding: 5px 7px; border-radius: 4px; background: var(--panel-2); font-size: 8.5px; color: var(--muted); }
+  .rv-pair-verdict b { font-weight: 500; color: var(--fg); }
+  .rv-parity-foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: 8.5px; }
+  .rv-side-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 3px; background: var(--panel); flex-wrap: wrap; }
+  .rv-side-head b { font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+  .rv-side-state { display: inline-flex; align-items: center; height: 16px; padding: 0 5px; border-radius: 3px; font-size: 8.5px; font-weight: 600; background: color-mix(in srgb, var(--pass) 14%, transparent); color: var(--pass); white-space: nowrap; }
+  .rv-side-state[data-status="failed"] { background: color-mix(in srgb, var(--fail) 14%, transparent); color: var(--fail); }
+  .rv-side-head .dur { margin-left: auto; font-size: 9px; color: var(--muted); white-space: nowrap; }
+  .rv-side-meta { display: flex; align-items: center; gap: 4px 6px; flex-wrap: wrap; padding: 0 10px 5px; background: var(--panel); font-size: 8.5px; color: var(--muted); }
+  .rv-side-meta .mono { color: var(--fg); }
+  .rv-side-shot { display: flex; justify-content: center; padding: 6px 10px 2px; }
+  .rv-side-shot .rv-browser { max-width: 300px; height: auto; min-height: 132px; }
+  .rv-side-shot .rv-phone-parity { width: 124px; height: auto; }
+  .rv-side-shot .rv-browser .row b, .rv-side-shot .rv-phone-parity .row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .rv-side-caption { display: flex; justify-content: center; gap: 6px; padding: 0 10px 4px; font-size: 8.5px; color: var(--muted); }
+  .rv-side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 0 10px 4px; }
+  .rv-side-cell { padding: 4px 6px; border-radius: 4px; background: var(--panel-2); font-size: 9px; color: var(--muted); }
+  .rv-side-cell b { display: block; font-size: 10px; font-weight: 500; color: var(--fg); }
+  .rv-side-step { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 4px 10px; }
+  .rv-side-step:hover { background: var(--hover); }
+  .rv-side-step[aria-pressed="true"] { background: var(--sel); }
+  .rv-side-step .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+  .rv-side-step .ms { font-size: 9px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .rv-side-field { display: grid; grid-template-columns: 12px minmax(0,1fr) auto; align-items: center; gap: 4px 6px; width: 100%; padding: 4px 10px; }
+  .rv-side-field:hover { background: var(--hover); }
+  .rv-side-field[aria-pressed="true"] { background: var(--sel); }
+  .rv-side-field .id { min-width: 0; font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-side-field .val { min-width: 0; font-size: 9.5px; text-align: right; white-space: nowrap; }
+  .rv-side-field .val code { font: 9.5px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .rv-side-field[data-status="failed"] .val code { color: var(--fail); }
+  .rv-side-field[data-status="inconclusive"] .val code { color: var(--warn); }
+  .rv-side-field .src { grid-column: 2 / 4; min-width: 0; font-size: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-side-detail { grid-column: 1 / 4; display: grid; gap: 2px; padding: 6px 7px; border-radius: 4px; background: var(--panel-2); margin-top: 2px; }
+  .rv-side-detail .rv-kv-line { font-size: 9px; }
+  .rv-side-detail .rv-kv-line b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rv-side-inputs-wrap { padding: 0 10px 4px; }
+  .rv-side-note { margin-top: 5px; padding: 4px 6px; border-radius: 4px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); font-size: 8.5px; }
+  .rv-side-note[data-tone="muted"] { background: var(--panel-2); color: var(--muted); }
+  .rv-side-inputs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .rv-side-input { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 5px; border-radius: 3px; background: var(--panel-2); font-size: 8.5px; }
+  .rv-side-input em { font-style: normal; color: var(--muted); }
+  .rv-side-input b { font-weight: 500; }
+  .rv-side-ready { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; background: var(--panel-2); font-size: 9px; margin: 0 10px 3px; }
+  .rv-side-ready .tail { margin-left: auto; color: var(--muted); font-size: 8.5px; white-space: nowrap; }
+  .rv-side-log { display: grid; grid-template-columns: 34px minmax(0,1fr); gap: 6px; padding: 2px 10px; font-size: 8.5px; border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, transparent); }
+  .rv-side-log time { color: var(--muted); }
+  .rv-side-log .msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-side-log[data-level="error"] .msg { color: var(--fail); }
+  .rv-side-log[data-level="warn"] .msg { color: var(--warn); }
+  .rv-side-log[data-level="success"] .msg { color: var(--pass); }
+
+  .rv-browser { width: 100%; max-width: 250px; height: 172px; border-radius: 7px; background: var(--panel); padding: 8px 9px; display: flex; flex-direction: column; gap: 5px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+  .rv-browser-top { display: flex; align-items: center; gap: 3px; font-size: 7.5px; color: var(--muted); }
+  .rv-browser-top i { width: 5px; height: 5px; border-radius: 50%; background: var(--line); }
+  .rv-browser-top .mono { margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-browser h4 { margin: 1px 0; font-size: 10.5px; font-weight: 600; }
+  .rv-browser .row, .rv-phone .row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 3px; background: var(--bg); font-size: 8.5px; }
+  .rv-browser .row b, .rv-phone .row b { font-weight: 500; white-space: nowrap; }
+  .rv-browser .row.diff, .rv-phone .row.diff { background: color-mix(in srgb, var(--fail) 13%, var(--bg)); color: var(--fail); }
+  .rv-browser .row.error, .rv-phone .row.error { background: color-mix(in srgb, var(--warn) 13%, var(--bg)); color: var(--warn); }
+  .rv-browser .cta { margin-top: auto; border-radius: 3px; background: var(--accent); color: var(--on-accent); text-align: center; font-size: 8px; font-weight: 600; padding: 5px 0; }
+  .rv-phone-parity { width: 138px; height: 214px; padding: 12px 10px; gap: 5px; }
+  .rv-phone-parity h4 { margin: 2px 0; font-size: 10.5px; }
+  .rv-phone-parity .row { font-size: 8px; padding: 2px 3px; }
+  .rv-phone-parity .cta { padding: 5px 0; font-size: 8px; }
+
+  .rv-details { width: 34%; min-width: 258px; flex: none; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
+  .rv-tabs { display: flex; gap: 2px; padding: 5px 5px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .rv-tab { height: 24px; padding: 0 8px; border-radius: 4px 4px 0 0; font-size: 10px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+  .rv-tab:hover { background: var(--hover); }
+  .rv-tab[aria-selected="true"] { background: var(--panel-2); color: var(--fg); font-weight: 600; }
+  .rv-tab svg { width: 10px; height: 10px; }
+  .rv-detail { flex: 1; min-height: 0; overflow: auto; padding: 9px 10px 14px; scrollbar-width: thin; }
+  .rv-detail h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 11.5px; font-weight: 600; }
+  .rv-detail .sub { font-size: 9.5px; color: var(--muted); margin-bottom: 8px; }
+  .rv-kv { display: grid; grid-template-columns: 58px minmax(0,1fr); gap: 4px 7px; margin: 0 0 8px; font-size: 10px; }
+  .rv-kv dt { color: var(--muted); }
+  .rv-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  .rv-sect { margin: 10px 0 4px; font-size: 9px; font-weight: 600; color: var(--muted); letter-spacing: .03em; }
+  .rv-code { margin: 0; padding: 7px 8px; border-radius: 5px; background: var(--code); color: #d9e2e6; font: 9.5px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; }
+  .rv-note { display: flex; gap: 7px; padding: 7px 8px; border-radius: 5px; background: var(--panel-2); color: var(--muted); font-size: 9.5px; margin-bottom: 8px; }
+  .rv-note[data-tone="fail"] { background: color-mix(in srgb, var(--fail) 10%, transparent); color: var(--fg); }
+  .rv-note svg { flex: none; margin-top: 1px; width: 12px; height: 12px; color: var(--fail); }
+  .rv-art { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; background: var(--panel-2); font-size: 9.5px; margin-bottom: 3px; }
+  .rv-art svg { color: var(--muted); }
+  .rv-art .path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rv-art .meta { margin-left: auto; color: var(--muted); white-space: nowrap; }
+  .rv-logline { display: grid; grid-template-columns: 38px minmax(0,1fr); gap: 6px; padding: 2px 0; font-size: 9.5px; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+  .rv-logline time { color: var(--muted); }
+  .rv-logline[data-level="warn"] .msg { color: var(--warn); }
+  .rv-logline[data-level="error"] .msg { color: var(--fail); }
+  .rv-logline[data-level="success"] .msg { color: var(--pass); }
+  .rv-empty { padding: 16px 6px; text-align: center; color: var(--muted); font-size: 10px; }
+
+  /* ── parity: evidence lines shared by the two side columns ─ */
+  .rv-kv-line { display: grid; grid-template-columns: 52px minmax(0,1fr); gap: 4px 7px; font-size: 9.5px; }
+  .rv-kv-line > span:first-child { color: var(--muted); }
+  .rv-kv-line b { font-weight: 400; overflow-wrap: anywhere; }
+  .rv-step-field { grid-template-columns: 12px 14px minmax(0,1fr) auto; }
+  .rv-field-tail { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .rv-field-state { display: none; }
+  .rv-field-state.pass { color: var(--pass); }
+  .rv-field-state.fail { color: var(--fail); }
+  .rv-field-state.warn { color: var(--warn); }
+
+  /* ── narrow: keep the same structure, stack the lower area ─ */
+  .rv[data-width="narrow"] { max-width: 900px; }
+  .rv[data-width="narrow"] .rv-rail { width: 216px; }
+  .rv[data-width="narrow"] .rv-details { min-width: 226px; width: 36%; }
+  .rv[data-width="narrow"] .rv-name small { display: none; }
+  @container (max-width: 1080px) {
+    .rv-rail { width: 232px; }
+    .rv-details { width: 33%; min-width: 240px; }
+  }
+  @container (max-width: 860px) {
+    .rv-rail { width: 204px; }
+    .rv-lower { flex-direction: column; min-height: 0; }
+    .rv-details { width: auto; min-width: 0; flex: 1; min-height: 0; overflow: hidden; border-left: 0; border-top: 1px solid var(--line); }
+    .rv-viewport { flex: none; height: 55%; min-height: 0; }
+    .rv-viewport .rv-canvas { padding: 6px; }
+    .rv-phone { width: 112px; height: 174px; padding: 9px 8px; gap: 6px; border-radius: 14px; }
+    .rv-phone h4 { font-size: 10px; }
+    .rv-phone .cta { padding: 5px 0; font-size: 7px; }
+    .rv-timeline { height: 36%; min-height: 232px; max-height: 280px; }
+    .rv-timeline[data-collapsed="true"] { height: auto; min-height: 0; max-height: none; }
+    .rv-tests { max-height: 34%; }
+    .rv-name small { display: none; }
+    .rv-parity-strip { padding: 5px 9px; }
+    .rv-side-head { padding: 5px 7px 3px; gap: 4px; }
+    .rv-side-head b { font-size: 9.5px; }
+    .rv-side-state { height: 15px; padding: 0 4px; font-size: 8px; }
+    .rv-side-meta { padding: 0 7px 4px; font-size: 8px; gap: 2px 4px; }
+    .rv-pair-shot { min-height: 148px; }
+    .rv-side-shot { padding: 4px 7px 2px; }
+    .rv-side-shot .rv-browser { max-width: 100%; height: auto; min-height: 118px; padding: 6px; gap: 3px; }
+    .rv-browser h4 { font-size: 9px; }
+    .rv-browser .row { font-size: 7px; padding: 1px 3px; }
+    .rv-browser .cta { font-size: 7px; padding: 4px 0; }
+    .rv-side-shot .rv-phone-parity { width: 96px; height: auto; padding: 7px 6px; gap: 3px; }
+    .rv-phone-parity h4 { font-size: 9px; }
+    .rv-phone-parity .row { font-size: 7px; padding: 1px 2px; }
+    .rv-phone-parity .cta { font-size: 7px; padding: 4px 0; }
+    .rv-side-caption { font-size: 8px; }
+    .rv-side-detail .rv-kv-line { grid-template-columns: 42px minmax(0,1fr); }
+    .rv-field-vals { display: none; }
+    .rv-field-state { display: inline; }
+    .rv-field-tail { max-width: none; overflow: visible; }
+  }
+
+  .rv-toast {
+    position: fixed; right: 22px; bottom: 22px; padding: 8px 12px; border-radius: 6px;
+    background: #252526; color: #d4d4d4; border: 1px solid #3c3c3c;
+    font-size: 11px; opacity: 0; transform: translateY(4px); transition: opacity .16s ease, transform .16s ease;
+    pointer-events: none; z-index: 20;
+  }
+  .rv-toast[data-show="true"] { opacity: 1; transform: none; }
+
+  @keyframes rv-breathe { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  @media (prefers-reduced-motion: reduce) {
+    .rv *, .rv *::before, .rv *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <header class="stage-head">
+    <h1>Fliwright Run Viewer · 设计稿</h1>
+    <span class="hint">同一个面板：运行中实时增长，结束后原地切换为回放；Parity 报告也在同一组区域里展开。</span>
+    <div class="tools">
+      <span>状态</span>
+      <button data-mode="running" aria-pressed="true">运行中</button>
+      <button data-mode="stalled" aria-pressed="false">卡住</button>
+      <button data-mode="finished" aria-pressed="false">已结束</button>
+      <button data-mode="parity" aria-pressed="false">对比</button>
+      <span>布局</span>
+      <button data-width="wide" aria-pressed="true">宽屏</button>
+      <button data-width="narrow" aria-pressed="false">窄屏</button>
+      <span>主题</span>
+      <button data-theme="dark" aria-pressed="true">深色</button>
+      <button data-theme="light" aria-pressed="false">浅色</button>
+    </div>
+  </header>
+  <div class="rv" id="rv" data-theme="dark" data-width="wide" data-mode="running"></div>
+</div>
+
+<script>
+(() => {
+  const root = document.getElementById('rv');
+
+  const I = {
+    mark: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.2 6.2C7.8 2.1 11.2 1.1 14 2.1C16 2.8 17.4 4.2 18.4 5.5C21.5 6.6 23 8.7 23 10.7C23 13.5 19.4 15 16.5 14.4C13.7 13.8 12 12 9.5 12.7C6.5 13.5 5.7 16.9 7.4 19.2C9 21.4 12.9 21 13.5 18.8C13.9 17.3 12.5 16.5 11.6 17.1C11 17.5 11 18.2 11.8 18.6C9.3 19 8.9 16.1 10.8 15.1C13.5 13.5 16.4 15.6 16.4 18.1C16.4 21.1 13.8 23 10.2 23C4.9 23 1.5 19.2 1.5 13.5C1.5 9.8 3.7 7.1 7.2 6.2ZM20.3 9.1A2.3 2.3 0 1 0 15.7 9.1A2.3 2.3 0 0 0 20.3 9.1Z"/></svg>',
+    chevron: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>',
+    chevronUp: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 10 4-4 4 4"/></svg>',
+    chevronDown: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>',
+    alert: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v4.1M8 11.4h.01"/></svg>',
+    stop: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4.2" y="4.2" width="7.6" height="7.6" rx="1.2"/></svg>',
+    file: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5l3 3v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><path d="M9 2.5v3h3"/></svg>',
+    play: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.4v9.2L12.6 8 5 3.4Z"/></svg>',
+    pause: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="4.2" y="3.4" width="2.8" height="9.2" rx="1"/><rect x="9" y="3.4" width="2.8" height="9.2" rx="1"/></svg>',
+    prev: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M11 3.5v9L5 8l6-4.5Z"/></svg>',
+    next: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.5v9L11 8 5 3.5Z"/></svg>',
+    minus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9"/></svg>',
+    plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9"/></svg>',
+    reset: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4"/><path d="M3 3.2v3.2h3.2"/></svg>',
+    camera: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4.5" width="12" height="9" rx="1.5"/><circle cx="8" cy="9" r="2.6"/><path d="M6 4.5 7 3h2l1 1.5"/></svg>',
+    terminal: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 5 3 3-3 3M8.5 11H13"/></svg>',
+    list: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M3 4h10M3 8h10M3 12h10"/></svg>',
+    tree: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v10M3 5h4v8M7 8h6"/></svg>',
+    code: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 4-4 4 4 4M10 4l4 4-4 4"/></svg>',
+    check: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>',
+  };
+
+  const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = (ms) => ms == null ? '—' : ms < 1000 ? Math.round(ms) + 'ms' : (ms / 1000).toFixed(1) + 's';
+  const clock = (ms) => {
+    const t = Math.max(0, ms);
+    return `${String(Math.floor(t / 60000)).padStart(2, '0')}:${String(Math.floor((t % 60000) / 1000)).padStart(2, '0')}.${Math.floor((t % 1000) / 100)}`;
+  };
+
+  const BASE_NODES = [
+    { id: 'script', kind: 'script', title: '结算流程', status: 'passed', start: 0, end: 320 },
+    { id: 'open', parent: 'script', kind: 'page', title: '打开结算页', status: 'passed', start: 320, end: 1500, route: '/checkout' },
+    { id: 'tap', parent: 'open', kind: 'action', title: '点击「去结算」', status: 'passed', start: 380, end: 1100, route: '/cart' },
+    { id: 'wait', parent: 'open', kind: 'action', title: '等待结算页可见', status: 'passed', start: 1100, end: 1500, route: '/checkout' },
+    { id: 'fill', parent: 'script', kind: 'step', title: '填写收货信息', status: 'passed', start: 1500, end: 4400, route: '/checkout' },
+    { id: 'name', parent: 'fill', kind: 'action', title: '输入姓名「李雷」', status: 'passed', start: 1600, end: 2000 },
+    { id: 'addr', parent: 'fill', kind: 'action', title: '输入地址「朝阳区望京…」', status: 'passed', start: 2000, end: 2600 },
+    { id: 'city', parent: 'fill', kind: 'action', title: '选择城市「北京」', status: 'passed', start: 2600, end: 3900 },
+    { id: 'note', parent: 'fill', kind: 'action', title: '填写备注「工作日送达」', status: 'passed', start: 3900, end: 4400 },
+    { id: 'submit', parent: 'script', kind: 'action', title: '点击「提交订单」', status: 'running', start: 4400, end: null, route: '/checkout' },
+    { id: 'assert', parent: 'script', kind: 'assertion', title: '等待成功页可见', status: 'queued', start: null, end: null },
+    { id: 'amount', parent: 'script', kind: 'assertion', title: '校验订单金额', status: 'queued', start: null, end: null },
+  ];
+
+  const TESTS = [
+    { id: 'checkout', title: '提交订单后展示成功页', file: 'tests/checkout.test.ts', status: 'running', current: '点击「提交订单」', currentMs: 2000, duration: 7400 },
+    { id: 'login', title: '记住上次账号', file: 'tests/login.test.ts', status: 'passed', duration: 4200 },
+    { id: 'cart', title: '修改商品数量', file: 'tests/cart.test.ts', status: 'passed', duration: 2800 },
+    { id: 'wrongpass', title: '错误密码提示', file: 'tests/login.test.ts', status: 'failed', duration: 5100, error: '预期提示「密码错误」，实际显示「登录失败」' },
+    { id: 'search', title: '输入关键词返回结果', file: 'tests/search.test.ts', status: 'passed', duration: 1900 },
+    { id: 'logout', title: '退出登录返回登录页', file: 'tests/logout.test.ts', status: 'queued' },
+  ];
+
+  const LOGS = [
+    { at: 400, level: 'info', text: 'Test started · 提交订单后展示成功页' },
+    { at: 380, level: 'debug', text: 'action 点击「去结算」 started' },
+    { at: 1100, level: 'success', text: 'action 点击「去结算」 passed · 720ms' },
+    { at: 1600, level: 'debug', text: 'action 输入姓名「李雷」 started' },
+    { at: 3900, level: 'success', text: 'action 选择城市「北京」 passed · 1.3s' },
+    { at: 4400, level: 'debug', text: 'action 点击「提交订单」 started' },
+    { at: 4800, level: 'debug', text: 'waiting for route /checkout → /order/success' },
+  ];
+
+  const WIDGET_TREE = `Scaffold
+  AppBar
+    Text("提交订单")
+  Column
+    Text("订单已提交")
+    Card
+      Text("¥ 268.00")
+    FilledButton("查看订单")`;
+
+  // ── Parity sample: one completed App-vs-Web run ──────────────
+  // The real runner already records `Parity: <checkpointId>` assertion
+  // nodes with field metadata and both screenshots. This dataset mirrors
+  // that plus the richer ParityReport fields (inputs/readiness/targets).
+  const PARITY_TEST = {
+    id: 'parity',
+    title: '现货限价单 · App vs Web',
+    file: 'tests/parity/spot-limit-order.test.ts',
+    status: 'failed',
+    duration: 12400,
+    error: 'Parity MISMATCH · calculation / fee · Web 0.95 vs App 0.90',
+  };
+
+  const PARITY = {
+    status: 'MISMATCH',
+    caseId: 'spot.limit-order',
+    caseVersion: 3,
+    fixture: 'spot-limit@r42',
+    attemptId: 'attempt-0',
+    duration: 12400,
+    firstDifference: { checkpointId: 'calculation', fieldId: 'fee' },
+    targets: {
+      reference: { label: 'Web · Reference', kind: 'playwright', build: 'web@8f21c3a', runtime: 'Chromium 141', issue: null },
+      candidate: { label: 'App · Candidate', kind: 'flutter', build: 'app@8f21c3a', runtime: 'Flutter 3.35 · iOS 18.1', issue: null },
+    },
+    checkpoints: [
+      {
+        id: 'default-price', status: 'PASS',
+        fields: [
+          { id: 'price', expected: '95000', status: 'PASS', comparison: 'PASS', assertions: 'PASS', web: '95000', app: '95000', webRaw: '95,000', appRaw: '95,000', normalized: { web: '95000', app: '95000' }, webSource: 'web: .order-form .price', appSource: 'app: TradeForm.price', observedAt: '5.2s' },
+        ],
+      },
+      {
+        id: 'calculation', status: 'MISMATCH',
+        fields: [
+          { id: 'fee', expected: '0.95', status: 'MISMATCH', comparison: 'MISMATCH', assertions: 'PASS', web: '0.95', app: '0.90', webRaw: '0.95 USDT', appRaw: '0.90 USDT', normalized: { web: '0.95', app: '0.9' }, webSource: 'web: .fee-row .value', appSource: 'app: TradeForm.fee', observedAt: '5.2s' },
+          { id: 'total', expected: '95000.95', status: 'MISMATCH', comparison: 'MISMATCH', assertions: 'PASS', web: '95,000.95', app: '95,000.90', webRaw: '95,000.95 USDT', appRaw: '95,000.90 USDT', normalized: { web: '95000.95', app: '95000.9' }, webSource: 'web: .total-row .value', appSource: 'app: TradeForm.total', observedAt: '5.2s' },
+          { id: 'availableBalance', expected: '100000', status: 'PASS', comparison: 'PASS', assertions: 'PASS', web: '100,000.00', app: '100,000.00', webRaw: '100,000.00 USDT', appRaw: '100,000.00 USDT', normalized: { web: '100000', app: '100000' }, webSource: 'web: .balance', appSource: 'app: TradeForm.balance', observedAt: '5.2s' },
+          { id: 'submitEnabled', expected: 'true', status: 'PASS', comparison: 'PASS', assertions: 'PASS', web: 'true', app: 'true', webRaw: 'enabled', appRaw: 'enabled', normalized: { web: 'true', app: 'true' }, webSource: 'web: button[type=submit]', appSource: 'app: TradeForm.submit', observedAt: '5.2s' },
+        ],
+      },
+      {
+        id: 'validation', status: 'INCONCLUSIVE',
+        fields: [
+          { id: 'errorText', expected: '数量必须大于 0', status: 'INCONCLUSIVE', code: 'INPUT_MISMATCH', comparison: 'MISSING_OBSERVATION', assertions: 'PASS', web: '—', app: '数量必须大于 0', webRaw: '—', appRaw: '数量必须大于 0', normalized: { web: null, app: '数量必须大于 0' }, webSource: 'web: .field-error', appSource: 'app: TradeForm.error', observedAt: '10.8s' },
+        ],
+      },
+    ],
+    inputs: {
+      'default-price': {
+        reference: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '0.01' } },
+        candidate: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '0.01' } },
+      },
+      calculation: {
+        reference: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '0.01' } },
+        candidate: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '0.01' } },
+      },
+      validation: {
+        reference: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '' } },
+        candidate: { revision: 'spot-limit@r42', stable: true, values: { symbol: 'BTC-USDT', side: 'buy', price: '95000', quantity: '0.01' } },
+      },
+    },
+    readiness: [
+      { role: 'reference', phase: 'initial', stepId: 'open-trade', status: 'READY', attempts: 1, elapsedMs: 820 },
+      { role: 'candidate', phase: 'initial', stepId: 'open-trade', status: 'READY', attempts: 1, elapsedMs: 1540 },
+      { role: 'reference', phase: 'before-action', stepId: 'submit', status: 'READY', attempts: 1, elapsedMs: 210 },
+      { role: 'candidate', phase: 'before-action', stepId: 'submit', status: 'READY', attempts: 1, elapsedMs: 260 },
+    ],
+    cleanup: { reference: { status: 'PASS' }, candidate: { status: 'PASS' } },
+  };
+
+  // Per-side run facts. Both sides run the same script, but each sees its own
+  // runtime, step timings, inputs, readiness and logs. The two columns in the
+  // lower area keep that per-side evidence visible at the same time.
+  const PARITY_SIDES = {
+    reference: {
+      status: 'passed', duration: 11200,
+      steps: [
+        { id: 'a-open', ms: 900 },
+        { id: 'a-fill', ms: 1450 },
+        { id: 'a-submit', ms: 720 },
+      ],
+    },
+    candidate: {
+      status: 'passed', duration: 12400,
+      steps: [
+        { id: 'a-open', ms: 1350 },
+        { id: 'a-fill', ms: 1850 },
+        { id: 'a-submit', ms: 980 },
+      ],
+    },
+  };
+
+  function parityLogLines(role) {
+    const lines = [
+      { at: 320, role: 'reference', level: 'info', text: '[web] navigate /trade · attempt 1' },
+      { at: 980, role: 'reference', level: 'info', text: '[web] click 买入 · 等待表单可见' },
+      { at: 5200, role: 'reference', level: 'success', text: '[web] checkpoint default-price PASS · 1 field' },
+      { at: 6200, role: 'reference', level: 'info', text: '[web] observe calculation · 4 fields' },
+      { at: 11200, role: 'reference', level: 'success', text: '[web] cleanup PASS · browser closed' },
+      { at: 620, role: 'candidate', level: 'info', text: '[app] launch · Flutter 3.35 · iOS 18.1' },
+      { at: 1600, role: 'candidate', level: 'info', text: '[app] tap 买入 · 键盘收起后继续' },
+      { at: 7800, role: 'candidate', level: 'success', text: '[app] checkpoint default-price PASS · 1 field' },
+      { at: 9800, role: 'candidate', level: 'warn', text: '[app] field fee = 0.90 USDT · 本地舍入' },
+      { at: 10800, role: 'candidate', level: 'warn', text: '[app] validation · 数量为空时的提示文案' },
+      { at: 11800, role: 'candidate', level: 'success', text: '[app] cleanup PASS · simulator kept' },
+    ];
+    return role ? lines.filter((line) => line.role === role) : lines;
+  }
+
+  const PARITY_NODES = [
+    { id: 'script', kind: 'script', title: '现货限价单 · App vs Web', status: 'failed', start: 0, end: 12400 },
+    { id: 'a-open', parent: 'script', kind: 'action', title: '打开限价买入', status: 'passed', start: 400, end: 1800, route: '/trade' },
+    { id: 'a-fill', parent: 'script', kind: 'action', title: '填写数量 0.01', status: 'passed', start: 1800, end: 3400 },
+    { id: 'p-default-price', parent: 'script', kind: 'checkpoint', title: 'Parity: default-price', checkpoint: 'default-price', status: 'passed', start: 3600, end: 5200 },
+    { id: 'p-calculation', parent: 'script', kind: 'checkpoint', title: 'Parity: calculation', checkpoint: 'calculation', status: 'failed', start: 5200, end: 9800 },
+    { id: 'a-submit', parent: 'script', kind: 'action', title: '提交买入', status: 'passed', start: 9800, end: 10800 },
+    { id: 'p-validation', parent: 'script', kind: 'checkpoint', title: 'Parity: validation', checkpoint: 'validation', status: 'inconclusive', start: 10800, end: 11800 },
+    { id: 'f-price', parent: 'p-default-price', kind: 'field', title: 'price', field: 'price', checkpoint: 'default-price', status: 'passed', start: null, end: null },
+    { id: 'f-fee', parent: 'p-calculation', kind: 'field', title: 'fee', field: 'fee', checkpoint: 'calculation', status: 'failed', start: null, end: null },
+    { id: 'f-total', parent: 'p-calculation', kind: 'field', title: 'total', field: 'total', checkpoint: 'calculation', status: 'failed', start: null, end: null },
+    { id: 'f-available', parent: 'p-calculation', kind: 'field', title: 'availableBalance', field: 'availableBalance', checkpoint: 'calculation', status: 'passed', start: null, end: null },
+    { id: 'f-submit', parent: 'p-calculation', kind: 'field', title: 'submitEnabled', field: 'submitEnabled', checkpoint: 'calculation', status: 'passed', start: null, end: null },
+    { id: 'f-error', parent: 'p-validation', kind: 'field', title: 'errorText', field: 'errorText', checkpoint: 'validation', status: 'inconclusive', start: null, end: null },
+  ];
+
+  const state = {
+    mode: 'running',
+    theme: 'dark',
+    width: 'wide',
+    selectedTest: 'checkout',
+    selectedNode: 'submit',
+    tab: 'details',
+    follow: true,
+    collapsed: new Set(),
+    shotIndex: 0,
+    playing: false,
+    playIndex: -1,
+    resetDetail: false,
+    parityCheckpoint: 'calculation',
+    parityField: 'fee',
+    parityList: 'checkpoints',
+    parityDiffOnly: false,
+    timelineCollapsed: false,
+    loadedAt: Date.now(),
+  };
+
+  function isParity() { return state.mode === 'parity'; }
+  // The checkpoint the current selection belongs to; null when the selection
+  // is an action or the script itself.
+  function parityFocusedCheckpoint() {
+    const node = selectedNode();
+    if (node?.kind === 'checkpoint' || node?.kind === 'field') return parityCheckpoint(node.checkpoint);
+    return null;
+  }
+
+  function nowMs() {
+    if (state.mode === 'parity') return 12400;
+    if (state.mode === 'stalled') return 12800;
+    if (state.mode === 'finished') return 7400;
+    return Math.min(6400 + (Date.now() - state.loadedAt), 6900);
+  }
+
+  function nodes() {
+    if (isParity()) return PARITY_NODES;
+    if (state.selectedTest !== 'checkout') {
+      const test = TESTS.find((item) => item.id === state.selectedTest) ?? TESTS[0];
+      if (test.status === 'queued') return [];
+      const total = test.duration ?? 3000;
+      return [
+        { id: 'script', kind: 'script', title: test.title, status: test.status === 'failed' ? 'failed' : 'passed', start: 0, end: total },
+        { id: 'a1', parent: 'script', kind: 'action', title: '打开测试页面', status: 'passed', start: 120, end: Math.min(1200, total) },
+        { id: 'a2', parent: 'script', kind: 'action', title: test.status === 'failed' ? '输入错误密码' : '执行关键操作', status: test.status === 'failed' ? 'failed' : 'passed', start: Math.min(1200, total), end: total },
+      ];
+    }
+    const now = nowMs();
+    return BASE_NODES.map((node) => {
+      if (state.mode === 'finished') {
+        if (node.id === 'submit') return { ...node, status: 'passed', end: 6900 };
+        if (node.id === 'assert') return { ...node, status: 'passed', start: 6900, end: 7250 };
+        if (node.id === 'amount') return { ...node, status: 'passed', start: 7250, end: 7400 };
+        return node;
+      }
+      if (node.id === 'submit') return { ...node, status: 'running', end: now };
+      return node;
+    });
+  }
+
+  function testStatus(test) {
+    if (test.id === 'checkout') return state.mode === 'finished' ? 'passed' : 'running';
+    if (test.status === 'queued' && state.mode === 'finished') return 'skipped';
+    return test.status;
+  }
+
+  function selectedTest() { return isParity() ? PARITY_TEST : (TESTS.find((item) => item.id === state.selectedTest) ?? TESTS[0]); }
+  function isLive() { return state.mode !== 'finished' && testStatus(selectedTest()) === 'running'; }
+  function selectedNode() {
+    const list = nodes();
+    return list.find((node) => node.id === state.selectedNode) ?? list.find((node) => node.status === 'running') ?? list.find((node) => node.status === 'failed') ?? list.at(-1);
+  }
+  function runningNode() { return nodes().find((node) => node.status === 'running'); }
+  function runningTest() { return TESTS.find((test) => testStatus(test) === 'running'); }
+  function idleMs() {
+    if (state.mode === 'parity') return 0;
+    if (state.mode === 'stalled') return 8400;
+    if (state.mode === 'finished') return 0;
+    return 400 + (nowMs() - 6400);
+  }
+  function counts() {
+    const list = TESTS.map((test) => ({ ...test, status: testStatus(test) }));
+    return {
+      total: list.length,
+      passed: list.filter((t) => t.status === 'passed').length,
+      failed: list.filter((t) => t.status === 'failed').length,
+      running: list.filter((t) => t.status === 'running').length,
+      queued: list.filter((t) => t.status === 'queued').length,
+      skipped: list.filter((t) => t.status === 'skipped').length,
+    };
+  }
+
+  // ParityReport helpers. The report stores uppercase statuses; the trace
+  // nodes use the lowercase status vocabulary, so map at the boundary.
+  function parityStatus(status) {
+    if (status === 'PASS') return 'passed';
+    if (status === 'MISMATCH' || status === 'ERROR') return 'failed';
+    if (status === 'INCONCLUSIVE') return 'inconclusive';
+    return 'skipped';
+  }
+  function parityCheckpoint(id) {
+    return PARITY.checkpoints.find((cp) => cp.id === id) ?? PARITY.checkpoints[0];
+  }
+  function parityField(checkpointId, fieldId) {
+    const cp = parityCheckpoint(checkpointId);
+    return cp.fields.find((field) => field.id === fieldId) ?? cp.fields[0];
+  }
+  function parityTimelineNode() {
+    const node = selectedNode();
+    if (!node) return undefined;
+    if (node.kind === 'field') return nodes().find((item) => item.id === node.parent);
+    return node;
+  }
+  function selectedParityCheckpoint() {
+    const node = selectedNode();
+    const id = node?.checkpoint ?? state.parityCheckpoint;
+    return parityCheckpoint(id);
+  }
+  function parityCounts() {
+    const list = PARITY.checkpoints;
+    return {
+      total: list.length,
+      pass: list.filter((cp) => cp.status === 'PASS').length,
+      fail: list.filter((cp) => cp.status === 'MISMATCH' || cp.status === 'ERROR').length,
+      inconclusive: list.filter((cp) => cp.status === 'INCONCLUSIVE').length,
+      cancelled: list.filter((cp) => cp.status === 'CANCELLED').length,
+    };
+  }
+  function fieldCounts() {
+    const fields = PARITY.checkpoints.flatMap((cp) => cp.fields);
+    return {
+      total: fields.length,
+      pass: fields.filter((field) => field.status === 'PASS').length,
+      fail: fields.filter((field) => field.status === 'MISMATCH' || field.status === 'ERROR').length,
+      inconclusive: fields.filter((field) => field.status === 'INCONCLUSIVE').length,
+    };
+  }
+  function filteredParityCheckpoints() {
+    if (!state.parityDiffOnly) return PARITY.checkpoints;
+    const selected = selectedParityCheckpoint().id;
+    return PARITY.checkpoints.filter((cp) => cp.status !== 'PASS' || cp.id === selected);
+  }
+  function parityFieldNode(checkpointId, fieldId) {
+    return nodes().find((node) => node.kind === 'field' && node.checkpoint === checkpointId && node.field === fieldId);
+  }
+  function selectParityField(checkpointId, fieldId) {
+    const node = parityFieldNode(checkpointId, fieldId);
+    if (node?.parent) state.collapsed.delete(node.parent);
+    state.parityCheckpoint = checkpointId;
+    state.parityField = fieldId;
+    state.selectedNode = node?.id ?? state.selectedNode;
+    state.tab = 'details';
+    state.resetDetail = true;
+  }
+  function selectParityCheckpoint(checkpointId) {
+    const cp = parityCheckpoint(checkpointId);
+    const first = cp.fields.find((field) => field.status !== 'PASS') ?? cp.fields[0];
+    const node = nodes().find((item) => item.kind === 'checkpoint' && item.checkpoint === cp.id);
+    if (node) state.collapsed.delete(node.id);
+    state.parityCheckpoint = cp.id;
+    state.parityField = first.id;
+    state.selectedNode = parityFieldNode(cp.id, first.id)?.id ?? node?.id ?? state.selectedNode;
+    state.tab = 'details';
+    state.resetDetail = true;
+  }
+  function kindLabel(kind) { return { checkpoint: '检查点', field: '字段' }[kind] ?? kind; }
+  function parityFieldStatusLabel(status) {
+    return status === 'PASS' ? '通过' : status === 'MISMATCH' ? '差异' : status === 'INCONCLUSIVE' ? '未判定' : status === 'ERROR' ? '错误' : '取消';
+  }
+  function fieldTail(field) {
+    const arrow = field.status === 'PASS' ? '=' : '≠';
+    const web = field.normalized?.web ?? field.web;
+    const app = field.normalized?.app ?? field.app;
+    return `${web} ${arrow} ${app}`;
+  }
+
+  function glyph(status, label = '') {
+    const text = status === 'passed' ? '✓' : status === 'failed' ? '×' : status === 'inconclusive' ? '!' : status === 'running' ? '●' : status === 'skipped' ? '–' : '○';
+    return `<span class="rv-glyph" data-status="${status}" aria-label="${label || status}">${text}</span>`;
+  }
+  function dot(status) {
+    const color = status === 'running' ? 'info' : status === 'passed' ? 'pass' : status === 'failed' ? 'fail' : status === 'inconclusive' ? 'warn' : 'muted';
+    return `<span class="rv-dot" style="background:var(--${color})"></span>`;
+  }
+  function depth(node, list) {
+    let d = 0; let parent = node.parent; const ids = new Set(list.map((n) => n.id));
+    while (parent && ids.has(parent) && d < 6) { d++; parent = list.find((n) => n.id === parent)?.parent; }
+    return d;
+  }
+  function childrenOf(id) { return nodes().some((node) => node.parent === id); }
+  function open(id) { return !state.collapsed.has(id); }
+  function visibleSteps() {
+    const list = nodes();
+    const byId = new Map(list.map((node) => [node.id, node]));
+    const ancestorsOpen = (node) => {
+      let parent = node.parent; const guard = new Set();
+      while (parent && !guard.has(parent)) {
+        guard.add(parent);
+        const p = byId.get(parent);
+        if (!p) break;
+        if (!open(p.id)) return false;
+        parent = p.parent;
+      }
+      return true;
+    };
+    return list.filter(ancestorsOpen);
+  }
+  function visibleParitySteps() {
+    const list = nodes();
+    const rows = [];
+    for (const cp of filteredParityCheckpoints()) {
+      const node = list.find((item) => item.kind === 'checkpoint' && item.checkpoint === cp.id);
+      if (!node) continue;
+      rows.push(node);
+      if (!open(node.id)) continue;
+      const fields = cp.fields.filter((field) => !state.parityDiffOnly || field.status !== 'PASS' || field.id === state.parityField);
+      for (const field of fields) {
+        const fieldNode = list.find((item) => item.kind === 'field' && item.checkpoint === cp.id && item.field === field.id);
+        if (fieldNode) rows.push(fieldNode);
+      }
+    }
+    return rows;
+  }
+  function crumbs() {
+    const list = nodes(); const selected = selectedNode();
+    if (!selected) return '';
+    const chain = []; let node = selected; const guard = new Set();
+    while (node && !guard.has(node.id) && chain.length < 6) { guard.add(node.id); chain.unshift(node); node = node.parent ? list.find((n) => n.id === node.parent) : undefined; }
+    return chain.map((n, i) => (i ? `<span class="muted" aria-hidden="true">${I.chevron}</span>` : '') + (i === chain.length - 1 ? `<b>${esc(n.title)}</b>` : esc(n.title))).join('');
+  }
+
+  function parityTopBar() {
+    const cps = parityCounts();
+    const kind = PARITY.status === 'PASS' ? 'passed' : PARITY.status === 'INCONCLUSIVE' ? 'inconclusive' : PARITY.status === 'CANCELLED' ? 'cancelled' : 'failed';
+    const label = PARITY.status === 'PASS' ? '对比通过' : PARITY.status === 'INCONCLUSIVE' ? '对比未判定' : PARITY.status === 'CANCELLED' ? '对比取消' : PARITY.status === 'ERROR' ? '对比错误' : '对比失败';
+    return `
+      <header class="rv-top">
+        <span class="rv-brand">${I.mark}</span>
+        <span class="rv-status" data-kind="${kind}"><span class="rv-dot"></span>${label}</span>
+        <span class="rv-name" title="${esc(PARITY_TEST.title)}">${esc(PARITY_TEST.title)}<small>${esc(PARITY_TEST.file)}</small></span>
+        <span class="rv-clock mono">${clock(PARITY.duration)}</span>
+        <span class="rv-counts">
+          <span class="pass">${cps.pass} 通过</span>
+          <span class="fail">${cps.fail} 差异</span>
+          ${cps.inconclusive ? `<span class="warn">${cps.inconclusive} 未判定</span>` : ''}
+          ${cps.cancelled ? `<span class="muted">${cps.cancelled} 取消</span>` : ''}
+        </span>
+        <span class="rv-fresh">Parity 报告 · ${fieldCounts().total} 字段</span>
+        <span class="rv-actions"><button class="rv-btn" data-action="report">${I.file}生成报告</button></span>
+      </header>`;
+  }
+
+  function parityStrip() {
+    const tone = PARITY.status === 'PASS' ? 'done' : PARITY.status === 'INCONCLUSIVE' ? 'stall' : PARITY.status === 'CANCELLED' ? '' : 'fail';
+    const fields = fieldCounts();
+    const checkpoints = filteredParityCheckpoints();
+    const first = PARITY.firstDifference;
+    return `
+      <div class="rv-ribbon rv-parity-strip" data-tone="${tone}" role="status">
+        <div class="rv-parity-row">
+          <span class="label fail">首个差异</span>
+          <span class="now mono">${esc(first.checkpointId)} / ${esc(first.fieldId)}</span>
+          <span class="rv-chip">${fields.total} 字段 · ${fields.pass} 通过 · ${fields.fail} 差异 · ${fields.inconclusive} 未判定</span>
+          <span class="grow"></span>
+          <button class="rv-link" data-action="parityDiff">${state.parityDiffOnly ? '显示全部' : '仅看差异'}</button>
+          <button class="rv-link" data-action="firstDifference">跳到首个差异</button>
+        </div>
+        <div class="rv-parity-ticks" aria-label="检查点">
+          ${checkpoints.map((cp) => {
+            const status = parityStatus(cp.status);
+            return `<button class="rv-parity-tick" data-checkpoint="${cp.id}" data-status="${status}" aria-pressed="${parityFocusedCheckpoint()?.id === cp.id}" title="${cp.fields.length} 个字段 · ${cp.status}">
+              ${dot(status)}
+              <span class="mono">${esc(cp.id)}</span>
+              <span class="n">${cp.fields.length} 字段</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }
+
+  function topBar() {
+    if (isParity()) return parityTopBar();
+    const c = counts();
+    const stalled = state.mode === 'stalled';
+    const finished = state.mode === 'finished';
+    const kind = stalled ? 'stalled' : finished ? (c.failed ? 'failed' : 'passed') : 'running';
+    const label = stalled ? '可能卡住' : finished ? (c.failed ? '运行失败' : '运行通过') : '运行中';
+    const test = selectedTest();
+    const status = testStatus(test);
+    const elapsed = status === 'running' ? nowMs() : status === 'queued' || status === 'skipped' ? null : (test.duration ?? null);
+    return `
+      <header class="rv-top">
+        <span class="rv-brand">${I.mark}</span>
+        <span class="rv-status" data-kind="${kind}"><span class="rv-dot"></span>${label}</span>
+        <span class="rv-name" title="${esc(test.title)}">${esc(test.title)}<small>${esc(test.file)}</small></span>
+        <span class="rv-clock mono">${elapsed == null ? '—' : clock(elapsed)}</span>
+        <span class="rv-counts">
+          <span class="pass">${c.passed} 通过</span>
+          <span class="fail">${c.failed} 失败</span>
+          ${c.running ? `<span class="muted">${c.running} 运行中</span>` : ''}
+          ${c.queued ? `<span class="muted">${c.queued} 等待</span>` : ''}
+          ${c.skipped ? `<span class="muted">${c.skipped} 跳过</span>` : ''}
+        </span>
+        <span class="rv-fresh" data-stalled="${stalled}">${finished ? '运行已结束' : stalled ? '无进展 8.4s' : '实时 · 更新于 0.4s 前'}</span>
+        <span class="rv-actions">
+          ${finished
+            ? `<button class="rv-btn" data-action="report">${I.file}生成报告</button>`
+            : `<button class="rv-btn danger" data-action="stop">${I.stop}停止运行</button>`}
+        </span>
+      </header>`;
+  }
+
+  function ribbon() {
+    if (isParity()) return parityStrip();
+    const test = selectedTest();
+    const status = testStatus(test);
+    const list = nodes();
+    const node = selectedNode();
+    const nodeIndex = node ? list.findIndex((item) => item.id === node.id) : -1;
+    const running = list.find((item) => item.status === 'running');
+    const idle = idleMs();
+
+    if (status === 'queued' || status === 'skipped') {
+      return `
+        <div class="rv-ribbon" role="status">
+          <span class="rv-dot" style="background:var(--muted)"></span>
+          <span class="label">${status === 'skipped' ? '此用例已跳过' : '等待执行'}</span>
+          <span class="now">${esc(test.title)}</span>
+          <span class="last">${status === 'skipped' ? '运行结束时未执行，可单独重新运行。' : '尚未分配 worker，开始后会自动出现。'}</span>
+          <span class="grow"></span>
+          ${runningTest() ? `<button class="rv-link" data-action="followRunning">回到运行中</button>` : ''}
+        </div>`;
+    }
+
+    if (state.mode === 'finished' || status !== 'running') {
+      const failed = status === 'failed';
+      const finishedRun = state.mode === 'finished';
+      return `
+        <div class="rv-ribbon" data-tone="${failed ? 'fail' : 'done'}" role="status">
+          <span class="rv-dot" style="background:var(--${failed ? 'fail' : 'pass'})"></span>
+          <span class="label ${failed ? 'fail' : ''}">${failed ? (finishedRun ? '运行失败' : '此用例失败') : (finishedRun ? '运行结束' : '此用例已结束')}</span>
+          <span class="now">${esc(test.title)}</span>
+          <span class="rv-chip mono">${fmt(test.duration)}</span>
+          <span class="rv-chip">${list.length} 个节点</span>
+          ${finishedRun ? `<span class="rv-chip">本次运行 7.4s · ${TESTS.length} 个用例</span>` : ''}
+          ${failed ? `<span class="last">${esc(test.error ?? '')}</span>` : `<span class="last">可在下方时间轴回放，选择步骤查看证据。</span>`}
+          <span class="grow"></span>
+          ${failed ? `<button class="rv-link" data-action="failure">跳到失败节点</button>` : ''}
+          ${finishedRun ? `<button class="rv-link" data-action="details">查看详情</button>` : `<button class="rv-link" data-action="followRunning">回到运行中</button>`}
+        </div>`;
+    }
+
+    if (state.mode === 'stalled') {
+      return `
+        <div class="rv-ribbon" data-tone="stall" role="status">
+          ${I.alert}
+          <span class="label stall">可能卡在这里</span>
+          <span class="now">${esc(running.title)}</span>
+          <span class="rv-chip mono">已运行 ${fmt(nowMs() - running.start)}</span>
+          <span class="idle" data-stalled="true">8.4s 无新进展</span>
+          <span class="last">最后记录：等待路由 /checkout → /order/success</span>
+          <span class="grow"></span>
+          <button class="rv-link" data-action="logs">查看日志</button>
+          <button class="rv-link" data-action="source">打开源码</button>
+          <button class="rv-link" data-action="stop">停止运行</button>
+        </div>`;
+    }
+    return `
+      <div class="rv-ribbon" role="status">
+        <span class="rv-dot live" style="background:var(--info)"></span>
+        <span class="label">当前</span>
+        <span class="now">${esc(running?.title ?? node?.title ?? '等待首个步骤')}</span>
+        ${running ? `<span class="rv-chip">${esc(running.kind)}</span><span class="rv-chip mono">已运行 ${fmt(nowMs() - running.start)}</span>` : ''}
+        <span class="idle">最近进展 ${(idle / 1000).toFixed(1)}s</span>
+        <span class="rv-chip">节点 ${nodeIndex >= 0 ? nodeIndex + 1 : 0} / ${list.length}</span>
+        <span class="grow"></span>
+        <button class="rv-link" data-action="logs">日志</button>
+        <button class="rv-link" data-action="source">源码</button>
+      </div>`;
+  }
+
+  function testsPane() {
+    if (isParity()) return '';
+    const running = TESTS.filter((test) => testStatus(test) === 'running');
+    const done = TESTS.filter((test) => ['passed', 'failed', 'skipped'].includes(testStatus(test)));
+    const queued = TESTS.filter((test) => testStatus(test) === 'queued');
+    const row = (test) => {
+      const status = testStatus(test);
+      const current = status === 'running';
+      const stalled = current && state.mode === 'stalled';
+      const duration = test.duration ?? (test.id === 'checkout' && state.mode === 'finished' ? 7400 : undefined);
+      const tail = current ? (stalled ? '无进展 8.4s' : `${(idleMs() / 1000).toFixed(1)}s`) : status === 'skipped' ? '未执行' : fmt(duration);
+      const currentMs = test.id === 'checkout' ? Math.max(0, nowMs() - 4400) : test.currentMs;
+      const sub = current ? `${test.current} · ${fmt(currentMs)}` : test.file;
+      return `<button class="rv-test" data-test="${test.id}" data-status="${status}" data-stalled="${stalled}" aria-pressed="${state.selectedTest === test.id}">
+        ${dot(status)}
+        <span class="rv-test-label"><span class="rv-test-title">${esc(test.title)}</span><span class="rv-test-sub">${esc(sub)}</span></span>
+        <span class="rv-test-tail mono">${tail}</span>
+      </button>`;
+    };
+    return `
+      <section class="rv-tests" aria-label="测试用例">
+        <div class="rv-rail-head"><b>用例</b><span class="n">${TESTS.length}</span>
+          ${state.mode === 'finished' ? '' : `<button class="rv-follow" data-action="follow" aria-pressed="${state.follow}" title="选择运行中的用例时自动跟随">${state.follow ? I.check : I.list}跟随</button>`}
+        </div>
+        <div class="rv-testlist">
+          ${running.length ? `<div class="rv-group">运行中 ${running.length}</div>${running.map(row).join('')}` : ''}
+          ${done.length ? `<div class="rv-group">已完成 ${done.length}</div>${done.map(row).join('')}` : ''}
+          ${queued.length ? `<div class="rv-group">等待中 ${queued.length}</div>${queued.map(row).join('')}` : ''}
+        </div>
+      </section>`;
+  }
+
+  function stepsPane() {
+    const list = nodes();
+    const selected = selectedNode();
+    const parityMode = isParity();
+    const rows = parityMode
+      ? (state.parityList === 'all' ? visibleSteps() : visibleParitySteps())
+      : visibleSteps();
+    const viewList = parityMode && state.parityList !== 'all' ? rows : list;
+    return `
+      <section class="rv-steps" aria-label="${parityMode ? '对比检查点' : '测试步骤'}">
+        <div class="rv-steps-head"><b>${parityMode ? '检查点' : '步骤'}</b><span class="n">${parityMode ? PARITY.checkpoints.length : list.length}</span>
+          ${parityMode
+            ? `<div class="rv-seg" role="group" aria-label="检查点视图">
+                 <button data-parity-list="checkpoints" aria-pressed="${state.parityList === 'checkpoints'}">检查点</button>
+                 <button data-parity-list="all" aria-pressed="${state.parityList === 'all'}">全部</button>
+               </div>`
+            : `<div class="rv-seg" role="group" aria-label="步骤视图">
+                 <button aria-pressed="true">Timeline</button>
+                 <button aria-pressed="false" disabled title="${state.mode === 'finished' ? '结束后可切换到 Action trace' : '运行结束后可用'}">Actions</button>
+               </div>`}
+        </div>
+        <div class="rv-filter" aria-hidden="true">${parityMode ? '筛选检查点…' : '筛选步骤…'}</div>
+        <div class="rv-steplist">
+          ${rows.length ? rows.map((node) => {
+            const hasChildren = childrenOf(node.id);
+            const isOpen = open(node.id);
+            const d = depth(node, viewList);
+            const isRunning = node.status === 'running';
+            const stalled = isRunning && state.mode === 'stalled';
+            const end = node.end ?? (isRunning ? nowMs() : node.start);
+            const dur = node.start == null ? '待执行' : fmt(Math.max(0, end - node.start));
+            const cp = node.kind === 'checkpoint' ? parityCheckpoint(node.checkpoint) : null;
+            const field = node.kind === 'field' ? parityField(node.checkpoint, node.field) : null;
+            const title = node.kind === 'checkpoint' ? node.title.replace(/^Parity:\s*/, '') : node.title;
+            const tail = cp
+              ? esc(`${cp.fields.length} 字段`)
+              : field
+                ? `<span class="rv-field-vals">${esc(fieldTail(field))}</span><span class="rv-field-state ${field.status === 'PASS' ? 'pass' : field.status === 'INCONCLUSIVE' ? 'warn' : 'fail'}">${esc(parityFieldStatusLabel(field.status))}</span>`
+                : esc(dur);
+            return `<div class="rv-step ${field ? 'rv-step-field' : ''}" data-node="${node.id}" data-status="${node.status}" aria-pressed="${selected?.id === node.id}" style="padding-left:${6 + d * 12}px">
+              <button class="rv-caret" data-open="${isOpen}" data-leaf="${!hasChildren}" data-toggle="${hasChildren ? node.id : ''}" aria-label="${isOpen ? '收起' : '展开'}">${I.chevron}</button>
+              ${glyph(node.status, node.title)}
+              ${field ? '' : `<span class="rv-kind">${esc(kindLabel(node.kind))}</span>`}
+              <span class="rv-step-title" title="${esc(node.title)}">${esc(title)}</span>
+              <span class="rv-step-dur mono ${isRunning ? (stalled ? 'stall' : 'run') : ''} ${field ? 'rv-field-tail' : ''}" title="${field ? esc(`${field.web} / ${field.app}`) : ''}">${tail}</span>
+            </div>`;
+          }).join('') : `<div class="rv-empty">${parityMode ? '没有匹配的检查点。' : '此用例尚未开始。'}</div>`}
+        </div>
+      </section>`;
+  }
+
+  function timeline() {
+    const list = nodes();
+    const selected = isParity() ? parityTimelineNode() : selectedNode();
+    const test = selectedTest();
+    const status = testStatus(test);
+    const live = isLive();
+    const stalled = state.mode === 'stalled';
+    const range = Math.max(1, live ? nowMs() : (test.duration ?? 0), ...list.map((node) => node.end ?? 0));
+    const pct = (ms) => (ms / range * 100);
+    const tick = (ratio) => clock(range * ratio);
+    const placed = [];
+    const laneFree = [];
+    for (const node of list) {
+      if (node.start == null) continue;
+      const end = node.end ?? nowMs();
+      let lane = laneFree.findIndex((free) => free <= node.start);
+      if (lane < 0) { lane = laneFree.length; laneFree.push(0); }
+      laneFree[lane] = end + 40;
+      placed.push({ node, end, lane: Math.min(lane, 5) });
+    }
+    const laneCount = Math.max(1, Math.min(6, laneFree.length));
+    const laneTop = (lane) => `calc(50% - 6px + ${(lane - (laneCount - 1) / 2) * 15}px)`;
+    const frames = list.filter((node) => node.start != null && ['action', 'page'].includes(node.kind) && node.status !== 'queued').slice(-3);
+    const timed = list.filter((node) => node.start != null).length;
+    const badge = live ? 'LIVE' : status === 'queued' || status === 'skipped' ? '待执行' : '回放';
+    const parity = isParity();
+    const collapsed = parity && state.timelineCollapsed;
+    const head = `
+        <div class="rv-tl-head">
+          <b>执行时间轴</b>
+          <span class="sub">${timed} 个时间节点 · ${frames.length} 帧 · ${live ? '随运行增长' : '完整记录'}${parity ? ` · ${PARITY.checkpoints.length} 个检查点` : ''}${collapsed ? ' · 已折叠' : ''}</span>
+          <span class="rv-range mono">范围 ${list.length ? `${clock(0)} – ${clock(range)}` : '—'}</span>
+          <span class="rv-live-badge" data-off="${!live}" data-stalled="${stalled && live}"><span class="rv-dot"></span>${badge}</span>
+          ${parity ? `<button class="rv-iconbtn fold" data-action="toggleTimeline" aria-expanded="${!collapsed}" aria-label="${collapsed ? '展开时间轴' : '折叠时间轴'}" title="${collapsed ? '展开时间轴' : '折叠时间轴，为两端运行信息让出高度'}">${collapsed ? I.chevronDown : I.chevronUp}</button>` : ''}
+        </div>`;
+    if (collapsed) {
+      return `
+      <section class="rv-timeline" data-collapsed="true" aria-label="执行时间轴">${head}
+        <div class="rv-tl-mini" aria-hidden="true">
+          ${list.filter((node) => node.start != null && node.kind !== 'script').map((node) => {
+            const end = node.end ?? nowMs();
+            return `<span class="rv-mini-bar" data-status="${node.status}" aria-pressed="${selected?.id === node.id}" style="left:${pct(node.start)}%;width:${Math.max(.5, pct(end - node.start))}%"></span>`;
+          }).join('')}
+        </div>
+      </section>`;
+    }
+    return `
+      <section class="rv-timeline" aria-label="执行时间轴">${head}
+        <div class="rv-ruler"><div class="ticks">
+          ${[0, .25, .5, .75, 1].map((ratio) => `<span style="${ratio === 1 ? 'right:0;border-left:0;border-right:1px solid var(--line);padding-right:3px;padding-left:0' : `left:${ratio * 100}%`}">${tick(ratio)}</span>`).join('')}
+          ${live ? `<span class="live-edge" style="left:100%"></span>` : ''}
+        </div></div>
+        <div class="rv-tracks" style="position:relative">
+          ${[.25, .5, .75].map((ratio) => `<span class="rv-gridline" style="left:calc(10px + ${ratio * 100}% - ${ratio * 20}px)"></span>`).join('')}
+          ${placed.map(({ node, end, lane }) => {
+            const isRunning = node.status === 'running';
+            const isStalled = isRunning && stalled;
+            return `<span class="rv-lane" style="top:${laneTop(lane)}">
+              <button class="rv-bar" data-node="${node.id}" data-status="${node.status}" aria-pressed="${selected?.id === node.id}" style="left:${pct(node.start)}%;width:${Math.max(0.5, pct(end - node.start))}%" title="${esc(node.title)} · ${fmt(node.start)} → ${fmt(end)}" aria-label="${esc(node.title)}"></button>
+              ${isRunning ? `<span class="rv-bar-head" data-stalled="${isStalled}" style="left:${pct(end)}%"></span>` : ''}
+            </span>`;
+          }).join('')}
+          ${!list.length ? '<div class="rv-frame-empty">此用例尚未开始，时间轴为空。</div>' : ''}
+          ${!live && list.length ? `<span class="rv-playhead" id="rvPlayhead" style="left:calc(10px + ${pct(selected?.end ?? 0)}% - ${pct(selected?.end ?? 0) * .2}px)"></span>` : ''}
+        </div>
+        <div class="rv-filmstrip" aria-label="截图帧">
+          ${frames.length ? frames.map((node, index) => {
+            const isSelected = state.shotIndex === index;
+            return `<button class="rv-frame" data-shot="${index}" aria-pressed="${isSelected}" style="left:calc(${Math.min(95, Math.max(4, pct(node.end ?? node.start)))}% - 24px)" title="查看截图 · ${fmt(node.end ?? node.start)}">
+              <span class="mini" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="mono">${fmt(node.end ?? node.start)}</span>
+            </button>`;
+          }).join('') : '<div class="rv-frame-empty">等待首个截图</div>'}
+        </div>
+        <div class="rv-tl-foot">
+          <div class="rv-transport">
+            <button class="rv-iconbtn" data-action="prevStep" aria-label="上一步" title="${live ? '运行结束后可步进' : '上一步'}" ${live ? 'disabled' : ''}>${I.prev}</button>
+            <button class="rv-iconbtn" data-action="play" aria-label="${state.playing ? '暂停' : '播放'}" title="${live ? '运行结束后可回放' : state.playing ? '暂停' : '播放'}" ${live ? 'disabled' : ''}>${state.playing ? I.pause : I.play}</button>
+            <button class="rv-iconbtn" data-action="nextStep" aria-label="下一步" title="${live ? '运行结束后可步进' : '下一步'}" ${live ? 'disabled' : ''}>${I.next}</button>
+            <select class="rv-select" aria-label="回放速度" ${live ? 'disabled' : ''}><option>1×</option><option>2×</option><option>0.5×</option></select>
+          </div>
+          <span class="rv-legend"><i></i>通过 <i class="fail"></i>失败 <i class="run"></i>运行中${isParity() ? ' <i class="warn"></i>未判定' : ''}</span>
+          <div class="rv-tl-tools">
+            <button class="rv-iconbtn" data-action="zoom" aria-label="缩小" title="缩小">${I.minus}</button>
+            <button class="rv-iconbtn" data-action="zoom" aria-label="重置缩放" title="重置缩放">${I.reset}</button>
+            <button class="rv-iconbtn" data-action="zoom" aria-label="放大" title="放大">${I.plus}</button>
+            <select class="rv-select" aria-label="时间轴截图显示"><option>仅失败帧</option><option>全部截图</option><option>隐藏截图</option></select>
+          </div>
+        </div>
+      </section>`;
+  }
+
+  function testViewportLabel() {
+    const node = selectedNode();
+    const live = isLive();
+    if (!node || node.status === 'queued') return live ? '等待画面' : '此步骤没有截图';
+    if (live) return `实时画面 · ${node.status === 'running' ? '操作前截图' : '最近截图'} · ${state.mode === 'stalled' ? '8.4s 未更新' : '更新于 0.4s 前'}`;
+    return `${node.title} · 操作截图 · ${fmt(node.end ?? node.start)}`;
+  }
+
+  function phoneMarkup() {
+    const node = selectedNode();
+    if (state.selectedTest === 'wrongpass') {
+      const failed = node?.status === 'failed';
+      return `<div class="rv-phone" aria-label="示例截图">
+        <div class="rv-phone-top"><span>9:41</span><span>登录</span></div>
+        <h4>登录</h4>
+        <div class="line"></div>
+        <div class="line short"></div>
+        <div class="box"><div class="line"></div><div class="line short"></div></div>
+        ${failed ? '<div style="font-size:8px;color:var(--fail);margin-top:2px">密码错误，请重试</div>' : ''}
+        <div class="cta">${failed ? '重新登录' : '登录'}</div>
+      </div>`;
+    }
+    if (state.selectedTest === 'checkout') {
+      const showSuccess = !isLive() && node?.start != null && node.start >= 4400;
+      if (!showSuccess) {
+        return `<div class="rv-phone" aria-label="示例截图">
+          <div class="rv-phone-top"><span>9:41</span><span>结算</span></div>
+          <h4>填写订单</h4>
+          <div class="line"></div>
+          <div class="line short"></div>
+          <div class="box"><div class="line"></div><div class="line short"></div><div class="line short"></div></div>
+          <div class="cta">提交订单</div>
+        </div>`;
+      }
+      return `<div class="rv-phone" aria-label="示例截图">
+        <div class="rv-phone-top"><span>9:41</span><span>订单</span></div>
+        <h4>订单已提交</h4>
+        <div class="line"></div>
+        <div class="line short"></div>
+        <div class="box"><div class="line"></div><div class="line short"></div></div>
+        <div class="cta">查看订单</div>
+      </div>`;
+    }
+    const title = { login: '登录', cart: '购物车', search: '搜索结果', logout: '登录' }[state.selectedTest] ?? '页面';
+    return `<div class="rv-phone" aria-label="示例截图">
+      <div class="rv-phone-top"><span>9:41</span><span>${title}</span></div>
+      <h4>${title}</h4>
+      <div class="line"></div>
+      <div class="line short"></div>
+      <div class="box"><div class="line"></div><div class="line short"></div></div>
+      <div class="cta">继续</div>
+    </div>`;
+  }
+
+  function parityWebShot(cp) {
+    const showError = cp?.id === 'validation';
+    const diff = !cp || cp.id !== 'default-price';
+    return `<div class="rv-browser" aria-label="Web 截图">
+      <div class="rv-browser-top"><i></i><i></i><i></i><span class="mono">exchange.local/trade</span></div>
+      <h4>买入 BTC/USDT</h4>
+      <div class="row"><span>价格</span><b class="mono">95,000.00</b></div>
+      <div class="row"><span>数量</span><b class="mono">0.01</b></div>
+      <div class="${diff ? 'row diff' : 'row'}"><span>手续费</span><b class="mono">0.95 USDT</b></div>
+      <div class="${diff ? 'row diff' : 'row'}"><span>合计</span><b class="mono">95,000.95 USDT</b></div>
+      ${showError ? '<div class="row error"><span>校验</span><b>—</b></div>' : ''}
+      <div class="cta">提交买入</div>
+    </div>`;
+  }
+  function parityAppShot(cp) {
+    const showError = cp?.id === 'validation';
+    const diff = !cp || cp.id !== 'default-price';
+    return `<div class="rv-phone rv-phone-parity" aria-label="App 截图">
+      <div class="rv-phone-top"><span>9:41</span><span>交易</span></div>
+      <h4>买入 BTC/USDT</h4>
+      <div class="row"><span>价格</span><b class="mono">95,000.00</b></div>
+      <div class="row"><span>数量</span><b class="mono">0.01</b></div>
+      <div class="${diff ? 'row diff' : 'row'}"><span>手续费</span><b class="mono">0.90 USDT</b></div>
+      <div class="${diff ? 'row diff' : 'row'}"><span>合计</span><b class="mono">95,000.90 USDT</b></div>
+      ${showError ? '<div class="row error"><span>校验</span><b>数量必须大于 0</b></div>' : ''}
+      <div class="cta">提交买入</div>
+    </div>`;
+  }
+  // ── parity: one aligned row per data point, one cell per side ──
+  // Both columns share one scroll container, so the same step, field or
+  // readiness check sits at the same height on both sides. The shared
+  // verdict (expected/comparison/assertions) is rendered once per selected
+  // field, between its paired row and the next pair.
+  function paritySideDuration(role, node) {
+    return PARITY_SIDES[role].steps.find((step) => step.id === node.id)?.ms ?? PARITY_SIDES[role].duration;
+  }
+  function parityHeadCell(model) {
+    const label = model.side.status === 'passed' ? '本端通过' : model.side.status === 'failed' ? '本端失败' : '本端未完成';
+    return `<div class="rv-pcell"><div class="rv-side-head">
+      <b>${esc(model.target.label)}</b>
+      <span class="rv-side-state" data-status="${model.side.status}">${label}</span>
+      <span class="dur mono" title="本端运行耗时">${fmt(model.side.duration)}</span>
+    </div></div>`;
+  }
+  function parityMetaCell(model) {
+    const target = model.target;
+    return `<div class="rv-pcell"><div class="rv-side-meta">
+      <span>${esc(target.kind)}</span><span>·</span><span class="mono">${esc(target.build)}</span><span>·</span><span>${esc(target.runtime)}</span>
+      ${target.issue ? `<span class="rv-chip">issue ${esc(target.issue)}</span>` : ''}
+    </div></div>`;
+  }
+  function parityShotCell(model, cp) {
+    return `<div class="rv-pcell rv-side-shot">${model.key === 'reference' ? parityWebShot(cp) : parityAppShot(cp)}</div>`;
+  }
+  function parityCaptionCell(model, cp, field, focus) {
+    const observed = field ? field.observedAt : '—';
+    const caption = cp
+      ? `检查点 ${cp.id} · ${observed}`
+      : `动作「${focus.title}」· 动作后 ${fmt(paritySideDuration(model.key, focus))}`;
+    return `<div class="rv-pcell"><div class="rv-side-caption mono">${esc(caption)}</div></div>`;
+  }
+  function parityGridCell(model, cp) {
+    const ready = model.readiness.filter((item) => item.status === 'READY').length;
+    return `<div class="rv-pcell"><div class="rv-side-grid">
+      <div class="rv-side-cell">耗时<b>${fmt(model.side.duration)}</b></div>
+      <div class="rv-side-cell">就绪<b>${ready}/${model.readiness.length}</b></div>
+      <div class="rv-side-cell">清理<b class="${PARITY.cleanup[model.key].status === 'PASS' ? 'pass' : 'fail'}">${esc(PARITY.cleanup[model.key].status)}</b></div>
+      <div class="rv-side-cell">${cp ? '字段' : '日志'}<b>${cp ? `${cp.fields.length} 项` : `${model.logs.length} 行`}</b></div>
+    </div></div>`;
+  }
+  function parityStepCell(model, index, focus) {
+    const step = model.side.steps[index];
+    const node = step ? PARITY_NODES.find((item) => item.id === step.id) : null;
+    if (!step || !node) return '<div class="rv-pcell"></div>';
+    return `<div class="rv-pcell"><button class="rv-side-step" data-node="${node.id}" aria-pressed="${focus.id === node.id}">
+      ${dot(node.status)}
+      <span class="t">${esc(node.title)}</span>
+      <span class="ms">${fmt(step.ms)}</span>
+    </button></div>`;
+  }
+  function parityFieldCell(model, item, selected) {
+    const role = model.key;
+    const status = parityStatus(item.status);
+    const pressed = item.id === selected.id;
+    const value = role === 'reference' ? item.web : item.app;
+    const raw = role === 'reference' ? item.webRaw : item.appRaw;
+    const source = role === 'reference' ? item.webSource : item.appSource;
+    const normalized = item.normalized[role === 'reference' ? 'web' : 'app'];
+    return `<div class="rv-pcell"><button class="rv-side-field" data-field="${esc(item.id)}" data-status="${status}" aria-pressed="${pressed}">
+      ${dot(status)}
+      <span class="id mono">${esc(item.id)}</span>
+      <span class="val"><code>${esc(value)}</code></span>
+      <span class="src mono" title="${esc(source)}">${esc(source)}</span>
+      ${pressed ? `<span class="rv-side-detail">
+        <span class="rv-kv-line"><span>原始值</span><b class="mono">${esc(raw)}</b></span>
+        <span class="rv-kv-line"><span>归一化</span><b class="mono">${esc(normalized ?? '—')}</b></span>
+        <span class="rv-kv-line"><span>观察于</span><b class="mono">${esc(item.observedAt)}</b></span>
+      </span>` : ''}
+    </button></div>`;
+  }
+  function parityVerdict(item) {
+    return `<div class="rv-pair-verdict"><span>判定 · <b class="mono">${esc(item.id)}</b></span><span>期望 <b class="mono">${esc(item.expected)}</b></span><span>比较 <b>${esc(item.comparison)}</b></span><span>断言 <b>${esc(item.assertions)}</b></span>${item.code ? `<span>码 <b class="mono">${esc(item.code)}</b></span>` : ''}</div>`;
+  }
+  function parityInputsCell(model, diff) {
+    const inputs = model.inputs;
+    if (!inputs) return '<div class="rv-pcell"></div>';
+    return `<div class="rv-pcell"><div class="rv-side-inputs-wrap">
+      <div class="rv-kv-line"><span>revision</span><b class="mono">${esc(inputs.revision)}</b></div>
+      <div class="rv-kv-line"><span>stable</span><b>${inputs.stable ? '是' : '否'}</b></div>
+      <div class="rv-side-inputs">${Object.entries(inputs.values).map(([key, value]) => `<span class="rv-side-input"><em>${esc(key)}</em><b class="mono">${esc(value === '' ? '—' : value)}</b></span>`).join('')}</div>
+      ${diff.length
+        ? `<div class="rv-side-note">与另一端输入不同：${diff.map(esc).join('、')}</div>`
+        : '<div class="rv-side-note" data-tone="muted">输入与另一端一致</div>'}
+    </div></div>`;
+  }
+  function parityReadyCell(item) {
+    if (!item) return '<div class="rv-pcell"></div>';
+    return `<div class="rv-pcell"><div class="rv-side-ready">
+      ${dot(item.status === 'READY' ? 'passed' : 'failed')}
+      <span>${esc(item.phase)}</span>
+      <span class="mono">${esc(item.stepId)}</span>
+      <span class="tail mono">${item.attempts} 次 · ${fmt(item.elapsedMs)}</span>
+    </div></div>`;
+  }
+  function parityLogCell(line) {
+    if (!line) return '<div class="rv-pcell"></div>';
+    return `<div class="rv-pcell"><div class="rv-side-log" data-level="${line.level}">
+      <time class="mono">${fmt(line.at)}</time><span class="msg" title="${esc(line.text)}">${esc(line.text)}</span>
+    </div></div>`;
+  }
+  function scrollParityTo(checkpointId) {
+    const box = root.querySelector('.rv-pairs');
+    const target = root.querySelector(`#rv-cp-${checkpointId}`);
+    if (!box || !target) return;
+    const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    box.scrollTop = Math.max(0, top - 58);
+  }
+  function paritySides() {
+    const focus = selectedNode() ?? { id: '', title: '' };
+    const cp = parityFocusedCheckpoint();
+    const field = cp ? (cp.fields.find((item) => item.id === state.parityField) ?? cp.fields[0]) : null;
+    const fieldList = cp ? (state.parityDiffOnly ? cp.fields.filter((item) => item.status !== 'PASS') : cp.fields) : [];
+    const model = (key) => {
+      const inputs = cp ? PARITY.inputs[cp.id]?.[key] : null;
+      const otherInputs = cp ? PARITY.inputs[cp.id]?.[key === 'reference' ? 'candidate' : 'reference'] : null;
+      return {
+        key,
+        side: PARITY_SIDES[key],
+        target: PARITY.targets[key],
+        logs: parityLogLines(key),
+        readiness: PARITY.readiness.filter((item) => item.role === key),
+        inputs,
+        inputDiff: inputs && otherInputs
+          ? Object.keys(inputs.values).filter((name) => inputs.values[name] !== otherInputs.values[name])
+          : [],
+      };
+    };
+    const web = model('reference');
+    const app = model('candidate');
+    const pair = (a, b) => `<div class="rv-pair">${a}${b}</div>`;
+    const stepCount = Math.max(web.side.steps.length, app.side.steps.length);
+    const readyCount = Math.max(web.readiness.length, app.readiness.length);
+    const logCount = Math.max(web.logs.length, app.logs.length);
+    return `<div class="rv-lower rv-lower-parity" aria-label="两端的运行信息">
+      <div class="rv-pairs">
+        <div class="rv-pair-fixed">
+          ${pair(parityHeadCell(web), parityHeadCell(app))}
+          ${pair(parityMetaCell(web), parityMetaCell(app))}
+        </div>
+        <div class="rv-pair rv-pair-shot">${parityShotCell(web, cp)}${parityShotCell(app, cp)}</div>
+        ${pair(parityCaptionCell(web, cp, field, focus), parityCaptionCell(app, cp, field, focus))}
+        <div class="rv-pair-sect">本次运行</div>
+        ${pair(parityGridCell(web, cp), parityGridCell(app, cp))}
+        <div class="rv-pair-sect">步骤 <span class="n">${stepCount}</span></div>
+        ${Array.from({ length: stepCount }, (_, index) => pair(
+          parityStepCell(web, index, focus),
+          parityStepCell(app, index, focus),
+        )).join('')}
+        ${cp ? `
+          <div class="rv-pair-sect" id="rv-cp-${esc(cp.id)}">检查点 <span class="mono">${esc(cp.id)}</span> <span class="n">${fieldList.length}${state.parityDiffOnly ? ` / ${cp.fields.length}` : ''} 字段</span></div>
+          ${fieldList.map((item) => pair(
+            parityFieldCell(web, item, field),
+            parityFieldCell(app, item, field),
+          ) + (item.id === field.id ? parityVerdict(item) : '')).join('')}
+          <div class="rv-pair-sect">输入 <span class="n">${web.inputs ? Object.keys(web.inputs.values).length : 0}</span></div>
+          ${pair(parityInputsCell(web, web.inputDiff), parityInputsCell(app, app.inputDiff))}
+        ` : `
+          <div class="rv-pair-sect">检查点</div>
+          <div class="rv-pair-note">动作不采集字段。选择检查点查看两端的观测与输入。</div>
+        `}
+        <div class="rv-pair-sect">就绪 <span class="n">${readyCount}</span></div>
+        ${Array.from({ length: readyCount }, (_, index) => pair(
+          parityReadyCell(web.readiness[index]),
+          parityReadyCell(app.readiness[index]),
+        )).join('')}
+        <div class="rv-pair-sect">日志 <span class="n">${logCount}</span></div>
+        ${Array.from({ length: logCount }, (_, index) => pair(
+          parityLogCell(web.logs[index]),
+          parityLogCell(app.logs[index]),
+        )).join('')}
+      </div>
+      <div class="rv-parity-foot"><span class="mono">${esc(PARITY.attemptId)} · ${esc(PARITY.fixture)}</span><span>case v${PARITY.caseVersion} · ${PARITY.checkpoints.length} 个检查点</span></div>
+    </div>`;
+  }
+
+  function viewport() {
+    const node = selectedNode();
+    const live = isLive();
+    const hasShot = node && node.status !== 'queued' && ['action', 'page'].includes(node.kind);
+    return `
+      <section class="rv-viewport" aria-label="运行画面">
+        <div class="rv-stage-head">
+          <b>${node ? esc(node.title) : '选择步骤查看画面'}</b>
+          <span class="right">
+            ${live ? `<span class="live-dot" style="background:var(--${state.mode === 'stalled' ? 'warn' : 'info'})"></span>${state.mode === 'stalled' ? '无进展 8.4s' : '实时'}` : ''}
+            ${node && node.start != null ? `<span class="mono">${fmt((node.end ?? nowMs()) - node.start)}</span>` : ''}
+          </span>
+        </div>
+        <div class="rv-canvas">
+          ${hasShot ? phoneMarkup() : `<div class="rv-canvas-empty">${I.camera}<span>${node?.status === 'queued' ? '等待执行，暂无画面' : '此步骤没有截图'}</span></div>`}
+        </div>
+        <div class="rv-stage-foot">
+          <span>${testViewportLabel()}</span>
+          <span class="chips" style="margin-left:auto">
+            <button class="rv-mini-chip" aria-pressed="${state.shotIndex === 0}">操作前</button>
+            <button class="rv-mini-chip" aria-pressed="${state.shotIndex === 1}">操作后</button>
+            ${live ? '' : '<button class="rv-mini-chip" data-action="full">全屏</button>'}
+          </span>
+        </div>
+      </section>`;
+  }
+
+
+  function details() {
+    const node = selectedNode();
+    const tab = ['details', 'logs', 'tree', 'error'].includes(state.tab) ? state.tab : 'details';
+    const finished = state.mode === 'finished';
+    const failedRun = testStatus(selectedTest()) === 'failed';
+    const tabs = [
+      ['details', '详情', I.list],
+      ['logs', '日志', I.terminal],
+      ['tree', 'UI 树', I.tree],
+      ...(failedRun ? [['error', '错误', I.alert]] : []),
+    ];
+    let body = '';
+    if (tab === 'details') {
+      if (!node) body = '<div class="rv-empty">选择一个步骤查看详情。</div>';
+      else {
+        const start = node.start == null ? null : fmt(node.start);
+        const end = node.end == null ? (node.status === 'running' ? '进行中' : '—') : fmt(node.end);
+        const dur = node.start != null && node.end != null ? fmt(node.end - node.start) : node.status === 'running' ? fmt(nowMs() - node.start) : '—';
+        const testId = state.selectedTest;
+        const route = node.route ?? (testId === 'checkout' ? '/checkout' : testId === 'parity' ? '/trade' : testId === 'wrongpass' || testId === 'login' || testId === 'logout' ? '/login' : `/${testId}`);
+        const file = (selectedTest().file.split('/').pop() ?? 'test.ts');
+        const line = testId === 'wrongpass' ? 42 : node.id === 'submit' ? 35 : node.id === 'assert' ? 38 : 23;
+        body = `
+          <h3>${glyph(node.status)}${esc(node.title)}</h3>
+          <div class="sub">${esc(node.kind)} · ${node.status === 'running' ? '运行中' : node.status === 'passed' ? '通过' : node.status === 'failed' ? '失败' : '等待执行'}</div>
+          ${failedRun && node.status === 'failed' ? `<div class="rv-note" data-tone="fail">${I.alert}<span>${esc(selectedTest().error ?? '步骤执行失败。')}</span></div>` : ''}
+          <dl class="rv-kv">
+            <dt>开始偏移</dt><dd class="mono">${start ?? '—'}</dd>
+            <dt>结束 / 耗时</dt><dd class="mono">${end} · ${dur}</dd>
+            <dt>节点 ID</dt><dd class="mono">${esc(node.id)}</dd>
+            <dt>类型</dt><dd>${esc(node.kind)}</dd>
+            <dt>路由</dt><dd class="mono">${esc(route)}</dd>
+            <dt>源码位置</dt><dd class="mono">${esc(file)}:${line}</dd>
+          </dl>
+          <div class="rv-sect">产物</div>
+          ${node.status === 'queued' ? `<div class="rv-empty">等待执行，暂无证据。</div>` : `
+            <div class="rv-art">${I.camera}<span class="path">artifacts/screenshots/${esc(node.id)}.png</span><span class="meta">PNG</span></div>
+            <div class="rv-art">${I.file}<span class="path">artifacts/snapshots/${esc(node.id)}.json</span><span class="meta">JSON</span></div>`}
+          <div class="rv-sect">元数据</div>
+          <pre class="rv-code">${esc(JSON.stringify({ kind: node.kind, status: node.status, startedAt: start, endedAt: node.end == null ? null : end, metadata: { route, surface: 'flutter' } }, null, 2))}</pre>`;
+      }
+    } else if (tab === 'logs') {
+      const lines = LOGS.concat(state.mode === 'stalled' ? [{ at: 8400, level: 'warn', text: '仍在等待 /order/success，尚未收到页面帧' }] : []);
+      body = `<h3>${I.terminal}本节点日志</h3><div class="sub">${lines.length} 行 · 随运行追加</div>
+        <div>${lines.map((line) => `<div class="rv-logline" data-level="${line.level}"><time class="mono">${fmt(line.at)}</time><span class="msg">${esc(line.text)}</span></div>`).join('')}</div>`;
+    } else if (tab === 'tree') {
+      body = `<h3>${I.tree}UI 树</h3><div class="sub">最近一次快照 · 随证据更新</div><pre class="rv-code">${esc(WIDGET_TREE)}</pre>`;
+    } else {
+      body = `<h3 class="fail">${I.alert}用例失败</h3><div class="sub">${esc(selectedTest().title)}</div><div class="rv-note" data-tone="fail">${I.alert}<span>${esc(selectedTest().error ?? '')}</span></div>
+        <div class="rv-sect">失败节点</div><pre class="rv-code">await expect(passwordHint)\n  .toHaveText('密码错误');\n\n// 实际: '登录失败'\n// login.test.ts:42</pre>`;
+    }
+    return `
+      <aside class="rv-details" aria-label="节点详情">
+        <div class="rv-tabs" role="tablist" aria-label="运行详情">
+          ${tabs.map(([id, label, icon]) => `<button class="rv-tab" role="tab" data-tab="${id}" aria-selected="${tab === id}">${icon}${label}</button>`).join('')}
+        </div>
+        <div class="rv-detail">${body}</div>
+      </aside>`;
+  }
+
+  function render() {
+    const scrolls = {
+      tests: root.querySelector('.rv-testlist')?.scrollTop ?? 0,
+      steps: root.querySelector('.rv-steplist')?.scrollTop ?? 0,
+      detail: state.resetDetail ? 0 : root.querySelector('.rv-detail')?.scrollTop ?? 0,
+      pairs: root.querySelector('.rv-pairs')?.scrollTop ?? 0,
+    };
+    state.resetDetail = false;
+    root.dataset.theme = state.theme;
+    root.dataset.width = state.width;
+    root.dataset.mode = state.mode;
+    root.innerHTML = `${topBar()}${ribbon()}
+      <div class="rv-body">
+        <aside class="rv-rail">${testsPane()}${stepsPane()}</aside>
+        <div class="rv-center">${timeline()}${isParity() ? paritySides() : `<div class="rv-lower">${viewport()}${details()}</div>`}</div>
+      </div>`;
+    const testList = root.querySelector('.rv-testlist');
+    const stepList = root.querySelector('.rv-steplist');
+    const detail = root.querySelector('.rv-detail');
+    if (testList) testList.scrollTop = scrolls.tests;
+    if (stepList) stepList.scrollTop = scrolls.steps;
+    if (detail) detail.scrollTop = scrolls.detail;
+    const pairs = root.querySelector('.rv-pairs');
+    if (pairs) pairs.scrollTop = scrolls.pairs;
+  }
+
+  let toastTimer;
+  function toast(text) {
+    let el = document.getElementById('rvToast');
+    if (!el) { el = document.createElement('div'); el.id = 'rvToast'; el.className = 'rv-toast'; document.querySelector('.stage').appendChild(el); }
+    el.textContent = text; el.dataset.show = 'true';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.dataset.show = 'false'; }, 1800);
+  }
+
+  let playTimer;
+  function stopPlay() { state.playing = false; clearInterval(playTimer); }
+  function play() {
+    if (isLive()) return;
+    if (state.playing) { stopPlay(); render(); bind(); return; }
+    const list = nodes().filter((node) => node.start != null).sort((a, b) => a.start - b.start);
+    if (!list.length) return;
+    state.playing = true;
+    let index = 0;
+    state.selectedNode = list[0].id;
+    render(); bind();
+    clearInterval(playTimer);
+    playTimer = setInterval(() => {
+      index += 1;
+      if (index >= list.length) { stopPlay(); render(); bind(); return; }
+      const next = list[index];
+      state.selectedNode = next.id;
+      render(); bind();
+    }, 520);
+  }
+
+  function stepBy(dir) {
+    if (isLive()) return;
+    const list = nodes().filter((node) => node.start != null).sort((a, b) => a.start - b.start);
+    if (!list.length) return;
+    const current = selectedNode()?.id;
+    let index = list.findIndex((node) => node.id === current);
+    if (index < 0) index = list.length - 1;
+    index = Math.max(0, Math.min(list.length - 1, index + dir));
+    stopPlay();
+    const next = list[index];
+    state.selectedNode = next.id;
+    state.tab = 'details';
+    state.resetDetail = true;
+    render(); bind();
+  }
+
+  function bind() {
+    root.querySelectorAll('[data-test]').forEach((el) => el.addEventListener('click', () => {
+      stopPlay();
+      state.selectedTest = el.dataset.test;
+      state.follow = false;
+      state.selectedNode = selectedNode()?.id ?? null;
+      state.tab = 'details';
+      state.resetDetail = true;
+      render(); bind();
+    }));
+    root.querySelectorAll('[data-node]').forEach((el) => el.addEventListener('click', (event) => {
+      const toggle = event.target.closest('[data-toggle]');
+      if (toggle && toggle.dataset.toggle) {
+        event.stopPropagation();
+        const id = toggle.dataset.toggle;
+        state.collapsed.has(id) ? state.collapsed.delete(id) : state.collapsed.add(id);
+        render(); bind(); return;
+      }
+      stopPlay();
+      const id = el.dataset.node;
+      state.selectedNode = id;
+      if (isParity()) {
+        const node = nodes().find((item) => item.id === id);
+        if (node?.checkpoint) state.parityCheckpoint = node.checkpoint;
+        if (node?.field) state.parityField = node.field;
+        if (node?.kind === 'checkpoint') {
+          const cp = parityCheckpoint(node.checkpoint);
+          state.parityField = (cp.fields.find((item) => item.status !== 'PASS') ?? cp.fields[0]).id;
+          state.collapsed.delete(node.id);
+        }
+        state.tab = 'details';
+        state.resetDetail = true;
+      }
+      render(); bind();
+      if (isParity()) {
+        const node = nodes().find((item) => item.id === id);
+        if (node?.checkpoint) scrollParityTo(node.checkpoint);
+      }
+    }));
+    root.querySelectorAll('[data-checkpoint]').forEach((el) => el.addEventListener('click', () => {
+      stopPlay();
+      selectParityCheckpoint(el.dataset.checkpoint);
+      render(); bind();
+      scrollParityTo(el.dataset.checkpoint);
+    }));
+    root.querySelectorAll('[data-field]').forEach((el) => el.addEventListener('click', () => {
+      selectParityField(parityFocusedCheckpoint()?.id ?? selectedParityCheckpoint().id, el.dataset.field);
+      render(); bind();
+    }));
+    root.querySelectorAll('[data-parity-list]').forEach((el) => el.addEventListener('click', () => {
+      state.parityList = el.dataset.parityList;
+      state.resetDetail = true;
+      render(); bind();
+    }));
+    root.querySelectorAll('[data-tab]').forEach((el) => el.addEventListener('click', () => {
+      state.tab = el.dataset.tab; state.resetDetail = true; render(); bind();
+    }));
+    root.querySelectorAll('[data-shot]').forEach((el) => el.addEventListener('click', () => {
+      state.shotIndex = Number(el.dataset.shot); render(); bind();
+    }));
+    root.querySelectorAll('[data-action]').forEach((el) => el.addEventListener('click', () => {
+      const action = el.dataset.action;
+      if (action === 'follow' || action === 'followRunning') {
+        state.follow = action === 'follow' ? !state.follow : true;
+        const running = runningTest();
+        if (running) {
+          state.selectedTest = running.id;
+          state.selectedNode = runningNode()?.id ?? null;
+          state.tab = 'details';
+          state.resetDetail = true;
+        }
+        render(); bind();
+      }
+      if (action === 'logs') { state.tab = 'logs'; render(); bind(); }
+      if (action === 'details') { state.tab = 'details'; render(); bind(); }
+      if (action === 'failure') {
+        const failed = nodes().filter((node) => node.status === 'failed').at(-1);
+        if (failed) { state.selectedNode = failed.id; state.tab = 'details'; state.resetDetail = true; render(); bind(); }
+      }
+      if (action === 'parityDiff') {
+        state.parityDiffOnly = !state.parityDiffOnly;
+        if (state.parityDiffOnly) {
+          const cp = parityFocusedCheckpoint();
+          const current = cp?.fields.find((item) => item.id === state.parityField);
+          const firstDiff = cp?.fields.find((item) => item.status !== 'PASS');
+          if (cp && firstDiff && (!current || current.status === 'PASS')) selectParityField(cp.id, firstDiff.id);
+        }
+        state.resetDetail = true;
+        render(); bind();
+      }
+      if (action === 'firstDifference') {
+        selectParityField(PARITY.firstDifference.checkpointId, PARITY.firstDifference.fieldId);
+        render(); bind();
+        scrollParityTo(PARITY.firstDifference.checkpointId);
+      }
+      if (action === 'stop') toast('设计稿：将停止本次运行，面板保持打开并切换到结束态');
+      if (action === 'report') toast('设计稿：将为本次运行生成 HTML 报告');
+      if (action === 'source') toast('设计稿：将打开节点对应的源码位置');
+      if (action === 'full') toast('设计稿：将当前截图放大到全屏');
+      if (action === 'play') play();
+      if (action === 'prevStep') stepBy(-1);
+      if (action === 'nextStep') stepBy(1);
+      if (action === 'toggleTimeline') { state.timelineCollapsed = !state.timelineCollapsed; render(); bind(); }
+      if (action === 'zoom') toast('设计稿：缩放时间轴');
+    }));
+  }
+
+  function renderAndBind() { render(); bind(); }
+  function syncTools() {
+    document.querySelectorAll('.tools [data-mode]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
+    document.querySelectorAll('.tools [data-width]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.width === state.width)));
+    document.querySelectorAll('.tools [data-theme]').forEach((el) => el.setAttribute('aria-pressed', String(el.dataset.theme === state.theme)));
+  }
+
+  document.querySelectorAll('.tools [data-mode]').forEach((el) => el.addEventListener('click', () => {
+    stopPlay();
+    state.mode = el.dataset.mode;
+    state.loadedAt = Date.now();
+    state.shotIndex = 0;
+    state.resetDetail = true;
+    state.timelineCollapsed = state.mode === 'parity';
+    if (state.mode === 'parity') {
+      state.selectedTest = 'parity';
+      state.selectedNode = 'f-fee';
+      state.parityCheckpoint = 'calculation';
+      state.parityField = 'fee';
+      state.parityList = 'checkpoints';
+      state.parityDiffOnly = false;
+      state.collapsed = new Set(['p-default-price', 'p-validation']);
+      state.tab = 'details';
+    } else {
+      state.selectedTest = state.mode === 'finished' ? 'wrongpass' : 'checkout';
+      state.selectedNode = state.mode === 'finished' ? 'a2' : 'submit';
+      state.collapsed = new Set();
+      state.tab = 'details';
+    }
+    syncTools(); renderAndBind();
+  }));
+  document.querySelectorAll('.tools [data-width]').forEach((el) => el.addEventListener('click', () => {
+    state.width = el.dataset.width; syncTools(); renderAndBind();
+  }));
+  document.querySelectorAll('.tools [data-theme]').forEach((el) => el.addEventListener('click', () => {
+    state.theme = el.dataset.theme; syncTools(); renderAndBind();
+  }));
+
+  renderAndBind();
+  setInterval(() => {
+    if (state.mode !== 'running' || state.playing) return;
+    renderAndBind();
+  }, 1000);
+})();
+</script>
+</body>
+</html>

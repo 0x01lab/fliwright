@@ -142,7 +142,7 @@ it('returns redacted failure steps and a replay link for the exact test attempt'
   expect(evidence.body).not.toContain('known-secret');
 });
 
-it('discovers plans, separates live progress from snapshots and queues only confirmed cycle checks', async () => {
+it.each([undefined, 'main'])('separates snapshots from progress and queues confirmed cycle checks (branch %s)', async branch => {
   const { store, server, headers, tool, confirm, caseId, catalogId } = setup();
   const post = async (path: string, payload: object) => {
     const response = await server.inject({ method: 'POST', url: path, payload, headers: { ...headers('qa'), 'idempotency-key': path } });
@@ -150,16 +150,17 @@ it('discovers plans, separates live progress from snapshots and queues only conf
     return response.json();
   };
   const plans = '/api/projects/app/test-plans';
-  const plan = await post(plans, { name: 'Release checks', kind: 'release',
+  const plan = await post(plans, { name: 'Release checks', kind: 'release', branch,
     configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
-    cases: [{ caseKey: 'coupon', title: 'Apply coupon', binding: { caseId } }, { caseKey: 'second', title: 'Recheck coupon', binding: { caseId } }],
+    cases: branch ? [{ caseKey: 'manual', title: 'Check copy', method: 'manual' }]
+      : [{ caseKey: 'coupon', title: 'Apply coupon', binding: { caseId } }, { caseKey: 'second', title: 'Recheck coupon', binding: { caseId } }],
   });
   const cycle = await post(`${plans}/${plan.id}/cycles`, { name: 'RC1', revision: 1, candidates: [{ configurationId: 'ios', catalogId, build: '1.0.0' }] });
   const report = await post(`${plans}/${plan.id}/cycles/${cycle.id}/reports`, {});
   const listed = (await tool('cloud_list_test_plans', { projectId: 'app' })).json();
   expect(listed.items[0]).toMatchObject({ planId: plan.id, recentCycles: [{ cycleId: cycle.id }], recentReports: [{ reportId: report.id }] });
   const scope = { projectId: 'app', planId: plan.id, cycleId: cycle.id };
-  const checkId = cycle.resolution[0].id;
+  const checkId = cycle.resolution.find((check: { selection?: { caseId: string } }) => check.selection?.caseId === caseId).id;
   expect((await tool('cloud_prepare_cycle_run', scope)).statusCode).toBe(400);
   const prepared = await tool('cloud_prepare_cycle_run', { ...scope, checkIds: [checkId] });
   expect(prepared.statusCode, prepared.body).toBe(200);

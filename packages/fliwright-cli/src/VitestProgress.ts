@@ -9,7 +9,9 @@ import { join } from 'node:path';
 export interface TestProgress {
   filePath: string;
   titlePath: string[];
-  status: 'running' | 'passed' | 'failed' | 'skipped';
+  status: 'queued' | 'running' | 'passed' | 'failed' | 'skipped';
+  taskId?: string;
+  attemptId?: string;
   durationMs?: number;
   error?: string;
 }
@@ -114,7 +116,9 @@ function isTestProgress(value: unknown): value is TestProgress {
   return typeof event.filePath === 'string'
     && Array.isArray(event.titlePath) && event.titlePath.length > 0
     && event.titlePath.every(title => typeof title === 'string')
-    && ['running', 'passed', 'failed', 'skipped'].includes(event.status)
+    && ['queued', 'running', 'passed', 'failed', 'skipped'].includes(event.status)
+    && (event.taskId === undefined || typeof event.taskId === 'string')
+    && (event.attemptId === undefined || typeof event.attemptId === 'string')
     && (event.durationMs === undefined || (typeof event.durationMs === 'number' && Number.isFinite(event.durationMs)))
     && (event.error === undefined || typeof event.error === 'string');
 }
@@ -126,29 +130,51 @@ function isDiagnosticProgress(value: unknown): value is TestDiagnosticProgress {
     && typeof event.attemptId === 'string' && typeof event.message === 'string';
 }
 
-const progressRunnerBody = String.raw`async function emit(task, status) {
+const progressRunnerBody = String.raw`function progress(task, status) {
   const titlePath = [task.name];
   for (let suite = task.suite; suite && suite !== task.file; suite = suite.suite) titlePath.unshift(suite.name);
-  const event = { filePath: task.file.filepath, titlePath, status, durationMs: task.result?.duration,
+  return { taskId: task.id, filePath: task.file.filepath, titlePath, status, durationMs: task.result?.duration,
     error: status === 'failed' ? task.result?.errors?.map(error => error.stack || error.message).join('\n') : undefined };
-  await appendFile(target, JSON.stringify(event) + '\n').catch(() => {});
+}
+async function emit(task, status, attemptId) {
+  await appendFile(target, JSON.stringify({ ...progress(task, status), attemptId }) + '\n').catch(() => {});
+}
+function collected(task) {
+  return task.type === 'test'
+    ? [progress(task, task.mode === 'run' || task.mode === 'queued' ? 'queued' : 'skipped')]
+    : (task.tasks ?? []).flatMap(collected);
 }
 function outcome(task) {
   return task.result?.state === 'pass' ? 'passed' : task.result?.state === 'skip' || task.mode === 'skip' || task.mode === 'todo' ? 'skipped' : 'failed';
 }
 export default class extends Base {
+  attempts = new Map();
+  async onCollected(files) {
+    await Base.prototype.onCollected?.call(this, files);
+    const cases = (files ?? []).flatMap(collected);
+    if (cases.length) await appendFile(target, cases.map(item => JSON.stringify(item) + '\n').join('')).catch(() => {});
+  }
   async onBeforeRunTask(task) {
     if (task.mode === 'run' || task.mode === 'queued') await emit(task, 'running');
     await Base.prototype.onBeforeRunTask?.call(this, task);
     if (task.mode !== 'run' && task.mode !== 'queued' || task.result?.state === 'fail') await emit(task, outcome(task));
   }
+  async onBeforeTryTask(task, options) {
+    const index = (this.attempts.get(task.id) ?? -1) + 1;
+    this.attempts.set(task.id, index);
+    await emit(task, 'running', 'attempt-' + index);
+    await Base.prototype.onBeforeTryTask?.call(this, task, options);
+  }
   async onAfterRetryTask(task, options) {
     await Base.prototype.onAfterRetryTask?.call(this, task, options);
+    const index = this.attempts.get(task.id);
+    if (index !== undefined) await emit(task, outcome(task), 'attempt-' + index);
     if (task.result?.state === 'skip') await emit(task, 'skipped');
   }
   async onAfterRunTask(task) {
     await Base.prototype.onAfterRunTask?.call(this, task);
     await emit(task, outcome(task));
+    this.attempts.delete(task.id);
   }
 }
 `;

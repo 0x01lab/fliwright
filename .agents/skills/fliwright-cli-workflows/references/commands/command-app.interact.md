@@ -81,6 +81,12 @@ fliwright app interact 'type' --key 'email' --value 'test@example.com' --replace
 fliwright app interact 'navigate' --path '/settings' --wait-until 'settled' --session "$SESSION_ID" --json
 ```
 
+### Return an attached app to its home route
+
+```sh
+fliwright app interact 'navigate' --vm-url "$VM_URL" --navigation-action 'resetToHome' --home-route '/home' --json
+```
+
 ### Wait for UI
 
 ```sh

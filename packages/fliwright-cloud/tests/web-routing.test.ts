@@ -13,6 +13,8 @@ import type { PlanListEntry, TestCaseListEntry } from '../src/web/api-contracts.
 
 let root: Root;
 let container: HTMLDivElement;
+let timelineSpans: Array<Record<string, unknown>> = [];
+let requestEvents: Array<{ seq: number; at: number; kind: string; data: Record<string, unknown> }> = [];
 const streams: Array<{ url: string; onmessage: ((event: { data: string }) => void) | null; close: ReturnType<typeof vi.fn> }> = [];
 let boardItems: BoardRequest[] = [];
 let role = 'member';
@@ -59,6 +61,8 @@ beforeEach(() => {
   reports = [];
   planEntries = [];
   caseEntries = [];
+  timelineSpans = [];
+  requestEvents = [];
   for (const key of Object.keys(requestOverrides)) delete requestOverrides[key];
   vi.stubGlobal(
     'EventSource',
@@ -171,8 +175,11 @@ beforeEach(() => {
         };
       }
       else if (path.startsWith('/api/requests/')) {
-        if (path.endsWith('/worker-timeline')) {
-          data = { schemaVersion: 1, requestId: 'original', executionAttemptId: path.split('/')[5], workerId: 'mac', slotId: 'ios', deviceId: 'device', executionStatus: 'finished', testVerdict: 'passed', quality: 'complete', revision: 1, cursor: 0, observedOffsetMs: 0, spans: [], milestones: [], issues: [] };
+        if (path.endsWith('/events')) {
+          const after = Number(url.searchParams.get('after'));
+          data = { events: requestEvents.filter(event => event.seq > after).slice(0, 200) };
+        } else if (path.endsWith('/worker-timeline')) {
+          data = { schemaVersion: 1, requestId: 'original', executionAttemptId: path.split('/')[5], workerId: 'mac', slotId: 'ios', deviceId: 'device', executionStatus: 'finished', testVerdict: 'passed', quality: 'complete', revision: 1, cursor: 0, observedOffsetMs: 0, spans: timelineSpans, milestones: [], issues: [] };
         } else {
         data = {
           id: path.split('/')[3],
@@ -581,13 +588,32 @@ it('opens the workspace More menu on click and dismisses it on repeat click, out
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 });
 
-it('offers the team case list from a project case board', async () => {
+it('keeps case cards across the main navigation, a nested case link and the project switcher', async () => {
   seedProjects();
-  await mount('/projects/first/testcases');
+  const item = { caseId: 'case-1', titlePath: ['login', 'works'], duplicateIndex: 0, file: 'login/works.test.ts' };
+  const version = { catalogId: 'scan', projectId: 'first', commit: 'a'.repeat(40), createdAt: 1 };
+  caseEntries = projects.map(project => ({ ...version, ...item, projectId: project.id, projectName: project.name, suite: 'smoke' }));
+  catalogs = [{ ...version, configRevision: projects[0].configRevision, status: 'ready', scenarios: [],
+    scannerVersion: 'test', fliwrightVersion: 'test', suites: [
+      { id: 'smoke', pattern: '*.test.ts', files: [item.file], cases: [item] },
+      { id: 'other', pattern: '*.test.ts', files: [item.file], cases: [{ ...item, titlePath: ['logout'] }] },
+    ] }];
+  await mount('/runs');
+  const casesNav = '.workspace-nav a[aria-label="测试用例"]';
+  const cards = () => [...document.querySelectorAll('main .case-deck .case-list .case-ticket strong')].map(title => title.textContent);
+  await click(casesNav);
+  expect(cards()).toEqual(['login › works', 'login › works']);
+  expect([...document.querySelectorAll('.case-lane h2')].map(title => title.textContent)).toEqual(['first app · smoke', 'second app · smoke']);
+  await click('main a.case-ticket');
+  expect(window.location.pathname).toBe('/projects/first/testcases');
+  expect(cards()).toEqual(['login › works']);
+  await click(casesNav);
+  expect(cards()).toEqual(['login › works', 'logout']);
   await openProjectMenu();
   expect(document.querySelector('[data-ui~=project-list] a[href="/test-cases"]')?.textContent).toContain('全部项目');
   await click('[data-ui~=project-list] a[href="/test-cases"]');
   expect(window.location.pathname).toBe('/test-cases');
+  expect(cards()).toEqual(['login › works', 'login › works']);
 });
 
 it('lists all cases and plans without a project', async () => {
@@ -601,13 +627,14 @@ it('lists all cases and plans without a project', async () => {
   await mount('/test-cases');
   expect(window.location.pathname).toBe('/test-cases');
   expect(document.querySelector('.workspace-nav a[aria-current=page]')?.textContent).toBe('测试用例');
-  const caseRow = document.querySelector('main table tbody tr')!;
-  expect(caseRow.textContent).toContain('login › works');
-  expect(caseRow.textContent).toContain('first app');
-  expect(caseRow.querySelector('a')?.getAttribute('href')).toBe('/projects/first/testcases?v=catalog-1&q=login+%E2%80%BA+works');
+  const card = document.querySelector('main .case-ticket')!;
+  expect(card.querySelector('strong')?.textContent).toBe('login › works');
+  expect(card.querySelector('code')?.textContent).toBe('login/works.test.ts');
+  expect(card.querySelector('.case-ticket-status')?.textContent).toBe('通过');
+  expect(card.getAttribute('href')).toBe('/projects/first/testcases?v=catalog-1&q=login+%E2%80%BA+works');
   await submitSearch('missing');
   expect(new URLSearchParams(window.location.search).get('q')).toBe('missing');
-  expect(document.querySelector('main table')).toBeNull();
+  expect(document.querySelector('main .case-ticket')).toBeNull();
   expect(document.querySelector('main [data-slot=empty]')?.textContent).toContain('没有匹配的测试用例');
 
   await click('.workspace-nav a[aria-label="测试计划"]');
@@ -816,7 +843,7 @@ it('groups lifecycle cards, follows scheduling order and loads details only afte
   expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/requests/'))).toBe(false);
   expect(await click("[data-ui~=test-card][href=\"/requests/failed\"]")).toBe(true);
   expect(window.location.pathname).toBe('/requests/failed');
-  expect(streams[0].url).toBe('/api/requests/failed/events');
+  expect(fetch).toHaveBeenCalledWith('/api/requests/failed/events?after=0', expect.anything());
 });
 
 it('moves cards to their new column when the queue refreshes', async () => {
@@ -900,7 +927,7 @@ it('keeps the filtered board open after submission and links to the queued task'
   expect(toast.querySelector('button')?.textContent).toBe('查看任务');
   await act(async () => toast.querySelector('button')!.click());
   expect(window.location.pathname).toBe('/requests/created');
-  expect(document.body.querySelector('h1')?.textContent).toContain('#created');
+  expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('created');
   expect(document.querySelector(`${breadcrumb} a`)?.getAttribute('href')).toBe('/projects/app/kanban');
 });
 
@@ -932,10 +959,10 @@ it('keeps a failed submission editable and restores focus when dismissed', async
   expect(window.location.pathname).toBe('/runs');
 });
 
-it('opens dynamic details, reruns in place, and closes the previous event stream', async () => {
+it('opens run details, reruns in place, and closes the stream when leaving the active run', async () => {
+  requestOverrides.rerun = { state: 'queued', verdict: 'unknown' };
   await mount('/requests/original');
   const shell = document.body.querySelector("header[data-ui~=app-header]");
-  const stream = streams[0];
   expect(document.querySelector(`${breadcrumb} a`)?.textContent).toBe('执行看板');
   expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('original');
   expect(document.body.querySelector('nav a[href="/runs"]')?.getAttribute('aria-current')).toBe('page');
@@ -944,12 +971,11 @@ it('opens dynamic details, reruns in place, and closes the previous event stream
   )!;
   await act(async () => button.click());
   expect(window.location.pathname).toBe('/requests/rerun');
-  expect(document.body.querySelector('h1')?.textContent).toContain('#rerun');
-  expect(stream.close).toHaveBeenCalledOnce();
-  expect(streams[1].url).toBe('/api/requests/rerun/events');
+  expect(document.querySelector(`${breadcrumb} [aria-current="page"]`)?.textContent).toBe('rerun');
+  expect(streams[0].url).toBe('/api/requests/rerun/events');
   expect(document.body.querySelector("header[data-ui~=app-header]")).toBe(shell);
   await click(`${breadcrumb} a`);
-  expect(streams[1].close).toHaveBeenCalledOnce();
+  expect(streams[0].close).toHaveBeenCalledOnce();
   expect(window.location.pathname).toBe('/projects/app/kanban');
 });
 
@@ -1091,13 +1117,16 @@ const publishedReport = (id: string, state = 'published') => ({
 });
 
 it.each(['passed', 'failed'])(
-  'opens the report directly for a completed %s run and keeps rerun on the report page',
+  'keeps a completed %s run on its monitor and opens a report on request',
   async (verdict) => {
     requestOverrides.original = {
       verdict,
       reports: [publishedReport('older'), publishedReport('bundle')],
     };
     await mount('/requests/original');
+    expect(window.location.pathname).toBe('/requests/original');
+    expect(document.querySelector('[aria-label="运行动态"]')).not.toBeNull();
+    expect(await click('[data-ui=sum-acts] a[href="/run-reports/bundle"]')).toBe(true);
     expect(window.location.pathname).toBe('/run-reports/bundle');
     expect(document.body.querySelector('h1')?.textContent).toBe('run');
     expect(document.body.querySelectorAll('h1')).toHaveLength(1);
@@ -1123,20 +1152,46 @@ it.each(['passed', 'failed'])(
   },
 );
 
-it('opens the report automatically when a running task publishes it', async () => {
-  requestOverrides.original = { state: 'running' };
+it('retains the event feed and catches up from its cursor when a running task publishes a report', async () => {
+  requestOverrides.original = { state: 'running', verdict: 'unknown' };
   await mount('/requests/original');
-  expect(window.location.pathname).toBe('/requests/original');
   const stream = streams[0];
-  requestOverrides.original = {
-    state: 'completed',
-    reports: [publishedReport('bundle')],
+  const feed = document.querySelector<HTMLElement>('[data-ui=event-list]')!;
+  Object.defineProperties(feed, { scrollHeight: { value: 500 }, clientHeight: { value: 200 } });
+  const publish = async (events: typeof requestEvents) => {
+    for (const event of events) stream.onmessage?.({ data: JSON.stringify(event) });
+    await new Promise(resolve => setTimeout(resolve, 50));
   };
+  const log = { seq: 2, kind: 'log', at: 2, data: { text: '[commands.log]\nRunning Xcode build...' } };
+  await act(async () => publish([log]));
+  expect(feed.textContent).toContain('开始 Xcode 构建');
+  expect(feed.scrollTop).toBe(500);
   await act(async () => {
-    stream.onmessage?.({ data: JSON.stringify({ seq: 2, kind: 'report-published', at: 2, data: {} }) });
+    feed.scrollTop = 40;
+    feed.dispatchEvent(new Event('scroll'));
   });
-  await vi.waitFor(() => expect(window.location.pathname).toBe('/run-reports/bundle'));
+  const next = { seq: 3, kind: 'log', at: 3, data: { text: 'Xcode build done' } };
+  await act(async () => publish([log, next]));
+  expect(feed.scrollTop).toBe(40);
+  expect(document.querySelector('[aria-label="1 条新事件，回到最新"]')).not.toBeNull();
+  expect(feed.querySelectorAll('[data-ui=event]')).toHaveLength(2);
+  const published = { seq: 4, kind: 'report-published', at: 4, data: {} };
+  const finished = { seq: 5, kind: 'finished', at: 5, data: { state: 'completed', verdict: 'passed' } };
+  requestEvents = [log, next, published, finished];
+  requestOverrides.original = { state: 'completed', reports: [publishedReport('bundle')] };
+  await act(async () => publish([published]));
+  await act(async () => { await vi.waitFor(() => expect(feed.textContent).toContain('任务已结束')); });
+  expect(window.location.pathname).toBe('/requests/original');
+  expect(document.querySelector('[data-ui=event-list]')).toBe(feed);
+  expect(feed.scrollTop).toBe(40);
+  expect(fetch).toHaveBeenCalledWith('/api/requests/original/events?after=4', expect.anything());
   expect(stream.close).toHaveBeenCalledOnce();
+  const latest = document.querySelector<HTMLButtonElement>('[aria-label="3 条新事件，回到最新"]')!;
+  expect(latest).not.toBeNull();
+  await act(async () => latest.click());
+  expect(feed.scrollTop).toBe(500);
+  expect(await click('[data-ui=sum-acts] a[href="/run-reports/bundle"]')).toBe(true);
+  expect(window.location.pathname).toBe('/run-reports/bundle');
 });
 
 it('keeps historical reports open instead of redirecting them to the latest report', async () => {
@@ -1171,6 +1226,30 @@ it('keeps Replay mounted across Worker view switches and binds a historical repo
   expect(calls.some(url => url.includes('/latest/'))).toBe(false);
 });
 
+it('uses a single waterfall and shows only the chosen phase’s events in the inspector', async () => {
+  requestOverrides.original = { attempts: [{ attemptId: 'first', number: 1, stage: 'finished' }] };
+  timelineSpans = [{
+    id: 'launch', phase: 'app.launch', status: 'succeeded', startMs: 10, endMs: 90, durationMs: 80,
+    startedAt: new Date(10).toISOString(), endedAt: new Date(90).toISOString(), startSeq: 1, endSeq: 2,
+  }];
+  requestEvents = [
+    { seq: 1, at: 10, kind: 'stage', data: { stage: 'launch' } },
+    { seq: 2, at: 15, kind: 'log', data: { text: 'during launch' } },
+    { seq: 3, at: 110, kind: 'log', data: { text: 'after launch' } },
+  ];
+  await mount('/requests/original');
+  const monitor = document.querySelector('[data-ui=request-monitor]')!;
+  expect(monitor.querySelectorAll('[data-ui=event]')).toHaveLength(2);
+  expect(monitor.querySelectorAll('[aria-label="执行时间轴"]')).toHaveLength(1);
+  const phase = monitor.querySelector<HTMLButtonElement>('[aria-label="启动 Flutter App，成功"]')!;
+  await act(async () => phase.click());
+  expect(phase.getAttribute('aria-pressed')).toBe('true');
+  const details = monitor.querySelector('[role=tabpanel][data-state=active]')!;
+  expect(details.textContent).toContain('during launch');
+  expect(details.textContent).not.toContain('after launch');
+  expect(details.textContent).toContain('80 ms');
+});
+
 it('keeps diagnostics available when a run has no published report', async () => {
   requestOverrides.original = {
     state: 'infrastructure_failed',
@@ -1178,10 +1257,11 @@ it('keeps diagnostics available when a run has no published report', async () =>
   };
   await mount('/requests/original');
   expect(window.location.pathname).toBe('/requests/original');
+  const info = Array.from(document.querySelectorAll('[role="tab"]')).find(tab => tab.textContent === '运行信息')!;
+  await act(async () => info.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
   expect(document.body.textContent).toContain('此运行没有已发布的报告');
-  expect(
-    document.body.querySelector("details[data-ui~=execution-attempts]")?.hasAttribute('open'),
-  ).toBe(true);
+  expect(document.querySelector('[data-ui~=run-info]')).not.toBeNull();
+  expect(document.querySelector('details[data-ui~=execution-attempts]')).toBeNull();
 });
 
 it('exchanges share fragments in place and only requests shared report APIs', async () => {
@@ -1630,12 +1710,12 @@ function seedPlanRun() {
   const configurations: PlanRevision['configurations'] = [
     { id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' },
     { id: 'android', name: 'Android', platform: 'android', environment: 'staging' },
-    { id: 'unused', name: 'Unused', platform: 'ios', environment: 'dev' },
+    { id: 'dev', name: 'iOS Dev', platform: 'ios', environment: 'dev' },
   ];
   planRevision = { id: 'sprint', projectId: 'first', author: 'Alice', name: 'Sprint', kind: 'sprint', revision: 1, createdAt: 1,
     branch: planBranch, configurations, sources: [], cases: [], regressionSets: [], checks: configurations.slice(0, 2).map(config => ({
       id: config.id, configurationId: config.id, title: 'Checkout', caseKey: 'checkout', version: '1', required: true,
-      method: 'automated', binding: { caseId: planCaseId }, sources: [], criteria: [],
+      method: 'automated', binding: { caseId: planCaseId }, sources: [{ kind: 'additional', id: 'checkout', title: 'Checkout' }], criteria: [],
     })),
   };
   const base: TestCatalog = { catalogId: 'shared', projectId: 'first', branch: planBranch, commit: 'a'.repeat(40), configRevision: projects[0].configRevision,
@@ -1666,14 +1746,14 @@ it('starts automation with the latest scanned version of the plan branch and no 
   await mount('/projects/first/plans/sprint');
   await clickPlanAction('运行测试');
   expect(document.querySelector('main form details[open]')).toBeNull();
-  expect(document.querySelector('main form')?.textContent).toContain('将提交 2 项自动化测试');
-  expect([...document.querySelectorAll('main form [aria-label="候选版本"] code')].map(code => code.textContent)).toEqual(['aaaaaaaaaaaa', 'aaaaaaaaaaaa']);
+  expect(document.querySelector('main form')?.textContent).toContain('将提交 3 项自动化测试');
+  expect([...document.querySelectorAll('main form [aria-label="候选版本"] code')].map(code => code.textContent)).toEqual(['aaaaaaaaaaaa', 'aaaaaaaaaaaa', 'aaaaaaaaaaaa']);
   expect(document.querySelectorAll('main form input[required]')).toHaveLength(0);
-  expect(document.querySelector('main form')?.textContent).not.toContain('Unused');
   await clickPlanAction('启动测试');
   expect(cycleSubmission()).toEqual({ name: expect.stringMatching(/^测试轮次 · /), revision: 1, execute: true, candidates: [
     { configurationId: 'ios', catalogId: 'shared', build: 'ios-aaaaaaaaaaaa' },
     { configurationId: 'android', catalogId: 'shared', build: 'android-aaaaaaaaaaaa' },
+    { configurationId: 'dev', catalogId: 'shared', build: 'ios-aaaaaaaaaaaa' },
   ] });
   expect([...document.querySelectorAll(`${breadcrumb} a`)].map(link => link.getAttribute('href'))).toEqual([
     '/projects/first/plans', '/projects/first/plans/sprint',
@@ -1697,34 +1777,73 @@ it('lets the operator scan the plan branch when no scanned candidate is availabl
   expect(JSON.parse(String(request?.[1]?.body))).toEqual({ branch: planBranch });
   expect(cycleSubmission()).toBeUndefined();
   expect(document.querySelector<HTMLButtonElement>('main form button[type="submit"]')?.disabled).toBe(false);
-  expect(document.querySelector('main form')?.textContent).toContain('将提交 2 项自动化测试');
+  expect(document.querySelector('main form')?.textContent).toContain('将提交 3 项自动化测试');
 });
 
-it('allows changing the candidate when the latest catalog lacks the planned binding', async () => {
+it.each(['用例范围', '运行测试'])('refreshes an existing branch catalog from %s', async view => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const plan = seedPlanRun();
+  plan.cases = [{ caseKey: 'checkout', title: 'Checkout', version: '1', required: true,
+    method: 'automated', binding: { caseId: planCaseId }, criteria: [] }];
+  role = 'operator';
+  const previous = catalogs.find(catalog => catalog.catalogId === 'shared')!;
+  const scanned: TestCatalog = { ...previous, catalogId: 'refreshed', commit: 'c'.repeat(40), createdAt: 6,
+    suites: [{ ...previous.suites[0], cases: [{ ...previous.suites[0].cases[0],
+      caseId: 'd'.repeat(64), titlePath: ['New checkout'] }] }] };
+  await mount('/projects/first/plans/sprint');
+  await clickPlanAction(view === '用例范围' ? '编辑计划' : '运行测试');
+  planScan = { scanId: scanned.catalogId, projectId: 'first', branch: planBranch, commit: scanned.commit,
+    configRevision: scanned.configRevision, status: 'queued', createdAt: 5, updatedAt: 5 };
+  await clickPlanAction('同步此分支');
+  const request = vi.mocked(fetch).mock.calls.find(([path, options]) => path === '/api/projects/first/scans' && options?.method === 'POST');
+  expect(JSON.parse(String(request?.[1]?.body))).toEqual({ branch: planBranch });
+  const form = document.querySelector('main form')!;
+  expect(form.textContent).toContain('扫描已排队');
+  if (view === '运行测试') {
+    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  }
+  planScan = { ...planScan, status: 'ready', updatedAt: 6 };
+  catalogs = [scanned, ...catalogs];
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(cycleSubmission()).toBeUndefined();
+  expect(form.textContent).toContain('cccccccccc');
+  if (view === '用例范围') {
+    expect(form.textContent).toContain('New checkout');
+    expect(form.textContent).toContain('Checkout');
+    expect(form.textContent).toContain('当前目录中找不到绑定');
+  } else {
+    expect(form.textContent).toContain('将提交 3 项自动化测试');
+    expect(form.textContent).toContain('另有 2 项缺少可执行的绑定');
+    expect(form.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
+  }
+});
+
+it('uses the same selected commit for all configurations of a full cycle', async () => {
   seedPlanRun();
   catalogs = catalogs.map(catalog => catalog.catalogId === 'shared' ? { ...catalog, suites: [] } : catalog);
   await mount('/projects/first/plans/sprint');
   await clickPlanAction('运行测试');
   const submit = document.querySelector<HTMLButtonElement>('main form button[type="submit"]')!;
   expect(submit.disabled).toBe(true);
-  const [ios] = document.querySelectorAll<HTMLSelectElement>('main form details select');
-  expect([...ios.options].map(option => option.value)).toEqual(['', 'shared', 'previous']);
+  const [commit] = document.querySelectorAll<HTMLSelectElement>('main form select');
+  expect([...commit.options].map(option => option.value)).toEqual(['shared', 'previous']);
   await act(async () => {
-    ios.value = 'previous';
-    ios.dispatchEvent(new Event('change', { bubbles: true }));
+    commit.value = 'previous';
+    commit.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(submit.disabled).toBe(false);
-  expect(document.querySelector('main form')?.textContent).toContain('另有 1 项缺少可执行的绑定');
   await clickPlanAction('启动测试');
   expect(cycleSubmission().candidates).toEqual([
     { configurationId: 'ios', catalogId: 'previous', build: 'ios-bbbbbbbbbbbb' },
-    { configurationId: 'android', catalogId: 'shared', build: 'android-aaaaaaaaaaaa' },
+    { configurationId: 'android', catalogId: 'previous', build: 'android-bbbbbbbbbbbb' },
+    { configurationId: 'dev', catalogId: 'previous', build: 'ios-bbbbbbbbbbbb' },
   ]);
 });
 
 it('asks only for the actual manual build and commit for a manual verification', async () => {
   const plan = seedPlanRun();
   plan.checks = [{ ...plan.checks[0], method: 'manual', binding: undefined }];
+  plan.branch = undefined;
   await mount('/projects/first/plans/sprint');
   await clickPlanAction('开启人工验证');
   const [sha, build] = document.querySelectorAll<HTMLInputElement>('main form input[required]');
@@ -1739,11 +1858,51 @@ it('asks only for the actual manual build and commit for a manual verification',
 });
 
 it('guides an empty plan to add cases without opening a cycle form', async () => {
-  seedPlanRun().checks = [];
+  const plan = seedPlanRun();
+  plan.checks = [];
+  plan.branch = undefined;
   await mount('/projects/first/plans/sprint');
   expect(document.querySelector('main')?.textContent).toContain('计划还没有验证项');
   expect(document.querySelector('main')?.textContent).not.toContain('运行测试');
   await clickPlanAction('添加用例');
   expect(document.querySelector(`${planSide} form`)?.textContent).toContain('用例范围');
   expect(cycleSubmission()).toBeUndefined();
+});
+
+it('opens the bound branch cases from plan details and starts a full cycle without authored checks', async () => {
+  seedPlanRun().checks = [];
+  role = 'operator';
+  await mount('/projects/first/plans/sprint');
+  expect([...document.querySelectorAll('main button')].some(button => button.textContent === '保存为回归集')).toBe(false);
+  await clickPlanAction('查看测试用例');
+  const directory = document.querySelector('[aria-label="分支测试用例"]')!;
+  expect(directory.textContent).toContain(planBranch);
+  expect(directory.textContent).toContain('aaaaaaaaaaaa');
+  expect(directory.textContent).toContain('Checkout');
+  const refreshed = { ...catalogs.find(catalog => catalog.catalogId === 'shared')!, catalogId: 'refreshed', commit: 'c'.repeat(40), createdAt: 6 };
+  planScan = { scanId: refreshed.catalogId, projectId: 'first', branch: planBranch, commit: refreshed.commit,
+    configRevision: refreshed.configRevision, status: 'ready', createdAt: 5, updatedAt: 6 };
+  catalogs = [refreshed, ...catalogs];
+  await clickPlanAction('同步此分支');
+  expect(directory.textContent).toContain('cccccccccccc');
+  await clickPlanAction('运行测试');
+  expect(document.querySelector('main form')?.textContent).toContain('将提交 3 项自动化测试');
+  await clickPlanAction('启动测试');
+  expect(cycleSubmission()?.candidates.map((candidate: { catalogId: string }) => candidate.catalogId)).toEqual(['refreshed', 'refreshed', 'refreshed']);
+});
+
+it('offers the authored cases and regression sets as an optional cycle scope', async () => {
+  seedPlanRun();
+  await mount('/projects/first/plans/sprint');
+  await clickPlanAction('运行测试');
+  const scope = [...document.querySelectorAll<HTMLSelectElement>('main form select')]
+    .find(select => select.labels?.[0]?.textContent?.startsWith('运行范围'))!;
+  expect(scope.value).toBe('catalog');
+  await act(async () => {
+    scope.value = 'plan';
+    scope.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(document.querySelector('main form')?.textContent).toContain('将提交 2 项自动化测试');
+  await clickPlanAction('启动测试');
+  expect(cycleSubmission()).toMatchObject({ scope: 'plan', candidates: [{ configurationId: 'ios' }, { configurationId: 'android' }] });
 });

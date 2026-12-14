@@ -160,6 +160,18 @@ describe('VmServiceDiscovery', () => {
       .toBeUndefined();
   });
 
+  it('binds the device selected by Flutter to its own forwarded endpoint', () => {
+    const first = new VmServiceDebugOutput('configured-device');
+    const second = new VmServiceDebugOutput('second-device');
+    first.accept({ type: 'event', event: 'flutter.appStart', body: { deviceId: 'actual-device' } });
+    first.accept({ type: 'event', event: 'dart.debuggerUris', body: { clientVmServiceUri: 'http://127.0.0.1:11111/first=/' } });
+    second.append('Dart VM Service: http://127.0.0.1:22222/second=/\n');
+
+    expect(first.deviceIdForUrl('ws://127.0.0.1:11111/first=/ws')).toBe('actual-device');
+    expect(first.deviceIdForUrl('ws://127.0.0.1:22222/second=/ws')).toBeUndefined();
+    expect(second.deviceIdForUrl('ws://127.0.0.1:22222/second=/ws')).toBe('second-device');
+  });
+
   it('keeps the debugger-provided forwarded endpoint ahead of later device log URLs', async () => {
     const output = new VmServiceDebugOutput();
     output.accept({ type: 'event', event: 'dart.debuggerUris', body: {

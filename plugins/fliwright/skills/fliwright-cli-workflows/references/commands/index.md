@@ -4,7 +4,7 @@ purpose: Progressive CLI command routing for Skills
 
 # Fliwright CLI command index
 
-69 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
+70 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
 
 ## Choose a workflow
 
@@ -51,6 +51,7 @@ purpose: Progressive CLI command routing for Skills
 | --- | --- |
 | [app status](./command-app.status.md) | Verify a live app connection and read its Dart SDK identity. |
 | [app observe](./command-app.observe.md) | List current UI candidates, optionally filtered by role. |
+| [app discover](./command-app.discover.md) | Read Flutter interaction capabilities and record local Discovery Overlay proposals. |
 | [app snapshot](./command-app.snapshot.md) | Capture the app’s readable widget snapshot and opaque interaction refs. |
 | [app find](./command-app.find.md) | Find snapshot refs matching text, Key, semantics, role or widget type. |
 | [app source-map](./command-app.source-map.md) | Map current UI elements back to Flutter source locations. |

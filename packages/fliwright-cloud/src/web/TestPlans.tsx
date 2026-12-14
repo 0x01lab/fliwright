@@ -4,7 +4,7 @@ import { Check, ChevronRight, Clock, FileText, Layers, ListChecks, Maximize2, Pl
 import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
 import type { CheckResult, CycleSummary, PlanCycleHealth, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
-import { configurationsRequiringCatalog, configurationsWithChecks, resolvePlanCheck } from '../test-plan-configurations.js';
+import { catalogCases, cycleScope, resolvePlanCheck } from '../test-plan-configurations.js';
 import { ScanBranch } from './BranchCatalogCases.js';
 import { api } from './data.js';
 import { useResource } from './query.js';
@@ -329,15 +329,56 @@ export function TestPlans({ projectId }: { projectId: string }) {
   </WorkspaceSplit>;
 }
 
-function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; plan: PlanRevision; cycles: Array<Omit<TestCycle, 'resolution'>>; cancel: () => void }) {
+function PlanBranchDirectory({ projectId, branch, onSyncing }: { projectId: string; branch: string; onSyncing: (syncing: boolean) => void }) {
+  const project = useResource<Project>(`/api/projects/${projectId}`);
+  const { data, error, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`);
+  const user = useResource<{ role: string }>('/api/me');
+  const catalog = data?.find(item => item.status === 'ready' && item.branch === branch && item.configRevision === project.data?.configRevision);
+  return <section aria-label="分支测试用例"><PlanSection title="分支测试用例">
+    <code className="wrap-anywhere">{branch}</code>
+    <PlanError error={project.error || error || user.error} />
+    {(project.error || error) && <Button type="button" variant="secondary" className="w-fit" onClick={() => { project.reload(); reload(); }}>重新读取目录</Button>}
+    {project.data && data ? <>
+        <ScanBranch projectId={projectId} branch={branch} role={user.data?.role} reload={reload} hasCatalog={Boolean(catalog)} onSyncing={onSyncing} />
+        {catalog && <DirectoryCases key={catalog.catalogId} catalog={catalog} />}
+      </> : !project.error && !error && <p role="status">正在读取测试目录…</p>}
+  </PlanSection></section>;
+}
+
+function DirectoryCases({ catalog }: { catalog: TestCatalog }) {
+  const [search, setSearch] = useState('');
+  const [offset, setOffset] = useState(0);
+  const cases = useMemo(() => [...catalogCases(catalog).values()], [catalog]);
+  const term = search.trim().toLowerCase();
+  const visible = cases.filter(({ entry, suite }) => `${suite} ${entry.titlePath.join(' ')} ${entry.file}`.toLowerCase().includes(term));
+  return <>
+    <p className="text-sm text-muted-foreground"><code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code> · {stamp(catalog.createdAt)} · {cases.length} 条用例</p>
+    <Input aria-label="搜索分支用例" placeholder="搜索用例、文件或套件…" value={search} onChange={event => { setSearch(event.target.value); setOffset(0); }} />
+    <ul className="grid gap-2 divide-y divide-border" aria-label="用例列表">{visible.slice(offset, offset + 50).map(({ entry, suite }) =>
+      <li key={entry.caseId} className="min-w-0 pb-2"><span className="font-medium wrap-anywhere">{entry.titlePath.join(' › ')}{entry.duplicateIndex > 0 && ` #${entry.duplicateIndex + 1}`}</span>
+        <p className="text-xs text-muted-foreground wrap-anywhere">{suite} · {entry.file}</p></li>)}</ul>
+    {!visible.length && <p role="status">{cases.length ? '没有匹配的用例。' : '本次扫描未发现测试用例。'}</p>}
+    {visible.length > 50 && <nav aria-label="分支用例分页" className="flex items-center gap-2">
+      <Button type="button" variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>上一页</Button>
+      <span className="text-sm text-muted-foreground">{offset + 1}–{Math.min(offset + 50, visible.length)} / {visible.length}</span>
+      <Button type="button" variant="outline" disabled={offset + 50 >= visible.length} onClick={() => setOffset(offset + 50)}>下一页</Button>
+    </nav>}
+  </>;
+}
+
+function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; plan: PlanRevision; cycles: Array<Omit<TestCycle, 'resolution' | 'checks'>>; cancel: () => void }) {
   const navigate = useNavigate();
-  const requiredCatalogs = configurationsRequiringCatalog(plan.checks);
+  const [scope, setScope] = useState<'catalog' | 'plan'>(plan.branch ? 'catalog' : 'plan');
+  const { fullCatalog, checks, configurations, requiredCatalogs } = cycleScope(plan, scope);
   const needsCatalog = requiredCatalogs.size > 0;
   const project = useResource<Project>(`/api/projects/${projectId}`, 0, needsCatalog);
   const { data, error: catalogError, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`, 0, needsCatalog);
   const [defaultName] = useState(() => `测试轮次 · ${stamp(Date.now())}`);
   const [name, setName] = useState('');
   const [catalogIds, setCatalogIds] = useState<Record<string, string>>({});
+  const [fullCatalogId, setFullCatalogId] = useState('');
+  const [syncedCatalogId, setSyncedCatalogId] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const [manualCommits, setManualCommits] = useState<Record<string, string>>({});
   const [builds, setBuilds] = useState<Record<string, string>>({});
   const [carryFrom, setCarryFrom] = useState('');
@@ -347,26 +388,30 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
   const submission = useRef<{ payload: string; key: string }>();
 
   const configRevision = project.data?.configRevision;
-  const catalogChoices = useMemo(() => {
-    const catalogs = data?.filter(catalog => catalog.status === 'ready' && catalog.configRevision === configRevision &&
-      (!plan.branch || catalog.branch === plan.branch)) ?? [];
-    return new Map(plan.configurations.map(config => [config.id, config.scenario
-      ? catalogs.filter(catalog => catalog.scenarios.some(scenario => scenario.name === config.scenario)) : catalogs]));
-  }, [data, configRevision, plan.branch, plan.configurations]);
-  const selectedCatalogs = useMemo(() => new Map([...catalogChoices].map(([id, choices]) => [id,
-    catalogIds[id] ? choices.find(catalog => catalog.catalogId === catalogIds[id]) : choices[0],
-  ])), [catalogChoices, catalogIds]);
-  const runnableCount = useMemo(() => plan.checks.filter(check =>
-    resolvePlanCheck(check, selectedCatalogs.get(check.configurationId)).selection).length, [plan.checks, selectedCatalogs]);
-  const autoCount = plan.checks.filter(check => check.method === 'automated' || (check.method === 'either' && check.binding)).length;
-  const activeConfigs = configurationsWithChecks(plan.checks);
-  const configurations = plan.configurations.filter(config => activeConfigs.has(config.id));
+  const catalogs = useMemo(() => data?.filter(catalog => catalog.status === 'ready' && catalog.configRevision === configRevision &&
+    (!plan.branch || catalog.branch === plan.branch)) ?? [], [data, configRevision, plan.branch]);
+  const catalogChoices = useMemo(() => new Map(plan.configurations.map(config => [config.id, config.scenario
+    ? catalogs.filter(catalog => catalog.scenarios.some(scenario => scenario.name === config.scenario)) : catalogs])), [catalogs, plan.configurations]);
+  const fullCatalogChoices = catalogs.filter(catalog => plan.configurations.every(config =>
+    !config.scenario || catalog.scenarios.some(scenario => scenario.name === config.scenario)));
+  const fullSelection = fullCatalogId || syncedCatalogId;
+  const selectedFullCatalog = fullSelection ? fullCatalogChoices.find(catalog => catalog.catalogId === fullSelection) : fullCatalogChoices[0];
+  const selectedCatalogs = useMemo(() => new Map([...catalogChoices].map(([id, choices]) => {
+    if (fullCatalog) return [id, selectedFullCatalog];
+    const selectedId = catalogIds[id] || syncedCatalogId;
+    return [id, selectedId ? choices.find(catalog => catalog.catalogId === selectedId) : choices[0]];
+  })), [catalogChoices, catalogIds, fullCatalog, selectedFullCatalog, syncedCatalogId]);
+  const directoryCount = useMemo(() => selectedFullCatalog ? catalogCases(selectedFullCatalog).size : 0, [selectedFullCatalog]);
+  const bindings = checks.filter(check => check.method === 'automated' || (check.method === 'either' && check.binding));
+  const missingBindings = bindings.filter(check => !resolvePlanCheck(check, selectedCatalogs.get(check.configurationId)).selection).length;
+  const runnableCount = fullCatalog ? directoryCount * configurations.length : bindings.length - missingBindings;
   const missingCatalogs = configurations.filter(config => requiredCatalogs.has(config.id) && !selectedCatalogs.get(config.id));
   const branch = plan.branch ?? project.data?.defaultBranch;
   const catalogProblem = project.error || catalogError;
   const catalogLoading = needsCatalog && (!project.data || !data) && !catalogProblem;
   const needsScan = !catalogLoading && !catalogProblem && missingCatalogs.length > 0;
-  const user = useResource<{ role: string }>('/api/me', 0, needsScan && Boolean(branch));
+  const showBranchScan = Boolean(branch && (syncing || needsScan || (plan.branch && needsCatalog && project.data && data)));
+  const user = useResource<{ role: string }>('/api/me', 0, showBranchScan);
   const missingVersions = `${missingCatalogs.map(config => [config.name, config.scenario].filter(Boolean).join(' · ')).join('、')} 缺少可用的候选版本。`;
   const defaultBuild = (id: string, platform: string) => {
     const catalog = selectedCatalogs.get(id);
@@ -374,9 +419,17 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
   };
   const submitLabel = execute && needsCatalog ? '启动测试' : '创建轮次';
 
+  function selectSyncedCatalog(scanId: string) {
+    setSyncedCatalogId(scanId);
+    setCatalogIds({});
+    setFullCatalogId('');
+    setBuilds(previous => Object.fromEntries(Object.entries(previous).filter(([id]) => !requiredCatalogs.has(id))));
+    project.reload();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || missingCatalogs.length || catalogProblem || (execute && needsCatalog && !runnableCount)) return;
+    if (busy || syncing || !configurations.length || missingCatalogs.length || catalogProblem || (execute && needsCatalog && !runnableCount)) return;
     const candidates = configurations.map(config => {
       const catalog = requiredCatalogs.has(config.id) ? selectedCatalogs.get(config.id) : undefined;
       const build = builds[config.id]?.trim() || (catalog ? defaultBuild(config.id, config.platform) : '');
@@ -387,6 +440,7 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
       return;
     }
     const body = { name: name.trim() || defaultName, revision: plan.revision, candidates,
+      ...(plan.branch && !fullCatalog ? { scope: 'plan' as const } : {}),
       ...(carryFrom ? { carryFrom } : {}), execute: execute && needsCatalog };
     const payload = JSON.stringify(body);
     if (submission.current?.payload !== payload) submission.current = { payload, key: crypto.randomUUID() };
@@ -403,9 +457,16 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
       {catalogLoading && <p role="status" className="text-muted-foreground">正在读取候选版本…</p>}
       <PlanError error={catalogProblem || user.error} />
       {catalogProblem && <Button type="button" variant="secondary" className="w-fit" onClick={() => { project.reload(); reload(); }}>重新读取候选版本</Button>}
-      {needsScan && (branch
-        ? <ScanBranch projectId={projectId} branch={branch} role={user.data?.role} reload={reload} emptyMessage={missingVersions} />
-        : <p role="status" className="text-muted-foreground">{missingVersions}</p>)}
+      {showBranchScan && branch
+        ? <ScanBranch key={branch} projectId={projectId} branch={branch} role={user.data?.role} reload={reload}
+          hasCatalog={Boolean(data?.some(catalog => catalog.status === 'ready' && catalog.branch === branch && catalog.configRevision === configRevision))}
+          emptyMessage={needsScan ? missingVersions : undefined} onSyncing={setSyncing} onSynced={selectSyncedCatalog} />
+        : needsScan && <p role="status" className="text-muted-foreground">{missingVersions}</p>}
+      {fullCatalog && fullCatalogChoices.length > 0 && <Field label="选择提交"><NativeSelect disabled={busy || syncing} value={fullSelection || selectedFullCatalog?.catalogId || ''}
+        onChange={event => { setFullCatalogId(event.target.value); setBuilds({}); }}>
+        {!selectedFullCatalog && <option value={fullSelection} disabled>同步的版本缺少所需场景，请选择其他提交</option>}
+        {fullCatalogChoices.map(catalog => <option key={catalog.catalogId} value={catalog.catalogId}>{catalog.commit.slice(0, 12)} · {stamp(catalog.createdAt)}</option>)}
+      </NativeSelect></Field>}
       <ul className="grid gap-2" aria-label="候选版本">
         {configurations.map(config => {
           const catalog = selectedCatalogs.get(config.id);
@@ -422,31 +483,36 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
           if (!catalog) return null;
           return <li key={config.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded bg-muted/50 px-3 py-2">
             <span className="font-medium wrap-anywhere">{label}</span>
-            <span className="text-muted-foreground wrap-anywhere">{catalog.branch && `${catalog.branch} · `}<code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code></span>
+            <span className="text-muted-foreground wrap-anywhere">{catalog.branch && `${catalog.branch} · `}<code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code> · {stamp(catalog.createdAt)}</span>
           </li>;
         })}
       </ul>
       {needsCatalog && !catalogProblem && !missingCatalogs.length && <p role="status" className="text-muted-foreground">
         {runnableCount ? `${execute && !carryFrom ? '将提交' : '可运行'} ${runnableCount} 项自动化测试。` : '所选版本中没有匹配的自动化用例，请更换候选版本或检查计划中的用例绑定。'}
-        {runnableCount > 0 && runnableCount < autoCount && `另有 ${autoCount - runnableCount} 项缺少可执行的绑定，请在轮次中查看。`}
+        {fullCatalog && runnableCount > 0 && `所选提交的全部 ${directoryCount} 条用例将在 ${configurations.length} 个配置中运行。`}
+        {runnableCount > 0 && missingBindings > 0 && `另有 ${missingBindings} 项缺少可执行的绑定，请在轮次中查看。`}
       </p>}
       <details className="rounded border border-border px-3 py-2">
         <summary className="cursor-pointer font-medium">高级选项</summary>
         <fieldset className="mt-3 grid gap-3" disabled={busy}>
+          {plan.branch && plan.checks.length > 0 && <Field label="运行范围"><NativeSelect value={scope} disabled={syncing} onChange={event => {
+            setScope(event.target.value === 'plan' ? 'plan' : 'catalog');
+            setBuilds({});
+          }}><option value="catalog">所选提交的全部自动化用例</option><option value="plan">计划用例与已选回归集</option></NativeSelect></Field>}
           <Field label="轮次名称（可选）"><Input maxLength={500} placeholder={defaultName} value={name} onChange={event => setName(event.target.value)} /></Field>
           {configurations.filter(config => requiredCatalogs.has(config.id)).map(config => <fieldset key={config.id} className="grid gap-2 @min-[28rem]:grid-cols-2">
             <legend className="mb-1">{config.name} · {config.environment}</legend>
-            <Field label="候选版本"><NativeSelect value={catalogIds[config.id] ?? ''}
+            {!fullCatalog && <Field label="候选版本"><NativeSelect value={catalogIds[config.id] ?? ''}
               onChange={event => setCatalogIds({ ...catalogIds, [config.id]: event.target.value })}>
-              <option value="">最近扫描成功的匹配版本</option>
+              <option value="">{syncedCatalogId ? '本次同步的版本' : '最近扫描成功的匹配版本'}</option>
               {catalogChoices.get(config.id)?.map(catalog => <option key={catalog.catalogId} value={catalog.catalogId}>
                 {catalog.branch ? `${catalog.branch} · ` : ''}{catalog.commit.slice(0, 12)}
               </option>)}
-            </NativeSelect></Field>
+            </NativeSelect></Field>}
             <Field label="构建标识（可选）"><Input maxLength={500} placeholder={defaultBuild(config.id, config.platform)} value={builds[config.id] ?? ''}
               onChange={event => setBuilds({ ...builds, [config.id]: event.target.value })} /></Field>
           </fieldset>)}
-          {needsCatalog && <Link className="w-fit underline" to="/projects/$projectId/testcases" params={{ projectId }}>在测试用例中扫描新提交</Link>}
+          {needsCatalog && !plan.branch && <Link className="w-fit underline" to="/projects/$projectId/testcases" params={{ projectId }}>在测试用例中扫描新提交</Link>}
           {cycles.length > 0 && <Field label="沿用同构建同范围的通过项"><NativeSelect value={carryFrom} onChange={event => setCarryFrom(event.target.value)}>
             <option value="">从待执行开始</option>{cycles.map(cycle => <option key={cycle.id} value={cycle.id}>{cycle.name} · 修订 {cycle.revision}</option>)}
           </NativeSelect></Field>}
@@ -455,7 +521,7 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
       </details>
       <PlanError error={error} />
       <div className="flex gap-2">
-        <Button type="submit" disabled={busy || Boolean(catalogProblem) || missingCatalogs.length > 0 || (execute && needsCatalog && !runnableCount)}>{busy ? '正在提交…' : submitLabel}</Button>
+        <Button type="submit" disabled={busy || syncing || !configurations.length || Boolean(catalogProblem) || missingCatalogs.length > 0 || (execute && needsCatalog && !runnableCount)}>{busy ? '正在提交…' : submitLabel}</Button>
         <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>取消</Button>
       </div>
     </PlanSection>
@@ -464,11 +530,13 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
 
 export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { projectId: string; planId: string; sideClose?: () => void; onSaved?: (saved: PlanRevision) => void }) {
   const { data: plan, error, update } = useResource<PlanRevision>(`${projectPlans(projectId)}/${planId}`);
-  const cycles = useResource<Array<Omit<TestCycle, 'resolution'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
+  const cycles = useResource<Array<Omit<TestCycle, 'resolution' | 'checks'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
   const [mode, setMode] = useState<'edit' | 'cycle' | 'promote'>();
+  const [showCases, setShowCases] = useState(false);
+  const [syncingCases, setSyncingCases] = useState(false);
   const [regressionCases, setRegressionCases] = useState(new Set<string>());
   const editButton = useRef<HTMLButtonElement>(null);
-  const canAutomate = Boolean(plan && configurationsRequiringCatalog(plan.checks).size);
+  const canAutomate = Boolean(plan && cycleScope(plan).requiredCatalogs.size);
   function closeEditor() {
     setMode(undefined);
     if (!sideClose) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
@@ -492,11 +560,12 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
           </p>
         </div>
         {!mode && <div className="flex flex-wrap gap-2">
-          <Button ref={editButton} variant={plan.checks.length ? 'secondary' : 'default'} onClick={() => setMode('edit')}>{plan.checks.length ? '编辑计划' : '添加用例'}</Button>
-          <Button variant="secondary" disabled={!plan.cases.length} onClick={() => { setRegressionCases(new Set()); setMode('promote'); }}>保存为回归集</Button>
-          {plan.checks.length > 0 && <Button onClick={() => setMode('cycle')}>{canAutomate ? '运行测试' : '开启人工验证'}</Button>}
+          {plan.branch && <Button variant="secondary" aria-expanded={showCases} disabled={syncingCases} onClick={() => setShowCases(!showCases)}>{showCases ? '收起测试用例' : '查看测试用例'}</Button>}
+          <Button ref={editButton} variant={plan.checks.length || plan.branch ? 'secondary' : 'default'} disabled={syncingCases} onClick={() => setMode('edit')}>{plan.checks.length || plan.branch ? '编辑计划' : '添加用例'}</Button>
+          {(plan.branch || plan.checks.length > 0) && <Button disabled={syncingCases} onClick={() => setMode('cycle')}>{canAutomate ? '运行测试' : '开启人工验证'}</Button>}
         </div>}
       </div>
+      {!mode && showCases && plan.branch && <PlanBranchDirectory key={plan.branch} projectId={projectId} branch={plan.branch} onSyncing={setSyncingCases} />}
       {mode === 'promote' && <PlanSection title="从计划保存回归集">
         <fieldset className="grid gap-1"><legend className="text-muted-foreground">选择可重复验证的用例</legend>
           {plan.cases.map(entry => <label className="flex items-start gap-2" key={entry.caseKey}>
@@ -513,7 +582,7 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
         {!regressionCases.size && <Button className="w-fit" variant="secondary" onClick={() => setMode(undefined)}>取消</Button>}
       </PlanSection>}
       {mode !== 'promote' && <>
-        {!plan.checks.length && <p role="status" className="text-muted-foreground">计划还没有验证项。加入用例或回归集并保存后，即可开启测试。</p>}
+        {!plan.branch && !plan.checks.length && <p role="status" className="text-muted-foreground">计划还没有验证项。绑定分支或加入用例后，即可开启测试。</p>}
         {mode === 'cycle' && <CycleForm key={plan.revision} projectId={projectId} plan={plan} cycles={cycles.data ?? []} cancel={() => setMode(undefined)} />}
         <div className="grid gap-3 @min-[54rem]:grid-cols-2">
           <Card className="grid content-start gap-3 p-3" data-ui="stack">
@@ -585,6 +654,10 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
             </Empty>}
           />
         </ListCard>}
+        {!mode && plan.cases.length > 0 && <details className="rounded border border-border px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium">回归集（可选）</summary>
+          <Button className="mt-2" variant="secondary" disabled={syncingCases} onClick={() => { setRegressionCases(new Set()); setMode('promote'); }}>保存计划用例为回归集</Button>
+        </details>}
       </>}
     </>}
   </>;
@@ -648,11 +721,15 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
   const [filter, setFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [configFilter, setConfigFilter] = useState('all');
+  const [requestedPage, setPage] = useState(0);
   const { plan, cycle, items, counts, coverage } = summary;
   const rows = items.filter(item => (filter === 'all' || filter === item.result.status) &&
     (configFilter === 'all' || configFilter === item.check.configurationId) &&
     (sourceFilter === 'all' || item.check.sources.some(source => `${source.kind}/${source.id}` === sourceFilter)));
   const sourceOptions = new Map(items.flatMap(item => item.check.sources.map(source => [`${source.kind}/${source.id}`, source.title] as const)));
+  const pageSize = 50;
+  const page = Math.min(requestedPage, Math.max(0, Math.ceil(rows.length / pageSize) - 1));
+  const offset = page * pageSize;
   return <>
     <PlanSection title="轮次总览" action={<Badge variant={summary.conclusion === 'failed' ? 'destructive' : 'secondary'}>{conclusions[summary.conclusion]}</Badge>}>
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -679,13 +756,13 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
       </details>)}</div>
     </PlanSection>}
     <PlanSection title="验证结果" action={<div className="flex flex-wrap items-center gap-2">
-      <NativeSelect aria-label="筛选验证结果" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">全部状态</option>{Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
-      <NativeSelect aria-label="筛选验证来源" value={sourceFilter} onChange={event => setSourceFilter(event.target.value)}><option value="all">全部来源</option>{[...sourceOptions].map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
-      <NativeSelect aria-label="筛选运行配置" value={configFilter} onChange={event => setConfigFilter(event.target.value)}><option value="all">全部配置</option>{plan.configurations.map(config => <option value={config.id} key={config.id}>{config.name}</option>)}</NativeSelect>
+      <NativeSelect aria-label="筛选验证结果" value={filter} onChange={event => { setFilter(event.target.value); setPage(0); }}><option value="all">全部状态</option>{Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
+      <NativeSelect aria-label="筛选验证来源" value={sourceFilter} onChange={event => { setSourceFilter(event.target.value); setPage(0); }}><option value="all">全部来源</option>{[...sourceOptions].map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
+      <NativeSelect aria-label="筛选运行配置" value={configFilter} onChange={event => { setConfigFilter(event.target.value); setPage(0); }}><option value="all">全部配置</option>{plan.configurations.map(config => <option value={config.id} key={config.id}>{config.name}</option>)}</NativeSelect>
     </div>}>
       {rows.length ? <Table><TableHeader><TableRow>{select && <TableHead className="w-8"><span className="sr-only">选择自动化项</span></TableHead>}
         <TableHead>验证项</TableHead><TableHead>配置</TableHead><TableHead>结果</TableHead><TableHead>记录与证据</TableHead>
-      </TableRow></TableHeader><TableBody>{rows.map(item => <TableRow key={item.check.id}>
+      </TableRow></TableHeader><TableBody>{rows.slice(offset, offset + pageSize).map(item => <TableRow key={item.check.id}>
         {select && <TableCell>{item.check.method !== 'manual' && !item.issue && <input type="checkbox" aria-label={`选择 ${item.check.title} ${plan.configurations.find(config => config.id === item.check.configurationId)?.name ?? ''}`} checked={selected?.has(item.check.id) ?? false} onChange={event => select(item.check.id, event.target.checked)} />}</TableCell>}
         <TableCell className="whitespace-normal"><strong className="break-words">{item.check.title}</strong><p className="text-xs text-muted-foreground">{[item.check.module, ...new Set(item.check.sources.map(source => source.title))].filter(Boolean).join(' · ')}</p></TableCell>
         <TableCell className="whitespace-normal">{plan.configurations.find(config => config.id === item.check.configurationId)?.name}<p className="text-xs text-muted-foreground">{methods[item.check.method]}{item.check.required ? ' · 必测' : ''}</p></TableCell>
@@ -700,6 +777,11 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
           </li>)}</ul></details>}
         </div></TableCell>
       </TableRow>)}</TableBody></Table> : <p className="text-muted-foreground">暂无符合条件的验证项</p>}
+      {rows.length > pageSize && <nav aria-label="验证结果分页" className="flex items-center gap-2">
+        <Button type="button" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>上一页</Button>
+        <span className="text-sm text-muted-foreground">{offset + 1}–{Math.min(offset + pageSize, rows.length)} / {rows.length}</span>
+        <Button type="button" variant="outline" disabled={offset + pageSize >= rows.length} onClick={() => setPage(page + 1)}>下一页</Button>
+      </nav>}
     </PlanSection>
   </>;
 }

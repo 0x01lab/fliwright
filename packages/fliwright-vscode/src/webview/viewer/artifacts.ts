@@ -58,6 +58,16 @@ export function precedingScreenshot(run: SerializableRun, node: TimelineNode): {
   }
 }
 
+/** Follow the latest collected evidence even while an enclosing step remains open. */
+export function latestScreenshot(run: SerializableRun): ReturnType<typeof precedingScreenshot> {
+  const nodes = [...run.timeline.nodes].reverse().sort((a, b) =>
+    Date.parse(b.endedAt ?? b.startedAt) - Date.parse(a.endedAt ?? a.startedAt));
+  for (const node of nodes) {
+    const uri = screenshotsForNode(run, node).at(-1);
+    if (uri) return { uri, sourceTitle: node.title, time: node.endedAt ?? node.startedAt, anchor: node.endedAt ? 'end' : 'start' };
+  }
+}
+
 /** Resolve a trace step's screenshot file to a webview <img src>. */
 export function screenshotOfStep(screenshotFile: string | undefined, base: string): string | undefined {
   return screenshotFile ? joinBasePath(base, screenshotFile) : undefined;

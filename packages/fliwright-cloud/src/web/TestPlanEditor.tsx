@@ -2,6 +2,7 @@ import React, { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
 import type { PlanCase, PlanConfiguration, PlanSource, TestPlanDefinition } from '../test-plan-contracts.js';
+import { resolvePlanCheck } from '../test-plan-configurations.js';
 import { api } from './data.js';
 import { useResource } from './query.js';
 import { BranchCatalogCases, ScanBranch } from './BranchCatalogCases.js';
@@ -101,15 +102,24 @@ function Cases({ projectId, entries, change, configs, sources, branch, configRev
   const { data, error, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`);
   const catalogs = data?.filter(catalog => catalog.status === 'ready') ?? [];
   const latest = branch && catalogs.find(catalog => catalog.branch === branch && catalog.configRevision === configRevision);
-  const user = useResource<{ role: string }>('/api/me', 0, Boolean(branch && data && !latest));
+  const user = useResource<{ role: string }>('/api/me', 0, Boolean(branch && data));
+  const missingBindings = latest ? entries.filter(({ caseKey, method, binding }) =>
+    method !== 'manual' && binding && !resolvePlanCheck({ id: caseKey, method, binding }, latest).selection) : [];
   return <PlanSection title="用例范围" action={<Button type="button" variant="secondary" onClick={() => change([...entries, newCase()])}>新增人工用例</Button>}>
+    {branch && data && configRevision && <>
+      <ScanBranch key={branch} projectId={projectId} branch={branch} role={user.data?.role} reload={reload} hasCatalog={Boolean(latest)} />
+      <PlanError error={user.error} />
+    </>}
     {error ? <><PlanError error={error} /><Button type="button" variant="secondary" onClick={reload}>重新读取目录</Button></>
       : !data || (branch && !configRevision) ? <p role="status">正在读取测试目录…</p>
       : latest ? <BranchCatalogCases key={latest.catalogId} catalog={latest} entries={entries} add={cases => change([...entries, ...cases])} />
-      : branch ? <><ScanBranch key={branch} projectId={projectId} branch={branch} role={user.data?.role} reload={reload} /><PlanError error={user.error} /></>
-      : <CatalogPicker catalogs={catalogs} add={entry => {
+      : !branch && <CatalogPicker catalogs={catalogs} add={entry => {
         if (!entries.some(existing => existing.caseKey === entry.caseKey)) change([...entries, entry]);
       }} />}
+    {missingBindings.length > 0 && <div role="status" className="text-sm text-muted-foreground">
+      <p>当前目录中找不到绑定（{missingBindings.length} 项）</p>
+      <ul className="list-disc ps-5">{missingBindings.map(entry => <li key={entry.caseKey}>{entry.title}</li>)}</ul>
+    </div>}
     {entries.map((entry, index) => <CaseEditor key={entry.caseKey} entry={entry} configs={configs} sources={sources}
       change={value => change(editAt(entries, index, value))} remove={() => change(without(entries, index))} />)}
   </PlanSection>;
@@ -207,7 +217,7 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
             <Field label="计划类型"><NativeSelect value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value as TestPlanDefinition['kind'] })}>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</NativeSelect></Field>
             <Field label="绑定分支（可选）"><Input maxLength={200} placeholder="例如 feature/sprint-24" value={draft.branch ?? ''} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} /></Field>
           </div>
-          <p className="text-xs text-muted-foreground">绑定分支后，可在「用例范围」勾选该分支最近一次成功扫描的用例。测试轮次也使用该分支的候选版本{project?.defaultBranch ? `（项目默认分支为 ${project.defaultBranch}）` : ''}。</p>
+          <p className="text-xs text-muted-foreground">绑定分支后，轮次默认运行所选提交的全部自动化用例。可在「用例范围」加入需要关联验收标准的用例{project?.defaultBranch ? `（项目默认分支为 ${project.defaultBranch}）` : ''}。</p>
         </PlanSection>
         <Configurations items={draft.configurations} change={configurations => setDraft({ ...draft, configurations, cases: draft.cases.map(entry => {
           const remaining = entry.configurations?.filter(id => configurations.some(config => config.id === id));
@@ -218,7 +228,10 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
         })) })} />
         {draft.branch?.trim() && projectError ? <><PlanError error={projectError} /><Button type="button" variant="secondary" onClick={reloadProject}>重新读取项目配置</Button></>
           : <Cases projectId={projectId} branch={draft.branch?.trim()} configRevision={project?.configRevision} entries={draft.cases} change={cases => setDraft({ ...draft, cases })} configs={draft.configurations} sources={draft.sources} />}
-        <PlanSection title="回归范围">
+        <details className="rounded border border-border px-3 py-2" open={draft.kind === 'sprint' ? undefined : true}>
+          <summary className="cursor-pointer text-sm font-medium">回归集（可选）{draft.regressionSets.length > 0 && ` · 已选 ${draft.regressionSets.length} 个`}</summary>
+          <div className="mt-3 grid gap-2">
+          {draft.branch?.trim() && <p className="text-sm text-muted-foreground">运行范围选为「计划用例与已选回归集」时纳入这些回归集。</p>}
           <PlanError error={setsError} />
           {sets?.length ? sets.map(set => {
             const selected = draft.regressionSets.find(ref => ref.id === set.id);
@@ -228,7 +241,8 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
               {selected && selected.revision < set.revision && <Button type="button" variant="ghost" onClick={() => pick(set.revision)}>采用修订 {set.revision}</Button>}
             </div>;
           }) : <p className="text-muted-foreground">项目暂无回归集。</p>}
-        </PlanSection>
+          </div>
+        </details>
       </div>
       <div className="grid shrink-0 gap-2 border-t bg-card px-4 py-3">
         <PlanError error={error} />

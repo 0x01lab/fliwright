@@ -1,15 +1,13 @@
 export type { AppHandle, AppStartParams, DaemonMessage, DaemonTransport } from './daemon/DaemonTransport.js';
-export { FlutterDaemonController } from './daemon/FlutterDaemonController.js';
+export { FlutterDaemonController, SubprocessDaemonTransport, parseDaemonLines, type SubprocessDaemonTransportOptions } from './daemon/index.js';
 export { FlutterDaemonEndpointSource } from './daemon/FlutterDaemonEndpointSource.js';
 export type { FlutterDaemonEndpointSourceOptions } from './daemon/FlutterDaemonEndpointSource.js';
-export { SubprocessDaemonTransport, parseDaemonLines } from './daemon/SubprocessDaemonTransport.js';
 export {
   decideSync,
   isStructuralFileChange,
   looksStructuralAfterReload,
 } from './daemon/ReloadStrategy.js';
 export type { SyncDecision } from './daemon/ReloadStrategy.js';
-export type { SubprocessDaemonTransportOptions } from './daemon/SubprocessDaemonTransport.js';
 export { BaselineManager } from './baseline/BaselineManager.js';
 export type {
   ResetAdapter,

@@ -88,6 +88,13 @@
         "@fliwright/native"
       ]
     },
+    "@fliwright/studio-host": {
+      "path": "packages/fliwright-studio-host",
+      "capabilities": ["Studio local runtime IPC"],
+      "responsibility": "Serve the Studio desktop coordinator over a local socket and own project-scoped runtime orchestration.",
+      "doesNotOwn": ["macOS UI and rendering", "device drivers", "Flutter instrumentation", "Cloud scheduling"],
+      "mayDependOn": []
+    },
     "fliwright-vscode": {
       "path": "packages/fliwright-vscode",
       "capabilities": [

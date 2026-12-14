@@ -1,32 +1,17 @@
 import { Alert } from './components/ui/alert.js';
 import React, { useEffect, useRef, useState } from 'react';
-import type { ExecutionAttempt, WorkerTimelineSpan, WorkerTimelineView } from '@fliwright/cloud-protocol';
+import type { ExecutionAttempt, WorkerTimelineView } from '@fliwright/cloud-protocol';
 import { api } from './data.js';
 import { Icon } from './ui.js';
 import { Button } from './components/ui/button.js';
 import { NativeSelect } from './components/ui/native-select.js';
+import { workerDuration as elapsed, workerMilestoneLabels as milestones, workerSpanLabel as title, workerSpanStatuses as statuses } from './worker-timeline-labels.js';
 
-const phases: Record<WorkerTimelineSpan['phase'], string> = {
-  'execution.prepare': '准备执行进程', 'project.local': '校验本地项目', 'repository.checkout': '获取测试代码', 'dependencies.install': '安装项目依赖',
-  'device.reset.before': '准备测试设备', 'app.launch': '启动 Flutter App', 'app.verify': '验证测试连接',
-  'tests.run': '运行测试', 'artifacts.export': '导出测试报告', 'processes.stop': '停止执行进程',
-  'report.publish': '发布测试报告', 'device.reset.after': '清理测试设备',
-  'native.acquire': '获取原生设备租约', 'native.build': '构建 Android App', 'native.install': '安装 Android App',
-  'native.stop': '停止 Android App', 'native.prepare': '准备原生设备状态', 'native.launch': '启动已安装 App',
-  'native.verify': '验证原生启动与 VM', 'native.cleanup': '恢复原生设备状态', 'native.release': '释放原生设备租约',
-  'native.attempt': '原生 App attempt',
-};
-const operations: Record<string, string> = { clone: '克隆仓库', fetch: '获取提交', checkout: '检出代码', verify_sha: '校验提交', command: '命令', 'publication.prepare': '准备发布', 'publication.commit': '提交报告' };
-const statuses = { running: '进行中', succeeded: '成功', failed: '失败', interrupted: '已中断', unknown: '结束时间未知' };
 const qualities = { recording: '记录中', complete: '记录完整', partial: '记录不完整', not_recorded: '无记录' };
 const verdicts = { passed: '测试通过', failed: '测试失败', skipped: '测试跳过', interrupted: '测试已中断', unknown: '测试结果待定' };
 const reasons = { cancelled: '任务取消', timeout: '执行超时', shutdown: 'Worker 停止', process_exit: '执行进程退出', lease_lost: '租约失效' };
 const issues: Record<string, string> = { storage_error: '本机记录写入失败', ipc_timeout: '进程间确认超时', capacity: '记录达到容量上限', delivery_error: '部分事件未获服务端确认', missing_events: '存在未收到的事件', open_spans: '部分阶段没有结束记录', truncated: '本机记录尾部截断' };
-const milestones = { 'app.process_started': '已观测 App 进程', 'app.started': 'App 已启动', 'vm.endpoint_observed': '已观测 VM Service' };
-const elapsed = (ms: number) => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
 const shortId = (value: string) => value.length > 12 ? `${value.slice(0, 8)}…` : value;
-const title = (span: WorkerTimelineSpan) => span.operation ? `${operations[span.operation] ?? span.operation}${span.commandIndex === undefined ? '' : ` #${span.commandIndex + 1}`}`
-  : span.phase === 'native.attempt' ? `${phases[span.phase]} #${span.attemptOrdinal ?? '?'}` : phases[span.phase];
 
 /** Worker evidence remains separate from Replay and never becomes a test node. */
 export function WorkerExecutionTimeline({ requestId, attempts = [], executionAttemptId }: {

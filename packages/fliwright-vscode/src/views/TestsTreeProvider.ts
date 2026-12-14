@@ -123,7 +123,7 @@ export class TestsTreeProvider implements vscode.TreeDataProvider<TestTreeNode> 
 
   /** Apply a real runner event without re-collecting or replacing expanded nodes. */
   updateTestProgress(progress: TestProgress): void {
-    if (!this.runningWorkspace && !this.runningFile) return;
+    if (progress.attemptId || progress.status === 'queued' || !this.runningWorkspace && !this.runningFile) return;
     const root = vscode.workspace.workspaceFolders?.[0]?.uri;
     if (!root) return;
     const relPath = relPathOf(root, { fsPath: progress.filePath });

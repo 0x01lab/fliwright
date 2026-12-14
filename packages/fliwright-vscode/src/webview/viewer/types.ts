@@ -1,6 +1,38 @@
 // packages/fliwright-vscode/src/webview/viewer/types.ts
 import type { TimelineData, FliwrightLogEvent, TraceData, ParityReport } from '@fliwright/core';
 
+export interface LiveRunState {
+  phase: 'starting' | 'running' | 'finishing' | 'stopping';
+  lastProgressAt?: number;
+  recordingOff: boolean;
+}
+
+export type ViewerCaseStatus = TimelineData['status'] | 'queued';
+
+export interface ViewerCase {
+  id: string;
+  name: string;
+  file: string;
+  titlePath: string[];
+  status: ViewerCaseStatus;
+  durationMs?: number;
+  error?: string;
+  lastProgressAt?: number;
+  attempts: { id: string; status: TimelineData['status'] }[];
+}
+
+export interface RunCases {
+  name: string;
+  status: TimelineData['status'];
+  stopping: boolean;
+  reportAvailable?: boolean;
+  showList: boolean;
+  following: boolean;
+  selectedTestId?: string;
+  selectedAttemptId?: string;
+  tests: ViewerCase[];
+}
+
 /**
  * Serializable mirror of {@link RunViewerService.LoadedRun}, plus the two
  * webview-URI base strings the host pre-resolves. `vscode.Uri` is not
@@ -16,6 +48,10 @@ import type { TimelineData, FliwrightLogEvent, TraceData, ParityReport } from '@
  */
 export interface SerializableRun {
   timeline: TimelineData;
+  viewId?: string;
+  live?: LiveRunState;
+  cases?: RunCases;
+  executionMessage?: string;
   logs: FliwrightLogEvent[];
   trace?: TraceData;
   parity?: ParityReport;
@@ -31,21 +67,25 @@ export interface SerializableRun {
 export type ViewerInbound =
   | { type: 'run'; run: SerializableRun }
   | { type: 'reportState'; generating: boolean }
-  | { type: 'snapshot'; path: string; data: unknown | null };
+  | { type: 'snapshot'; path: string; evidenceId: string; data: unknown | null };
 
 /** Webview -> extension. */
 export type ViewerOutbound =
   | { type: 'ready' }
+  | { type: 'stopRun'; runId: string }
+  | { type: 'selectTest'; viewId: string; testId: string; attemptId?: string }
+  | { type: 'followRun'; viewId: string }
   | { type: 'generateReport' }
   | { type: 'openIosSimulatorLog' }
   | { type: 'openSource'; file: string; line: number; column?: number }
   | { type: 'copy'; text: string }
-  | { type: 'requestSnapshot'; path: string };
+  | { type: 'requestSnapshot'; path: string; evidenceId: string };
 
 /** Persisted viewer layout/selection state (vscode.getState/setState). */
 export interface ViewerState {
   runId?: string;
   screenshotIndex?: number;
+  followLive?: boolean;
   screenshotMode?: ScreenshotMode;
   zoom?: number;
   speed?: number;

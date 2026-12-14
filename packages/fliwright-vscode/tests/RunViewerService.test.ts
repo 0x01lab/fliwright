@@ -310,7 +310,7 @@ describe('RunViewerService canonical manifest attempts', () => {
         .toEqual(['attempt-1', 'attempt-0']);
       const selected = await service.loadRun(vscode.Uri.file(runDir), { testId: 'test-1', attemptId: 'attempt-0' });
       expect(selected?.timeline.testName).toBe('first attempt');
-      await expect(service.loadRun(vscode.Uri.file(runDir))).resolves.toBeUndefined();
+      await expect(service.loadRun(vscode.Uri.file(runDir))).resolves.toMatchObject({ timeline: { testName: 'second attempt' } });
     } finally {
       rmSync(runsDir, { recursive: true, force: true });
     }

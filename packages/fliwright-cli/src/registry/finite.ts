@@ -1,9 +1,7 @@
 import { resolve } from 'node:path';
 import { generateTestCommand } from '../commands/generate-test.js';
 import { GenerateTestParamsSchema } from './generation-schema.js';
-import { waitForVmServiceEndpoint } from '@fliwright/core';
 import { z } from 'zod';
-import { FlutterDaemonController, SubprocessDaemonTransport } from '@fliwright/tdd';
 import { CommandRegistry, CliError, type CommandContext } from '../CommandRegistry.js';
 import { collectCatalog } from '../catalog.js';
 import { loadConfig } from '../config.js';
@@ -13,6 +11,7 @@ import { doctorCommand } from '../commands/doctor.js';
 import { recordCommand } from '../commands/record.js';
 import { appStatusCommand, appObserveCommand, appInteractCommand, appScreenshotCommand } from '../commands/app.js';
 import * as inspect from '../commands/app-inspect.js';
+import { appDiscoverCommand } from '../commands/app-discover.js';
 import { scenarioListCommand, scenarioResolveCommand, scenarioApplyCommand } from '../commands/scenario.js';
 import * as mocks from '../commands/mock-management.js';
 import { artifactsShowCommand, artifactsExportCommand } from '../commands/artifacts.js';
@@ -21,8 +20,7 @@ import { artifactsReportCommand } from '../commands/artifact-report.js';
 import { releaseMetadataSchema } from '../ReleaseReview.js';
 import { mockStartCommand } from '../commands/mock.js';
 import type { AppSessionDeps } from '../capabilities/session.js';
-import { prepareNativeRun, type ManagedNativeRun } from '../ManagedNativeRun.js';
-import { startManagedAppControl } from '../ManagedAppRun.js';
+import { runWithManagedApp } from '../RunWithManagedApp.js';
 
 export const str = z.string().min(1).optional();
 export const bool = z.boolean().optional();
@@ -59,70 +57,16 @@ export function registerFinite(registry: CommandRegistry, deps: FiniteDeps = {})
     const suiteMode = input.suiteMode ?? config.suiteMode ?? 'patterns';
     return collectCatalog({ cwd: context.cwd, suites: input.suites ?? config.suites ?? (suiteMode === 'directories' ? {} : { tests: `${config.testDir}/**/*.test.ts` }), suiteMode });
   }, ['trusted-project-import'], { description: 'Collect test catalog without running test or hook bodies', needsApp: false });
-  const runFields = { deviceId: str, target: str, flutterArgs: z.array(z.string()).optional(), keepAppAlive: bool, test: str, testName: str, caseSelection: z.object({ caseId: z.string().regex(/^[a-f0-9]{64}$/), file: z.string().min(1), titlePath: z.array(z.string()).min(1), duplicateIndex: z.number().int().nonnegative() }).strict().optional(), ...connection, reporter: z.enum(['pretty', 'json', 'junit']).optional(), timeout: positive,
+  const runFields = { deviceId: str, selfManagedApp: bool.describe('Let the test fixtures manage the app lifecycle and start without an initial VM Service.'), target: str, flutterArgs: z.array(z.string()).optional(), keepAppAlive: bool, test: str, testName: str, caseSelection: z.object({ caseId: z.string().regex(/^[a-f0-9]{64}$/), file: z.string().min(1), titlePath: z.array(z.string()).min(1), duplicateIndex: z.number().int().nonnegative() }).strict().optional(), ...connection, reporter: z.enum(['pretty', 'json', 'junit']).optional(), timeout: positive,
     screenshot: z.enum(['file', 'base64', 'off']).optional(), recordingMode: z.enum(['standard', 'full', 'off']).optional(),
     output: str, junitOutput: str, runsRoot: str, scenario: str, release: releaseMetadataSchema.optional() };
   const run = async (input: any, context: CommandContext) => {
-    if (input.vmUrl && input.deviceId) throw new CliError('INVALID_INPUT', 'Choose vmUrl or deviceId.', 2);
-    let daemon = input.deviceId ? new FlutterDaemonController(new SubprocessDaemonTransport()) : undefined;
-    let appId: string | undefined;
-    let nativeRun: ManagedNativeRun | undefined;
-    let managedApp: Awaited<ReturnType<typeof startManagedAppControl>> | undefined;
-    const abortLaunch = () => { void daemon?.dispose(); };
-    context.signal.addEventListener('abort', abortLaunch, { once: true });
-    try {
-      context.signal.throwIfAborted();
-      let vmUrl = input.vmUrl;
-      if (daemon) {
-        nativeRun = await prepareNativeRun(context.cwd, { deviceId: input.deviceId, signal: context.signal, scenario: input.scenario,
-          launch: { target: input.target, flutterArgs: input.flutterArgs, keepAppAlive: input.keepAppAlive } });
-        if (nativeRun?.managedAppControl) {
-          await daemon.dispose(); daemon = undefined;
-        }
-        else if (nativeRun) managedApp = await startManagedAppControl(context.cwd, { signal: context.signal,
-          prepareDevice: (request, signal) => nativeRun!.prepareAttempt(request, signal),
-          cancel: async () => { await daemon?.dispose(); },
-          async stop(signal) {
-            signal.throwIfAborted();
-            if (appId) await daemon!.stop(appId);
-            await daemon!.dispose();
-            appId = undefined;
-          },
-          async launch(signal, _request, reportPhase) {
-            signal.throwIfAborted();
-            daemon = new FlutterDaemonController(new SubprocessDaemonTransport());
-            await daemon.start();
-            signal.throwIfAborted();
-            const next = await daemon.startApp({ deviceId: input.deviceId, target: input.target, projectId: context.cwd, flutterArgs: input.flutterArgs },
-              { debugPortTimeoutMs: 120000 });
-            appId = next.appId;
-            reportPhase('verify-endpoint');
-            await waitForVmServiceEndpoint({ url: next.wsUri, kind: 'direct-vm', source: 'managed-relaunch', scope: 'execution-worker', acquiredAt: new Date().toISOString() }, { signal });
-            return { url: next.wsUri };
-          },
-        });
-        else {
-          await daemon.start();
-          const app = await daemon.startApp({ deviceId: input.deviceId, target: input.target, projectId: context.cwd, flutterArgs: input.flutterArgs });
-          appId = app.appId; vmUrl = app.wsUri;
-          await waitForVmServiceEndpoint({ url: vmUrl, kind: 'direct-vm', source: 'managed-launch', scope: 'execution-worker', acquiredAt: new Date().toISOString() }, { signal: context.signal });
-        }
-      }
-      const data = await runCommand({ ...input, vmUrl, nativeDelegation: nativeRun?.delegation, managedAppControl: nativeRun?.managedAppControl ?? managedApp?.control, testPattern: input.test, scenarioMode: input.deviceId ? 'managed-start' : 'attach', cwd: context.cwd, signal: context.signal, print: false });
-      if (!data.passed) throw new CliError(data.runnerErrors?.length ? 'RUNNER_FAILED' : 'TEST_FAILED', 'Run did not pass.', data.runnerErrors?.length ? 3 : 1, data);
-      return data;
-    } finally {
-      context.signal.removeEventListener('abort', abortLaunch);
-      let cleanupConfirmed = false;
-      try {
-        try { await managedApp?.dispose(); }
-        finally {
-          try { if (daemon && appId && !input.keepAppAlive) await daemon.stop(appId); }
-          finally { await daemon?.dispose({ keepAppAlive: input.keepAppAlive }); }
-        }
-        cleanupConfirmed = true;
-      } finally { await nativeRun?.dispose({ cleanupConfirmed }); }
-    }
+    const managedLaunch = Boolean(input.deviceId && !input.selfManagedApp);
+    if (input.vmUrl && managedLaunch) throw new CliError('INVALID_INPUT', 'Choose vmUrl or deviceId.', 2);
+    const options = { ...input, testPattern: input.test, cwd: context.cwd, signal: context.signal, print: false };
+    const data = managedLaunch ? await runWithManagedApp(options) : await runCommand({ ...options, scenarioMode: 'attach' });
+    if (!data.passed) throw new CliError(data.runnerErrors?.length ? 'RUNNER_FAILED' : 'TEST_FAILED', 'Run did not pass.', data.runnerErrors?.length ? 3 : 1, data);
+    return data;
   };
   add('run', runFields, run, ['app', 'run-artifacts'], { needsApp: true, output: 'CliRunResult' });
   add('script', { ...runFields, file: z.string().min(1) }, (input, context) => run({ ...input, test: input.file }, context), ['app', 'run-artifacts'], { positional: ['file'], needsApp: true, output: 'CliRunResult' });
@@ -133,6 +77,8 @@ export function registerFinite(registry: CommandRegistry, deps: FiniteDeps = {})
       dartVerificationFile: input.dartVerification, print: false }, { waitForStop: context.waitForInterrupt }), ['app', 'recording-artifacts', 'generated-files'], { needsApp: true });
   add('app.status', connection, withContext(appStatusCommand), [], { needsApp: true });
   add('app.observe', { ...connection, intent: str, roles: str, limit: positive, includeDiagnostics: bool }, withContext(appObserveCommand), ['snapshot-refs'], { needsApp: true });
+  add('app.discover', { ...connection, mode: z.enum(['blackbox', 'whitebox']), includeScreenshot: bool,
+    buildId: str, scenarioId: str, stateId: str }, withContext(appDiscoverCommand), ['local-discovery-evidence', 'local-discovery-overlay'], { needsApp: true });
   add('app.snapshot', { ...connection, ...snapshot }, withContext(inspect.appSnapshotCommand), ['snapshot-refs'], { needsApp: true });
   add('app.find', { ...connection, text: str, containsText: str, key: str, semanticsLabel: str, role: str, type: str }, withContext(inspect.appFindCommand), ['snapshot-refs'], { needsApp: true });
   add('app.source-map', { ...connection, ...snapshot, includeFramework: bool, limit: positive }, withContext(inspect.appSourceMapCommand), [], { needsApp: true });
