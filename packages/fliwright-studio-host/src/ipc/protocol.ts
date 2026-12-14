@@ -1,0 +1,60 @@
+export const protocolVersion = 1;
+
+export interface Hello {
+  protocolVersion: number;
+  capabilities: string[];
+}
+
+export interface Welcome extends Hello {
+  instanceId: string;
+}
+
+export interface TaskEvent {
+  projectId: string;
+  taskId: string;
+  runId: string;
+  seq: number;
+  state: 'preparing' | 'running' | 'waiting' | 'paused' | 'takeover' | 'finding-review'
+    | 'completed' | 'failed' | 'cancelled';
+  kind: string;
+  artifactRef?: string;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function failure(id: string | null, code: number, message: string) {
+  return { jsonrpc: '2.0', id, error: { code, message } };
+}
+
+export function reply(line: string, instanceId: string) {
+  let request: unknown;
+  try {
+    request = JSON.parse(line);
+  } catch {
+    return failure(null, -32700, 'Parse error');
+  }
+  if (!isObject(request) || request.jsonrpc !== '2.0' || typeof request.method !== 'string') {
+    return failure(null, -32600, 'Invalid request');
+  }
+  const { id, method, params } = request;
+  if (id === undefined) return;
+  if (typeof id !== 'string') return failure(null, -32600, 'Expected a string request ID');
+  if (method !== 'host.hello') return failure(id, -32601, 'Method not found');
+  if (!isObject(params) || !Number.isSafeInteger(params.protocolVersion) ||
+      !Array.isArray(params.capabilities) || !params.capabilities.every(item => typeof item === 'string')) {
+    return failure(id, -32602, 'Invalid hello parameters');
+  }
+  if (params.protocolVersion !== protocolVersion) {
+    return {
+      jsonrpc: '2.0', id,
+      error: {
+        code: -32001, message: 'Incompatible Studio protocol',
+        data: { reason: 'protocol-version', recoverable: false, nextStep: 'Update Studio', protocolVersion },
+      },
+    };
+  }
+  const result: Welcome = { protocolVersion, capabilities: [], instanceId };
+  return { jsonrpc: '2.0', id, result };
+}

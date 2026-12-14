@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "snapshot": {
+    "projectId": "demo",
+    "revision": 1,
+    "surfaces": [
+      { "id": "filters", "title": "Filters", "thumbnailRef": "demo/filters" },
+      { "id": "home", "title": "Home", "thumbnailRef": "demo/home" },
+      { "id": "search", "title": "Search", "thumbnailRef": "demo/search" },
+      { "id": "saved", "title": "Saved", "thumbnailRef": "demo/saved" },
+      { "id": "product", "title": "Product", "thumbnailRef": "demo/product" },
+      { "id": "cart", "title": "Cart", "thumbnailRef": "demo/cart" },
+      { "id": "payment", "title": "Payment", "thumbnailRef": "demo/payment" },
+      { "id": "delivery", "title": "Delivery", "thumbnailRef": "demo/delivery" }
+    ],
+    "transitions": [
+      { "id": "filters-home", "fromId": "filters", "toId": "home" },
+      { "id": "home-search", "fromId": "home", "toId": "search" },
+      { "id": "home-saved", "fromId": "home", "toId": "saved" },
+      { "id": "search-product", "fromId": "search", "toId": "product" },
+      { "id": "saved-product", "fromId": "saved", "toId": "product" },
+      { "id": "product-cart", "fromId": "product", "toId": "cart" },
+      { "id": "cart-payment", "fromId": "cart", "toId": "payment" },
+      { "id": "cart-delivery", "fromId": "cart", "toId": "delivery" }
+    ]
+  },
+  "viewport": { "center": [0, 0], "zoom": 1 },
+  "selection": { "projectId": "demo", "revision": 1, "kind": "surface", "ids": ["product"] },
+  "properties": {
+    "product": { "route": "/product/:id", "state": "In stock", "scenario": "Returning user" }
+  }
+}
