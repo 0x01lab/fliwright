@@ -329,3 +329,105 @@ it('keeps the plan branch binding across revisions and lists it', async () => {
   });
   expect(updated).toMatchObject({ revision: 2, branch: 'feature/sprint-24-fix' });
 });
+
+it('accepts only catalogs of the requested plan revision’s branch for automation', async () => {
+  const { call, server, headers, catalogId, store } = setup();
+  const branch = 'feature/sprint-24';
+  const definition = {
+    name: 'Sprint 24', kind: 'sprint', branch,
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    cases: [{ caseKey: 'coupon', title: 'Coupon', binding: { caseId } }],
+  };
+  const plan = await call('POST', 'test-plans', definition);
+  const path = `test-plans/${plan.id}/cycles`;
+  const payload = { revision: 1, name: 'RC1', candidates: [{ configurationId: 'ios', catalogId, build: 'RC1' }] };
+  const rejected = await server.inject({ method: 'POST', url: `/api/projects/app/${path}`, payload,
+    headers: { ...headers, 'idempotency-key': 'wrong-branch' } });
+  expect(rejected.statusCode).toBe(409);
+  expect(rejected.body).toContain(branch);
+
+  const scan = store.createCatalogScan('app', undefined, undefined, branch);
+  const lease = store.claimCatalogScan('mac')!;
+  store.pinCatalogScanCommit('mac', scan.scanId, lease.token, commit);
+  store.finishCatalogScan('mac', scan.scanId, lease.token, { ...store.catalog('app', catalogId), catalogId: scan.scanId, createdAt: 2 });
+  await call('PUT', `test-plans/${plan.id}?revision=1`, { ...definition, branch: 'feature/next' });
+  const cycle = await call('POST', path, { ...payload, execute: true,
+    candidates: [{ ...payload.candidates[0], catalogId: scan.scanId }] }, 'old-revision');
+  expect(cycle).toMatchObject({ revision: 1, candidates: [{ catalogId: scan.scanId, commit }] });
+  expect(store.claim('mac', 'ios', 'phone')?.request.input).toMatchObject({ commit, source: { branch } });
+});
+
+it('requires branch verification for a branch-bound CI candidate scan', async () => {
+  const { call, store, server, catalogId } = setup();
+  const branch = 'feature/sprint-24';
+  const plan = await call('POST', 'test-plans', {
+    name: 'Nightly', kind: 'regression', branch,
+    configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+  });
+  const response = await server.inject({ method: 'POST', url: `/api/projects/app/test-plans/${plan.id}/candidate-scans`,
+    payload: { commit }, headers: { authorization: 'Bearer nightly' } });
+  expect(response.statusCode).toBe(202);
+  const scan = response.json();
+  expect(scan).toMatchObject({ branch, commit, status: 'queued' });
+  const lease = store.claimCatalogScan('mac')!;
+  expect(lease).toMatchObject({ scan: { branch, commit }, verifyBranch: true });
+  const result = { ...store.catalog('app', catalogId), catalogId: scan.scanId };
+  expect(() => store.finishCatalogScan('mac', scan.scanId, lease.token, result)).toThrow('branch HEAD');
+  expect(store.finishCatalogScan('mac', scan.scanId, lease.token, result, commit)).toMatchObject({ branch, commit });
+});
+
+it('freezes the full branch catalog per configuration and runs shared bindings once', async () => {
+  const { call, store, catalogId, server, headers } = setup();
+  const branch = 'feature/full-cycle';
+  const firstCatalog = store.catalog('app', catalogId);
+  const extraCase = { ...catalogCase, titlePath: ['order', 'historical checkout'] };
+  const extraId = digest(JSON.stringify([extraCase.file, extraCase.titlePath, extraCase.duplicateIndex]));
+  function scan(commit: string, cases: typeof firstCatalog.suites[number]['cases']) {
+    const job = store.createCatalogScan('app', undefined, undefined, branch);
+    const lease = store.claimCatalogScan('mac')!;
+    store.pinCatalogScanCommit('mac', job.scanId, lease.token, commit);
+    return store.finishCatalogScan('mac', job.scanId, lease.token, { ...firstCatalog, catalogId: job.scanId, commit,
+      createdAt: cases.length, suites: [{ ...firstCatalog.suites[0], cases }] });
+  }
+  const original = scan(commit, [{ caseId, ...catalogCase }, { caseId: extraId, ...extraCase }]);
+  const planned = { title: 'Coupon', binding: { caseId }, configurations: ['ios'] };
+  const set = await call('POST', 'regression-sets', { name: 'Smoke', cases: [{ caseKey: 'smoke', ...planned }] });
+  const plan = await call('POST', 'test-plans', {
+    name: 'Iteration', kind: 'sprint', branch,
+    configurations: [
+      { id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' },
+      { id: 'android', name: 'Android', platform: 'android', environment: 'staging' },
+    ],
+    cases: [{ caseKey: 'coupon', ...planned }, { caseKey: 'coupon-alias', ...planned },
+      { caseKey: 'manual', title: 'Manual check', method: 'manual', configurations: ['ios'] }],
+    regressionSets: [{ id: set.id, revision: 1 }],
+  });
+  const base = `test-plans/${plan.id}/cycles`;
+  const create = { name: 'RC1', revision: 1, candidates: ['ios', 'android'].map(configurationId => ({ configurationId, catalogId: original.catalogId, build: 'RC1' })) };
+  const cycle = await call('POST', base, create, 'create-full');
+  const path = `${base}/${cycle.id}`;
+  const latest = scan('b'.repeat(40), [{ caseId, ...catalogCase }]);
+  const mixed = await server.inject({ method: 'POST', url: `/api/projects/app/${base}`, headers: { ...headers, 'idempotency-key': 'mixed' },
+    payload: { ...create, candidates: [create.candidates[0], { ...create.candidates[1], catalogId: latest.catalogId }] } });
+  expect(mixed.statusCode).toBe(409);
+  expect(await call('POST', base, create, 'create-full')).toEqual(cycle);
+  const detail = await call('GET', path);
+  expect(detail.cycle.candidates).toMatchObject([{ commit }, { commit }]);
+  expect(detail.counts).toMatchObject({ total: 6, pending: 6 });
+  expect(detail.items.filter((item: { check: { binding?: { caseId?: string } } }) => item.check.binding?.caseId === extraId)).toHaveLength(2);
+  const execution = await call('POST', `${path}/execute`, {}, 'execute-full');
+  expect(new Set(execution.requests.map((request: { requestId: string }) => request.requestId)).size).toBe(4);
+  expect((await call('GET', path)).counts).toMatchObject({ total: 6, running: 5, pending: 1 });
+  for (let index = 0; index < 2; index++) {
+    const attempt = store.claim('mac', 'ios', 'phone')!;
+    expect(attempt.request).toMatchObject({ catalogId: original.catalogId, input: { commit } });
+    store.finish(attempt, { verdict: 'passed', cleanup: 'clean', publication: 'unavailable' });
+  }
+  expect(store.claim('mac', 'android', 'android')?.request).toMatchObject({ catalogId: original.catalogId, input: { commit } });
+
+  const next = await call('POST', base, { ...create, candidates: create.candidates.map(candidate => ({ ...candidate, catalogId: latest.catalogId })) }, 'next');
+  expect((await call('GET', `${base}/${next.id}`)).counts.total).toBe(4);
+  expect((await call('POST', `${path}/reports`, {}, 'full-report')).summary.counts.total).toBe(6);
+  const subset = await call('POST', base, { ...create, scope: 'plan', candidates: [create.candidates[0]] }, 'subset');
+  expect((await call('GET', `${base}/${subset.id}`)).counts.total).toBe(4);
+});

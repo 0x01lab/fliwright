@@ -427,6 +427,7 @@ export interface CatalogScanLease {
   project: Project;
   token: string;
   expiresAt: number;
+  verifyBranch?: true;
   push?: { branch: string; deliveryId: string; policyRevision: number };
 }
 export const scanLeaseKeySchema = z.object({ scanId: idSchema, token: z.string().uuid() }).strict();

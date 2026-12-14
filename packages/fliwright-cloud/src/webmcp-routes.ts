@@ -247,7 +247,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       const cycle = plans.cycle(projectId, planId, cycleId);
       const plan = plans.plan(projectId, planId, cycle.revision);
       const checks = checkIds.map(checkId => {
-        const check = plan.checks.find(item => item.id === checkId);
+        const check = (cycle.checks ?? plan.checks).find(item => item.id === checkId);
         if (!check) throw new CloudError(404, 'Planned check not found');
         const selection = cycle.resolution.find(item => item.id === checkId)?.selection;
         const candidate = cycle.candidates.find(item => item.configurationId === check.configurationId);

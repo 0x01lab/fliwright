@@ -216,11 +216,11 @@ recover 检查原 Worker 已退出，核对并终止原进程组，执行配置�
 
 ## 测试计划和持续回归
 
-从项目的「测试计划」创建迭代、发版或持续回归计划。可导入 GitLab 的 schema v2 `plan.json`，或者手动建立需求、缺陷和验收标准。用例可以从已扫描目录中选取，也可以添加人工验证。回归集可跨 Suite 复用，计划已采用的修订可在编辑计划时显式更新。
+从项目的「测试计划」创建迭代、发版或持续回归计划。可导入 GitLab 的 schema v2 `plan.json`，或者手动建立需求、缺陷和验收标准。打开已绑定分支的计划后，点击「查看测试用例」查看该分支的提交、扫描时间和用例。推送新提交后，操作员或管理员可在这里点击「同步此分支」。
 
-打开计划后点击「运行测试」，确认候选版本和可运行项数，再点击「启动测试」。Cloud 会采用与计划分支、当前项目配置和运行场景匹配的最近成功扫描，自动生成轮次名称与自动化构建标识，并将可执行项提交给 Worker。空计划通过「添加用例」进入编辑。缺少扫描时，操作员或管理员可在计划中扫描分支。
+点击「运行测试」，确认提交和执行项数，再点击「启动测试」。绑定分支的计划默认选择与当前项目配置和运行场景匹配的最新成功扫描，并为每个运行配置纳入该提交的全部自动化用例。创建时固定计划修订、提交和验证清单。计划中的人工验证与验收绑定会纳入该轮次。同一配置下，一个用例关联多条验收记录时共用一次执行。Worker 使用所选提交构建应用，并按配置中的平台匹配设备。
 
-高级选项支持更换候选版本、自定义名称和构建标识、沿用同构建同范围的通过项，以及只创建轮次。每轮固定计划修订，只需为有验证项的配置提供候选版本。纯人工配置填写实际构建标识与完整 Git SHA。Worker 使用选定的提交和项目配置构建应用，按平台匹配设备，并在选定的命名场景下执行。
+需要固定子集时，可从「回归集」管理入口维护集合，在编辑计划时选用回归集修订，并在运行测试的「高级选项」选用「计划用例与已选回归集」。这一范围也适用于未绑定分支的计划，只需为有验证项的配置提供候选版本。纯人工配置填写实际构建标识与完整 Git SHA。高级选项还支持自定义名称和构建标识、沿用同构建同范围的通过项，以及只创建轮次。
 
 轮次中可以提交自动化项、录入人工结果和证据链接，以及选择单项重测。发布时保存当前结果，包括必测覆盖缺口和执行阻塞。报告评审可以附加独立决定，具体结果提供任务或 Player 链接。
 
@@ -230,7 +230,7 @@ GitLab CI 可配置在主干 Pipeline 或定时 Pipeline 中使用 Cloud CI Toke
 | --- | --- | --- |
 | 扫描候选提交 | `POST /api/projects/:projectId/test-plans/:planId/candidate-scans` | `commit` 为完整 Git SHA，返回 `scanId` |
 | 等待扫描 | `GET /api/projects/:projectId/scans/:scanId` | `status` 到达 `ready` 后使用 `scanId` 作为 `catalogId` |
-| 创建并执行轮次 | `POST /api/projects/:projectId/test-plans/:planId/cycles` | `name`、计划 `revision`、`execute: true`、`candidates`，每项包含 `configurationId`、`catalogId`、`build` |
+| 创建并执行轮次 | `POST /api/projects/:projectId/test-plans/:planId/cycles` | `name`、计划 `revision`、`execute: true`、`candidates`，每项包含 `configurationId`、`catalogId`、`build`。全量轮次的各配置使用同一个 `catalogId`。可传 `scope: "plan"` 运行计划用例与回归集。 |
 | 读取轮次 | `GET /api/projects/:projectId/test-plans/:planId/cycles/:cycleId` | `counts.running` 归零后可发布，`conclusion` 表示计划结论 |
 | 发布轮次报告 | `POST /api/projects/:projectId/test-plans/:planId/cycles/:cycleId/reports` | JSON 对象，可包含 `note`，返回计划报告的 `id` |
 

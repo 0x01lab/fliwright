@@ -6,8 +6,9 @@ import { Button } from './components/ui/button.js';
 import { api } from './data.js';
 import { useResource } from './query.js';
 
-export function ScanBranch({ projectId, branch, role, reload, emptyMessage }: {
-  projectId: string; branch: string; role?: string; reload: () => void; emptyMessage?: string;
+export function ScanBranch({ projectId, branch, role, reload, hasCatalog, emptyMessage, onSyncing, onSynced }: {
+  projectId: string; branch: string; role?: string; reload: () => Promise<unknown>; hasCatalog: boolean; emptyMessage?: string;
+  onSyncing?: (syncing: boolean) => void; onSynced?: (scanId: string) => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [scanId, setScanId] = useState('');
@@ -16,29 +17,45 @@ export function ScanBranch({ projectId, branch, role, reload, emptyMessage }: {
   const scan = useResource<CatalogScan>(`${path}/${scanId}`, 3000, Boolean(scanId));
   const status = scan.data?.scanId === scanId ? scan.data.status : undefined;
   useEffect(() => {
-    if (status === 'ready') reload();
+    if (status === 'ready') {
+      onSynced?.(scanId);
+      setSubmitting(true);
+      setScanId('');
+      void reload().finally(() => {
+        setSubmitting(false);
+        onSyncing?.(false);
+      });
+    }
     if (status === 'cancelled' || status === 'failed') {
       setError(scan.data?.errorSummary || (status === 'cancelled' ? '扫描已取消' : '扫描失败'));
       setScanId('');
+      onSyncing?.(false);
     }
-  }, [status, scan.data?.errorSummary, reload]);
+  }, [status, scanId, scan.data?.errorSummary, reload, onSynced, onSyncing]);
   async function startScan() {
     setSubmitting(true);
+    onSyncing?.(true);
     setError('');
     try {
       const job = await api<CatalogScan>(path, 'POST', { branch });
       setScanId(job.scanId);
-    } catch (cause) { setError((cause as Error).message); }
+    } catch (cause) {
+      setError((cause as Error).message);
+      onSyncing?.(false);
+    }
     finally { setSubmitting(false); }
   }
   const canScan = role === 'admin' || role === 'operator';
-  const message = scanId ? (status === 'running' ? '扫描中…' : '扫描已排队…')
-    : emptyMessage ?? `分支 ${branch} 暂无可用的测试目录。`;
+  const message = submitting ? '正在同步分支目录…'
+    : scanId ? (status === 'running' ? '扫描中…' : '扫描已排队…')
+    : emptyMessage ?? (hasCatalog ? undefined : `分支 ${branch} 暂无可用的测试目录。`);
   const problem = error || (scanId && scan.error);
   return <div className="grid justify-items-start gap-2">
-    <p role="status" className="text-sm text-muted-foreground">{message}</p>
-    {canScan && <Button type="button" variant="secondary" disabled={submitting || Boolean(scanId)} onClick={() => void startScan()}>扫描此分支</Button>}
-    {role && !canScan && <p className="text-xs text-muted-foreground">请联系有扫描权限的项目成员扫描此分支。</p>}
+    {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
+    {canScan && <Button type="button" variant="secondary" disabled={submitting || Boolean(scanId)} onClick={() => void startScan()}>
+      {hasCatalog ? '同步此分支' : '扫描此分支'}
+    </Button>}
+    {role && !canScan && message && <p className="text-xs text-muted-foreground">请联系有扫描权限的项目成员扫描此分支。</p>}
     {problem && <Alert variant="destructive">{problem}</Alert>}
   </div>;
 }
@@ -68,7 +85,7 @@ export function BranchCatalogCases({ catalog, entries, add }: { catalog: TestCat
     setSelected(new Set());
   }
   return <fieldset className="grid min-w-0 gap-2">
-    <legend className="mb-2 break-all text-sm font-medium">{catalog.branch} · {catalog.commit.slice(0, 10)} · {choices.size} 条目录用例</legend>
+    <legend className="mb-2 break-all text-sm font-medium">{catalog.branch} · <code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code> · {new Date(catalog.createdAt).toLocaleString('zh-CN')} · {choices.size} 条目录用例</legend>
     {choices.size ? <>
       <label className="flex items-center gap-2"><input type="checkbox" disabled={!available.length}
         checked={available.length > 0 && pending.length === available.length} ref={el => { if (el) el.indeterminate = pending.length > 0 && pending.length < available.length; }}

@@ -28,6 +28,7 @@ import { Input } from './components/ui/input.js';
 import { Button } from './components/ui/button.js';
 import { NativeSelect } from './components/ui/native-select.js';
 import { Checkbox } from './components/ui/checkbox.js';
+import { CloudDialog, DialogFooter } from './components/ui/dialog.js';
 import { Textarea } from './components/ui/textarea.js';
 import { TableCell, TableRow } from './components/ui/table.js';
 import { Empty as UiEmpty, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty.js';
@@ -51,7 +52,7 @@ import type {
 import { Icon, stageLabel } from './ui.js';
 import { Replay } from './Replay.js';
 import { api } from './data.js';
-import { CloudProviders, queryKeyForPath, useCoalescedRefetch, useResource } from './query.js';
+import { CloudProviders, useResource } from './query.js';
 import { Devices, DeviceDetail, deviceFilters } from './Devices.js';
 import { Projects } from './Projects.js';
 import { AllTestPlans, TestPlans, TestPlanDetail, TestCyclePage, PlanReports, PlanReportPage } from './TestPlans.js';
@@ -63,6 +64,7 @@ import { QueueBoard } from './QueueBoard.js';
 import { WorkspaceHeader, type CloudUser, type ProjectDirectory } from './WorkspaceHeader.js';
 import { activeProjectView, boardDestination, reportsDestination, useWorkspaceProjectId, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
 import { WorkerExecutionTimeline } from './WorkerExecutionTimeline.js';
+import { ReportRequestActivity, RequestElapsed, RequestMonitor } from './RequestMonitor.js';
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs.js';
 import { WorkspaceAlerts, WorkspaceWarning } from './WorkspaceAlerts.js';
 import { PageBreadcrumb } from './PageBreadcrumb.js';
@@ -228,7 +230,7 @@ function Layout({
   const isReportPage = /^\/(shared\/)?(reports|run-reports)\/[^/]/.test(path);
   const contentSpacing = page === 'reports' && !isReportPage ? '' :
     `px-4 max-sm:px-3 ${isReportPage ? 'gap-2 pt-2' : 'gap-3 pt-4 max-sm:pt-3'}`;
-  const showWorkerAlert = !shared && path !== '/workers' && !workers.error &&
+  const showWorkerAlert = !shared && path !== '/workers' && !path.startsWith('/requests/') && !workers.error &&
     workers.data?.some(worker => worker.health === 'healthy') === false;
   const webMcpUser = !shared && me?.kind === 'browser' ? me.name : undefined;
   const router = useRouter();
@@ -421,6 +423,7 @@ function RequestAction({
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const finished = terminal(request.state);
   async function action() {
     if (busy) return;
@@ -435,7 +438,10 @@ function RequestAction({
       );
       if (finished)
         await navigate({ to: '/requests/$id', params: { id: result.id } });
-      else onChange();
+      else {
+        setConfirmCancel(false);
+        onChange();
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -448,357 +454,171 @@ function RequestAction({
         variant={finished ? 'secondary' : 'destructive'}
         size="default"
         disabled={busy || request.state === 'cancel_requested'}
-        onClick={action}
+        onClick={() => {
+          if (finished) void action();
+          else { setError(''); setConfirmCancel(true); }
+        }}
       >
         <Icon name={finished ? 'refresh' : 'x'} />
         {busy ? '处理中…' : finished ? '重新运行' : '取消任务'}
       </Button>
-      <ErrorBox error={error} />
+      {confirmCancel && !finished ? (
+        <CloudDialog title="取消这次执行？" onClose={() => setConfirmCancel(false)} busy={busy}>
+          <div className="grid gap-3 p-4">
+            <ErrorBox error={error} />
+            <DialogFooter>
+              <Button variant="outline" disabled={busy} onClick={() => setConfirmCancel(false)}>继续运行</Button>
+              <Button variant="destructive" disabled={busy} onClick={action}>{busy ? '正在取消…' : '确认取消'}</Button>
+            </DialogFooter>
+          </div>
+        </CloudDialog>
+      ) : <ErrorBox error={error} />}
     </>
   );
 }
 function RequestDetail({ id }: { id: string }) {
-  const navigate = useNavigate();
-  const { data: r, error, reload } = useResource<Detail>(`/api/requests/${id}`);
-  const latest = r?.attempts[r.attempts.length - 1];
+  const { data: r, error, reload } = useResource<Detail>(`/api/requests/${encodeURIComponent(id)}`);
+  const { workers, user } = useContext(TeamContext)!;
+  const noWorkers = !workers.error && workers.data?.some(worker => worker.health === 'healthy') === false;
+  const [picked, setPicked] = useState<string>();
+  const latest = r?.attempts.at(-1);
+  const attempt = r?.attempts.find(item => item.attemptId === picked) ?? latest;
   const projectId = r?.input.projectId;
+  const finished = !!r && terminal(r.state);
   useCloudPageDetails({ pageType: 'test_run_detail', contextStatus: projectId ? 'ready' : error ? 'unavailable' : 'loading',
-    projectId, requestId: id, executionAttemptId: latest?.attemptId, runStatus: r?.state,
+    projectId, requestId: id, executionAttemptId: attempt?.attemptId, runStatus: r?.state,
     caseId: r?.selection?.caseId, title: r?.selection?.titlePath?.join(' › ').slice(0, 200),
-    nextTool: projectId ? { name: 'cloud_get_failure_evidence', arguments: { projectId, requestId: id, executionAttemptId: latest?.attemptId } } : undefined,
+    nextTool: projectId ? { name: 'cloud_get_failure_evidence', arguments: { projectId, requestId: id, executionAttemptId: attempt?.attemptId } } : undefined,
     message: error ? 'The Cloud run could not be loaded.' : undefined,
   });
-  const report = r?.reports.filter((p) => p.state === 'published').at(-1);
-  const reportId =
-    r && report && (terminal(r.state) || report.attemptId === latest?.attemptId)
-      ? report.id
-      : undefined;
-  useEffect(() => {
-    if (reportId)
-      void navigate({
-        to: '/run-reports/$id',
-        params: { id: reportId },
-        replace: true,
-      });
-  }, [navigate, reportId]);
-  if (reportId) return <Empty>正在打开测试报告…</Empty>;
-  return (
-    <>
-      <PageBreadcrumb parents={[{ label: '执行看板', destination: boardDestination(projectId) }]}
-        current={<code title={id}>{id.slice(0, 12)}</code>} />
-      <ErrorBox error={error} />
-      {!r && !error && <Empty>正在加载任务状态…</Empty>}
-      {r && (
-        <>
-          <Card asChild>
-            <section className="grid gap-2.5 p-3" data-ui="sum">
-              <div className="flex flex-wrap items-start gap-4" data-ui="sum-top">
-                <div className="grid min-w-0 gap-1 [&_h1]:flex [&_h1]:flex-wrap [&_h1]:items-center [&_h1]:gap-2 [&_h1]:text-lg" data-ui="sum-title">
-                  <h1>
-                    {r.selection?.titlePath?.join(' › ') || r.input.suite}
-                    <span className="font-mono text-xs font-medium text-muted-foreground" title={id} data-ui="id">
-                      #{id.slice(0, 8)}
-                    </span>
-                  </h1>
-                  <p className="text-xs text-muted-foreground" data-ui="sub">
-                    {r.input.projectId} · {r.input.suite}
-                  </p>
-                </div>
-                <div className="ml-auto flex flex-wrap items-center gap-2 max-[900px]:ml-0 max-[900px]:w-full" data-ui="sum-acts">
-                  <Badge value={r.state} />
-                  <Badge value={r.verdict} />
-                  {(!r.planExecution || !terminal(r.state)) && <RequestAction request={r} onChange={reload} />}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground" role="status" data-ui="execution-status">
-                <span>
-                  {terminal(r.state)
-                    ? labels[r.state]
-                    : stageLabel(latest?.stage)}
-                </span>
-                {latest && <span>执行 #{latest.number}</span>}
-                {r.queuePosition > 0 && <span>队列第 {r.queuePosition} 位</span>}
-                <code title={r.input.commit}>{r.input.commit.slice(0, 8)}</code>
-                <span>{time(r.createdAt)}</span>
-              </div>
-            </section>
-          </Card>
-          {latest?.outcome?.error && (
-            <div className="flex items-start gap-2.5 rounded-md bg-muted px-3 py-2.5 text-xs text-secondary-foreground [&_svg]:mt-0.5 [&_svg]:size-3.5 [&_svg]:shrink-0 [&_b]:text-foreground [&_code]:rounded-sm [&_code]:bg-card [&_code]:px-1.5 bg-warn-bg text-warn-ink" role="alert" data-ui="note warn">
-              <Icon name="alert" />
-              {latest.outcome.error}
-            </div>
-          )}
-          <WorkerExecutionTimeline requestId={id} attempts={r.attempts} />
-          <Card asChild>
-            <section className="overflow-hidden">
-              <div className="flex items-center gap-2 border-b border-border px-3 py-2.5 [&_h2]:text-xs max-[900px]:flex-wrap" data-ui="panel-head">
-                <h2>测试报告</h2>
-              </div>
-              <Empty>
-                {terminal(r.state)
-                  ? '此运行没有已发布的报告。可查看执行尝试与运行动态了解原因。'
-                  : '任务执行中，报告发布后将自动打开测试报告。'}
-              </Empty>
-            </section>
-          </Card>
-          <RequestDiagnostics request={r} />
-        </>
-      )}
-    </>
-  );
-}
-function DiagnosticSection({
-  title,
-  className,
-  'data-ui': dataUi,
-  embedded,
-  open,
-  children,
-}: {
-  title: string;
-  className: string;
-  'data-ui'?: string;
-  embedded: boolean;
-  open?: boolean;
-  children: ReactNode;
-}) {
-  return embedded ? (
-    <section data-ui={`${dataUi} diagnostic-section`} className={`${className} [&>h3]:mb-3 [&>h3]:text-xs [&>h3]:font-semibold`}>
-      <h3>{title}</h3>
-      {children}
+  const report = r?.reports.filter(p => p.state === 'published' && (!attempt || p.attemptId === attempt.attemptId)).at(-1);
+  const status = attempt !== latest ? attempt?.outcome?.verdict ?? 'interrupted'
+    : r?.state === 'completed' && r.verdict !== 'unknown' ? r.verdict : r?.state;
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <section className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2" data-ui="sum">
+      <div className="grid min-w-0 flex-[1_1_25rem] gap-1">
+        <PageBreadcrumb parents={[{ label: '执行看板', destination: boardDestination(projectId) }]}
+          current={<code title={id}>{id.slice(0, 12)}</code>} />
+        {r && <h1 className="truncate text-sm" title={r.selection?.titlePath?.join(' › ') || r.input.suite}>
+          {r.selection?.titlePath?.join(' › ') || r.input.suite}
+        </h1>}
+      </div>
+      {r && <div className="flex flex-wrap items-center gap-2" data-ui="sum-acts">
+        {r.attempts.length > 1 && <NativeSelect aria-label="执行尝试" value={picked ?? ''} onChange={event => setPicked(event.target.value || undefined)}>
+          <option value="">最新执行 #{latest?.number}</option>
+          {r.attempts.slice(0, -1).map(item => <option key={item.attemptId} value={item.attemptId}>执行 #{item.number}</option>)}
+        </NativeSelect>}
+        {noWorkers && !finished && <Link className="flex items-center gap-1 text-warn-ink" to="/workers" title={user?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}>
+          <TriangleAlert className="size-3.5" />暂无正常连接的 Worker
+        </Link>}
+        {status && <Badge value={status} />}
+        <RequestElapsed assignedAt={attempt?.assignedAt} finishedAt={attempt?.finishedAt} finished={finished || attempt !== latest} />
+        {r.queuePosition > 0 && <span className="text-xs text-muted-foreground">队列第 {r.queuePosition} 位</span>}
+        {report && <Button asChild><Link to="/run-reports/$id" params={{ id: report.id }}><FileText />查看报告</Link></Button>}
+        {attempt === latest && (!r.planExecution || !finished) && <RequestAction request={r} onChange={reload} />}
+      </div>}
     </section>
-  ) : (
-    <details data-ui={dataUi} className={className} open={open}>
-      <summary>{title}</summary>
-      {children}
-    </details>
-  );
+    <ErrorBox error={error} />
+    {!r && !error && <Empty>正在加载任务状态…</Empty>}
+    {attempt?.outcome?.error && <Alert role="alert" className="rounded-none bg-warn-bg text-warn-ink"><Icon name="alert" />{attempt.outcome.error}</Alert>}
+    {r && <RequestMonitor requestId={id} attempts={r.attempts} attempt={attempt} finished={finished}
+      info={<RequestDiagnostics request={r} panel="run" attempt={attempt} />} />}
+  </div>;
 }
-function RequestDiagnostics({
-  request: r,
-  currentReportId,
-  panel,
-}: {
+function RequestDiagnostics({ request: r, currentReportId, panel, attempt }: {
   request: Detail;
   currentReportId?: string;
-  panel?: 'run' | 'attempts' | 'events';
+  panel: 'run' | 'attempts' | 'events';
+  attempt?: ExecutionAttempt;
 }) {
-  const id = r.id;
-  const refetch = useCoalescedRefetch();
-  const latest = r.attempts[r.attempts.length - 1];
-  const published = r.reports.filter((p) => p.state === 'published');
-  const [events, setEvents] = useState<
-    Array<{
-      seq: number;
-      kind: string;
-      at: number;
-      data: Record<string, unknown>;
-    }>
-  >([]);
-  const [eventSearch, setEventSearch] = useState('');
-  const [streamState, setStreamState] = useState('连接中');
-  useEffect(() => {
-    if (panel && panel !== 'events') return;
-    const stream = new EventSource(`/api/requests/${id}/events`);
-    stream.onopen = () => setStreamState('已连接');
-    stream.onerror = () => setStreamState('连接中断，正在重连');
-    stream.onmessage = (e) => {
-      // Request events are the authoritative refresh signal for this run.
-      refetch({ queryKey: queryKeyForPath(`/api/requests/${id}`) });
-      try {
-        const value = JSON.parse(e.data);
-        setEvents((old) =>
-          old.some((v) => v.seq === value.seq)
-            ? old
-            : [...old, value].slice(-500),
-        );
-      } catch {}
-    };
-    return () => stream.close();
-  }, [id, panel, refetch]);
-  return (
-    <>
-      {(!panel || panel === 'run') && (
-        <DiagnosticSection
-          className={panel ? '' : 'rounded-lg bg-card px-3 py-2.5 shadow-sm'}
-          title="运行信息"
-          embedded={!!panel} data-ui="run-info"
+  if (panel === 'events') return <ReportRequestActivity requestId={r.id} finished={terminal(r.state)} />;
+  if (panel === 'attempts') return <section data-ui="execution-attempts diagnostic-section">
+    <h3>执行尝试 · {r.attempts.length} 次</h3>
+    {r.attempts.length ? (
+      r.attempts.map((a) => (
+        <div
+          className={`grid gap-3 border-t border-border py-2.5 text-xs [&>div]:grid [&>div]:min-w-0 [&>div]:justify-items-start [&>div]:gap-1 [&_code]:text-[10px] [&_code]:text-muted-foreground grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] items-start wrap-anywhere`}
+          key={a.attemptId}
+          data-ui="attempt-row"
         >
-          {published.length > 1 && (
-            <div className={`flex flex-wrap items-center gap-2.5 text-xs text-muted-foreground [&>[data-slot=native-select-wrapper]]:max-w-80 ${panel ? 'mb-3' : ''}`} data-ui="report-switch">
-              <span>执行报告</span>
-              {published.map((report) => (
-                <Link
-                  key={report.id}
-                  to="/run-reports/$id"
-                  params={{ id: report.id }}
-                  aria-current={
-                    report.id === currentReportId ? 'page' : undefined
-                  }
-                >
-                  执行 #
-                  {r.attempts.find((a) => a.attemptId === report.attemptId)
-                    ?.number ?? '—'}
-                </Link>
-              ))}
-            </div>
-          )}
-          <div className={`grid gap-3 ${panel ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]' : 'grid-cols-3 max-[900px]:grid-cols-2'}`} data-ui="meta-grid">
-            {[
-              ['来源', r.source?.kind ?? 'manual'],
-              ['配置 / 目录版本', `${r.configRevision ?? '—'} / ${r.catalogId ?? '—'}`],
-              ['测试选择', r.selection?.mode === 'case' ? r.selection.titlePath?.join(' › ') ?? r.selection.caseId ?? '—' : 'suite'],
-              ['自动策略版本', String(r.autoPolicyRevision ?? '—')],
-              ['替代任务', r.supersededBy ?? '—'],
-              ['场景', r.input.scenario ?? '直接运行'],
-              ['应用 / 套件', `${r.input.projectId} / ${r.input.suite}`],
-              ['分支', r.input.source?.branch ?? '—'],
-              ['Commit', r.input.commit],
-              ['发起人', r.actor],
-              ['提交时间', time(r.createdAt)],
-              [
-                'Worker / 槽位',
-                latest
-                  ? `${latest.workerId} / ${latest.slotId}`
-                  : '等待分配',
-              ],
-            ].map(([label, value]) => (
-              <div className="grid min-w-0 gap-1" key={label} data-ui="meta-cell">
-                <span className="text-[11px] text-muted-foreground" data-ui="k">{label}</span>
-                <span className={`text-xs font-medium ${panel ? 'wrap-anywhere' : 'truncate'}`} title={value} data-ui="v">
-                  {value}
-                </span>
-              </div>
-            ))}
+          <div>
+            <b>执行 #{a.number}</b>
+            <small>
+              {a.workerId} / {a.slotId}
+            </small>
+            <code>{a.attemptId}</code>
           </div>
-          {r.input.source?.pipelineUrl &&
-            /^https?:/.test(r.input.source.pipelineUrl) && (
-              <a
-                className="mt-3 inline-block text-xs"
-                href={r.input.source.pipelineUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                GitLab Pipeline ↗
-              </a>
-            )}
-        </DiagnosticSection>
-      )}
-      {(!panel || panel === 'attempts') && (
-        <DiagnosticSection
-          className={panel ? '' : 'overflow-hidden [&>summary]:px-3 [&>summary]:py-2.5 open:[&>summary]:mb-0'}
-          title={`执行尝试 · ${r.attempts.length} 次`}
-          embedded={!!panel}
-          open={!published.length} data-ui="execution-attempts"
-        >
-          {r.attempts.length ? (
-            r.attempts.map((a) => (
-              <div
-                className={`grid gap-3 border-t border-border py-2.5 text-xs [&>div]:grid [&>div]:min-w-0 [&>div]:justify-items-start [&>div]:gap-1 [&_code]:text-[10px] [&_code]:text-muted-foreground ${panel
-                  ? 'grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] items-start wrap-anywhere'
-                  : 'grid-cols-[1.2fr_1fr_1fr_1fr] items-center px-3 max-[900px]:grid-cols-2'}`}
-                key={a.attemptId}
-                data-ui="attempt-row"
-              >
-                <div>
-                  <b>执行 #{a.number}</b>
-                  <small>
-                    {a.workerId} / {a.slotId}
-                  </small>
-                  <code>{a.attemptId}</code>
-                </div>
-                <div>
-                  <span className="text-xs leading-[1.45] text-muted-foreground">执行阶段</span>
-                  <b>{stageLabel(a.stage)}</b>
-                  <small>generation {a.generation}</small>
-                </div>
-                <div>
-                  <Badge
-                    value={
-                      a.outcome?.verdict ?? a.result?.verdict ?? 'unknown'
-                    }
-                  />
-                  <small>{a.outcome?.error ?? a.result?.error}</small>
-                </div>
-                <div>
-                  <span className="text-xs leading-[1.45] text-muted-foreground">清理 / 发布</span>
-                  <small>
-                    {a.outcome
-                      ? `${labels[a.outcome.cleanup]} · ${labels[a.outcome.publication]}`
-                      : '等待完成'}
-                  </small>
-                  <small>
-                    {a.finishedAt
-                      ? `完成于 ${time(a.finishedAt)}`
-                      : `租约至 ${time(a.expiresAt)}`}
-                  </small>
-                </div>
-              </div>
-            ))
-          ) : (
-            <Empty>任务尚未分配。</Empty>
-          )}
-        </DiagnosticSection>
-      )}
-      {(!panel || panel === 'events') && (
-        <DiagnosticSection
-          className={panel ? '' : 'overflow-hidden rounded-lg bg-card px-3 py-2.5 shadow-sm'}
-          title={panel ? '运行动态' : `运行动态 · 最近 ${events.length} 条`}
-          embedded={!!panel} data-ui="runtime-events"
-        >
-          <div className={`flex items-center gap-2 border-b border-border pb-2.5 ${panel ? 'flex-wrap' : 'max-[900px]:flex-wrap'}`} data-ui="panel-head">
-            <span className="text-xs text-muted-foreground" data-ui="sub">
-              最近 {events.length} 条 · {streamState}
-            </span>
-            <div className="ml-auto min-w-0" data-ui="right">
-              <Input
-                aria-label="筛选运行动态"
-                placeholder="筛选阶段 / 日志"
-                value={eventSearch}
-                onChange={(e) => setEventSearch(e.target.value)}
-              />
-            </div>
+          <div>
+            <span className="text-xs leading-[1.45] text-muted-foreground">执行阶段</span>
+            <b>{stageLabel(a.stage)}</b>
+            <small>generation {a.generation}</small>
           </div>
-          <div className={panel ? undefined : 'max-h-[380px] overflow-auto'} data-ui="event-list">
-            {events.length ? (
-              events
-                .filter((e) =>
-                  `${e.kind} ${text(e.data)}`
-                    .toLowerCase()
-                    .includes(eventSearch.toLowerCase()),
-                )
-                .map((e) => (
-                  <div
-                    className={`grid gap-3 border-b border-border py-2 text-xs [&_time]:font-mono [&_time]:text-[11px] [&_time]:text-muted-foreground [&_pre]:text-[11px] [&_b]:wrap-anywhere ${panel
-                      ? 'grid-cols-[auto_minmax(0,1fr)] [&_pre]:col-span-full'
-                      : 'grid-cols-[80px_120px_minmax(0,1fr)] px-3 max-sm:grid-cols-[70px_minmax(0,1fr)] max-sm:[&_pre]:col-span-full'}`}
-                    key={e.seq}
-                    data-ui="event"
-                  >
-                    <time>
-                      {new Date(e.at).toLocaleTimeString('zh-CN')}
-                    </time>
-                    <b>
-                      {e.kind === 'stage'
-                        ? stageLabel(text(e.data.stage))
-                        : e.kind}
-                    </b>
-                    <pre>
-                      {e.kind === 'log'
-                        ? text(e.data.text)
-                        : JSON.stringify(e.data, null, 2)}
-                    </pre>
-                  </div>
-                ))
-            ) : (
-              <Empty>暂无运行事件。</Empty>
-            )}
+          <div>
+            <Badge
+              value={
+                a.outcome?.verdict ?? a.result?.verdict ?? 'unknown'
+              }
+            />
+            <small>{a.outcome?.error ?? a.result?.error}</small>
           </div>
-        </DiagnosticSection>
-      )}
-    </>
-  );
+          <div>
+            <span className="text-xs leading-[1.45] text-muted-foreground">清理 / 发布</span>
+            <small>
+              {a.outcome
+                ? `${labels[a.outcome.cleanup]} · ${labels[a.outcome.publication]}`
+                : '等待完成'}
+            </small>
+            <small>
+              {a.finishedAt
+                ? `完成于 ${time(a.finishedAt)}`
+                : `租约至 ${time(a.expiresAt)}`}
+            </small>
+          </div>
+        </div>
+      ))
+    ) : (
+      <Empty>任务尚未分配。</Empty>
+    )}
+  </section>;
+  const published = r.reports.filter(p => p.state === 'published');
+  const execution = attempt ?? r.attempts.find(item => item.attemptId === published.find(p => p.id === currentReportId)?.attemptId) ?? r.attempts.at(-1);
+  const outcome = execution?.outcome;
+  const sections = [
+    { title: '执行环境', fields: [
+      ['Worker', execution?.workerId ?? '等待分配'], ['设备', execution?.deviceId], ['槽位', execution?.slotId],
+      ['执行 ID', execution?.attemptId], ['Generation', execution?.generation],
+      ['分配时间', execution?.assignedAt && time(execution.assignedAt)],
+      ['完成时间', execution?.finishedAt && time(execution.finishedAt)],
+      ['租约到期', execution && !execution.finishedAt && time(execution.expiresAt)],
+      ['设备清理', outcome && labels[outcome.cleanup]], ['报告发布', outcome && labels[outcome.publication]],
+      ['异常', currentReportId && (outcome?.error ?? execution?.result?.error)],
+    ] },
+    { title: '任务来源', fields: [
+      ['任务 ID', r.id], ['项目', r.input.projectId], ['测试套件', r.input.suite], ['用例 ID', r.selection?.caseId],
+      ['场景', r.input.scenario ?? '直接运行'], ['分支', r.input.source?.branch], ['Commit', r.input.commit],
+      ['发起人', r.actor], ['提交时间', time(r.createdAt)], ['来源', r.source?.kind ?? 'manual'],
+      ['配置版本', r.configRevision], ['目录版本', r.catalogId], ['自动策略版本', r.autoPolicyRevision], ['替代任务', r.supersededBy],
+    ] },
+  ];
+  return <section data-ui="run-info diagnostic-section">
+    {sections.map(section => <div key={section.title}>
+      <h3 className="border-b bg-muted/50 px-3 py-1.5">{section.title}</h3>
+      <dl className="grid grid-cols-[minmax(6rem,22%)_1fr] gap-y-1.5 p-3" data-ui="meta-grid">
+        {section.fields.map(([label, value]) => value !== undefined && value !== false && <React.Fragment key={String(label)}>
+          <dt className="text-muted-foreground">{label}</dt><dd className="wrap-anywhere">{value}</dd>
+        </React.Fragment>)}
+      </dl>
+    </div>)}
+    {terminal(r.state) && !published.length && <p className="px-3 py-1 text-muted-foreground">此运行没有已发布的报告。</p>}
+    {currentReportId && published.length > 1 && <div className="flex flex-wrap items-center gap-3 p-3" data-ui="report-switch">
+      <span>执行报告</span>
+      {published.map(report => <Link key={report.id} to="/run-reports/$id" params={{ id: report.id }} aria-current={report.id === currentReportId ? 'page' : undefined}>
+        执行 #{r.attempts.find(item => item.attemptId === report.attemptId)?.number ?? '—'}
+      </Link>)}
+    </div>}
+    {r.input.source?.pipelineUrl && /^https?:/.test(r.input.source.pipelineUrl) &&
+      <a className="inline-block p-3" href={r.input.source.pipelineUrl} target="_blank" rel="noreferrer">GitLab Pipeline ↗</a>}
+  </section>;
 }
 function reportAttemptSearch(search: Record<string, unknown>): { testId?: string; attemptId?: string; planReportId?: string } {
   return {
@@ -1403,6 +1223,7 @@ function redirectLegacyBoard({ search }: { search: { targetId?: string; search?:
 const requestRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/requests/$id',
+  staticData: { splitWorkspace: true },
   component: function RequestPage() {
     const { id } = requestRoute.useParams();
     return <RequestDetail key={id} id={id} />;

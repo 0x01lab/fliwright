@@ -139,7 +139,7 @@ export async function executeCatalogScan(lease: CatalogScanLease, root: string, 
     const git = (args: string[], cwd = directory) => command('git', [...gitOptions, ...args], cwd, gitEnv);
     let commit = lease.scan.commit;
     let head: string | undefined;
-    if (lease.scan.branch && (commit === unresolvedCatalogCommit || lease.push)) {
+    if (lease.scan.branch && (commit === unresolvedCatalogCommit || lease.push || lease.verifyBranch)) {
       const ref = `refs/heads/${lease.scan.branch}`;
       const output = await git(['ls-remote', '--refs', '--', lease.project.repository, ref]);
       const sha = output.split('\n').map(line => line.split('\t')).find(([, name]) => name === ref)?.[0];
@@ -179,6 +179,17 @@ export async function executeCatalogScan(lease: CatalogScanLease, root: string, 
       await git(['checkout', '--detach', commit], checkout);
     }
     if ((await git(['rev-parse', 'HEAD'], checkout)).trim() !== commit) throw new CatalogScanFailure('Checkout identity mismatch');
+    if (lease.verifyBranch) {
+      if (!head) throw new CatalogScanFailure('Branch HEAD unavailable. Check the selected branch.');
+      if (head !== commit) {
+        await git(['fetch', '--no-tags', '--no-write-fetch-head', '--', lease.project.repository, head], checkout);
+        const ancestor = await git(['merge-base', commit, head], checkout).catch(error => {
+          signal.throwIfAborted();
+          throw new CatalogScanFailure('Unable to verify that the requested commit belongs to the selected branch.', { cause: error });
+        });
+        if (ancestor.trim() !== commit) throw new CatalogScanFailure('The requested commit does not belong to the selected branch.');
+      }
+    }
     await secureCatalogCheckout(checkout);
     const project = projectInCheckout(checkout, lease.project.projectPath);
     if (lease.project.install.length) {
@@ -201,7 +212,7 @@ export async function executeCatalogScan(lease: CatalogScanLease, root: string, 
     signal.throwIfAborted();
     await writeFile(join(workspace, 'ready.json'), JSON.stringify({ projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision }), { flag: 'wx', mode: 0o600 });
     incompleteWorkspace = undefined;
-    return { catalog: { ...collected, catalogId: lease.scan.scanId, projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision, createdAt: Date.now(), status: 'ready' }, ...(lease.push && head ? { head } : {}) };
+    return { catalog: { ...collected, catalogId: lease.scan.scanId, projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision, createdAt: Date.now(), status: 'ready' }, ...((lease.push || lease.verifyBranch) && head ? { head } : {}) };
   } finally {
     try {
       if (incompleteWorkspace) {

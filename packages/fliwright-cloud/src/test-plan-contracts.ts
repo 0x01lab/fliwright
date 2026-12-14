@@ -60,6 +60,7 @@ const candidate = z.object({ configurationId: idSchema, build: text });
 export const cycleInputSchema = z.object({
   name: text,
   revision: version,
+  scope: z.enum(['catalog', 'plan']).optional(),
   candidates: z.array(z.union([
     candidate.extend({ catalogId: idSchema }).strict(),
     candidate.extend({ commit: catalogCommitSchema }).strict(),
@@ -67,7 +68,7 @@ export const cycleInputSchema = z.object({
   carryFrom: idSchema.optional(),
   execute: z.boolean().default(false),
 }).strict();
-export const planExecutionSchema = z.object({ checkIds: z.array(idSchema).min(1).max(5000).optional() }).strict();
+export const planExecutionSchema = z.object({ checkIds: z.array(idSchema).min(1).max(205_000).optional() }).strict();
 export const manualResultSchema = z.object({
   checkId: idSchema,
   build: text,

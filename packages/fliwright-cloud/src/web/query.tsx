@@ -53,7 +53,7 @@ export function useResource<T>(path: string, refresh = 0, enabled = true) {
     },
     [client, queryKey],
   );
-  const reload = useCallback(() => { void query.refetch(); }, [query.refetch]);
+  const reload = useCallback(() => query.refetch(), [query.refetch]);
   return {
     data: query.data,
     error: query.error

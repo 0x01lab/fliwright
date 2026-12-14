@@ -3,7 +3,7 @@ import { Alert } from './components/ui/alert.js';
 import { Card } from './components/ui/card.js';
 import { ListCard } from './ListCard.js';
 import { ListTable } from './ListTable.js';
-import { Skeleton } from './components/ui/skeleton.js';
+import { CaseDeckSkeleton, CaseLane, CaseTicketContent, caseTitle, matchesCase } from './CaseDeck.js';
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { matchesProject, ProjectNavigation, projectViewDestination, projectViews, type ProjectView } from './ProjectNavigation.js';
 import type { ProjectDirectory } from './WorkspaceHeader.js';
@@ -183,17 +183,6 @@ function ProjectRow({ project }: { project: Project }) {
   </TableRow>;
 }
 
-/** Mirrors the case deck lanes so the test catalog loads in place instead of shifting the page. */
-function CaseDeckSkeleton() {
-  return <div className="case-deck" aria-busy="true" data-ui="case-deck-skeleton">
-    <span role="status" className="sr-only">正在加载测试目录…</span>
-    {Array.from({ length: 3 }, (_, lane) => <section className="case-lane" key={lane} aria-hidden="true">
-      <header><Skeleton className="size-4 rounded-full" /><Skeleton className="h-3.5 w-28" /><Skeleton className="ml-auto h-5 w-24" /></header>
-      <div className="case-list">{Array.from({ length: 5 }, (_, index) => <Skeleton key={index} className="h-14 rounded-md" />)}</div>
-    </section>)}
-  </div>;
-}
-
 export function Projects({ directory, role, view, createRequested = false, creationHandled }: { directory: ProjectDirectory; role?: string; view?: ProjectView; createRequested?: boolean; creationHandled?: () => void }) {
   const { projectId } = useParams({ strict: false });
   const search = useSearch({ strict: false });
@@ -247,11 +236,6 @@ type CatalogCase = TestCatalog['suites'][number]['cases'][number];
 type CaseDetail = { catalog: TestCatalog; suite: string; item: CatalogCase };
 type ProjectDialog = 'scan' | 'delete' | 'scenario' | null;
 const caseDateTime = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
-
-function caseTitle(item: CatalogCase) {
-  const name = item.titlePath.join(' › ');
-  return item.duplicateIndex > 0 ? `${name}（同名 #${item.duplicateIndex + 1}）` : name;
-}
 
 function CaseTime({ value }: { value: number }) {
   return <time dateTime={new Date(value).toISOString()}>{caseDateTime.format(value)}</time>;
@@ -355,7 +339,10 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   const detailRunsLoaded = Boolean(detailCatalogId && detailRuns?.catalogId === detailCatalogId);
   const detailRun = caseDetail && detailRunsLoaded ? detailRuns?.items.find(run => run.suite === caseDetail.suite && run.caseId === caseDetail.item.caseId) : undefined;
   const isScanning = scans?.some(scan => scan.status === 'queued' || scan.status === 'running') ?? false;
-  const visibleSuites = current?.suites.map(suite => ({ ...suite, cases: suite.cases.filter(item => `${suite.id} ${item.file} ${item.titlePath.join(' ')}`.toLowerCase().includes(filter.toLowerCase())) })).filter(suite => suite.cases.length > 0) ?? [];
+  const query = filter.trim().toLowerCase();
+  const visibleSuites = current?.suites.map(suite => ({
+    ...suite, cases: suite.cases.filter(item => matchesCase(item, suite.id, query)),
+  })).filter(suite => suite.cases.length > 0) ?? [];
   const canScan = role === 'admin' || role === 'operator';
   const canRun = Boolean(status?.ready && current);
   const openScenarioBuilder = () => { setScenarioCatalog(current); setDialog('scenario'); };
@@ -398,20 +385,28 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
               }>项目尚未就绪</WorkspaceWarning>
             </WorkspaceAlertPortal>}
             {!visibleSuites.length && <EmptyState title={filter ? '没有匹配的测试用例' : '这个版本还没有测试用例'} action={filter && <Button variant="ghost" onClick={() => setFilter('')}>清除搜索</Button>} />}
-            {visibleSuites.length>0 && <div ref={caseList} className="case-deck" aria-label="测试用例套件" tabIndex={0} data-scroll-restoration-id={`suites-${project.id}-${current.catalogId}`}>{visibleSuites.map(suite=><section className="case-lane" key={suite.id}><header><FolderGit2/><h2>{suite.id}</h2><Badge variant="secondary">{suite.cases.length}</Badge><Button size="sm" variant="ghost" disabled={!canRun} title={runReason} aria-label={`运行套件 ${suite.id}`} onClick={()=>{setRunCatalog(current);setSelection({suite:suite.id,title:suite.id});}}><Play/>运行套件</Button></header><div className="case-list" tabIndex={0} aria-label={`${suite.id} 用例`} data-scroll-restoration-id={`cases-${current.catalogId}-${suite.id}`}>{suite.cases.map(item=>{
-              const loaded = caseRuns?.catalogId === current.catalogId;
-              const recent = loaded && recentCases.get(JSON.stringify([suite.id, item.caseId]));
-              const title = caseTitle(item);
-              const selected = caseDetail?.catalog.catalogId === current.catalogId && caseDetail.suite === suite.id && caseDetail.item.caseId === item.caseId;
-              return <button type="button" className="case-ticket" key={item.caseId} aria-current={selected ? 'true' : undefined} onClick={event => {
-                caseTrigger.current = event.currentTarget;
-                setCaseDetail({ catalog: current, suite: suite.id, item });
-              }}>
-                <strong title={title}>{title}</strong>
-                <code title={item.file}>{item.file}</code>
-                <span className="case-ticket-status">{recent ? <StatusBadge value={recent.status} /> : loaded ? '未运行' : caseRunError ? '状态未知' : '读取状态中…'}</span>
-              </button>;
-            })}</div></section>)}</div>}
+            {visibleSuites.length > 0 && <div ref={caseList} className="case-deck" aria-label="测试用例套件" tabIndex={0}
+              data-scroll-restoration-id={`suites-${project.id}-${current.catalogId}`}>
+              {visibleSuites.map(suite => <CaseLane key={suite.id} title={suite.id} count={suite.cases.length}
+                scrollId={`cases-${current.catalogId}-${suite.id}`}
+                action={<Button size="sm" variant="ghost" disabled={!canRun} title={runReason} aria-label={`运行套件 ${suite.id}`}
+                  onClick={() => {
+                    setRunCatalog(current);
+                    setSelection({ suite: suite.id, title: suite.id });
+                  }}><Play />运行套件</Button>}>
+                {suite.cases.map(item => {
+                  const loaded = caseRuns?.catalogId === current.catalogId;
+                  const recent = loaded && recentCases.get(JSON.stringify([suite.id, item.caseId]));
+                  const selected = caseDetail?.catalog.catalogId === current.catalogId && caseDetail.suite === suite.id && caseDetail.item.caseId === item.caseId;
+                  return <button type="button" className="case-ticket" key={item.caseId} aria-current={selected ? 'true' : undefined} onClick={event => {
+                    caseTrigger.current = event.currentTarget;
+                    setCaseDetail({ catalog: current, suite: suite.id, item });
+                  }}>
+                    <CaseTicketContent item={item} status={recent ? <StatusBadge value={recent.status} /> : loaded ? '未运行' : caseRunError ? '状态未知' : '读取状态中…'} />
+                  </button>;
+                })}
+              </CaseLane>)}
+            </div>}
           </>}
       </div>
     </WorkspaceSplit> : tab === 'settings' ? <ProjectSettings project={project} editable={role === 'admin'} status={status}

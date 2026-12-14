@@ -98,8 +98,18 @@ it('retains the scanned Git checkout and installed files at their original paths
     expect(oldVersion.catalog.commit).toBe(commit);
     expect(oldVersion.catalog.suites[0]?.cases[0]?.titlePath).toEqual(['retained case']);
     const updated = { ...linked, scan: { ...linked.scan, scanId: 'linked-new', commit: nextCommit } };
-    const newVersion = await executeCatalogScan(updated, catalogs, new AbortController().signal, {}, { checkout: 'worktree' });
+    const newVersion = await executeCatalogScan({ ...updated, verifyBranch: true }, catalogs, new AbortController().signal, {}, { checkout: 'worktree' });
+    expect(newVersion.head).toBe(nextCommit);
     expect(newVersion.catalog.suites[0]?.cases[0]?.titlePath).toEqual(['updated case']);
+    const retry = { ...linked, scan: { ...linked.scan, scanId: 'pinned-retry', commit } };
+    const retried = await executeCatalogScan(retry, catalogs, new AbortController().signal, {}, { checkout: 'worktree' });
+    expect(retried.catalog.commit).toBe(commit);
+    const historical = await executeCatalogScan({ ...retry, verifyBranch: true, scan: { ...retry.scan, scanId: 'historical' } },
+      catalogs, new AbortController().signal, {}, { checkout: 'worktree' });
+    expect(historical).toMatchObject({ head: nextCommit, catalog: { commit } });
+    git(['branch', 'earlier', commit]);
+    await expect(executeCatalogScan({ ...updated, verifyBranch: true, scan: { ...updated.scan, scanId: 'outside-branch', branch: 'earlier' } },
+      catalogs, new AbortController().signal)).rejects.toThrow('does not belong to the selected branch');
     const oldCheckout = join(catalogs, 'projects', 'linked-old', 'checkout');
     const newCheckout = join(catalogs, 'projects', 'linked-new', 'checkout');
     const common = (directory: string) => git(['-C', directory, 'rev-parse', '--path-format=absolute', '--git-common-dir']);

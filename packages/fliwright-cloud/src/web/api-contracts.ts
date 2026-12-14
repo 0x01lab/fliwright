@@ -52,6 +52,7 @@ export interface TestCycle {
   revision: number;
   name: string;
   candidates: CycleCandidate[];
+  checks?: PlannedCheck[];
   resolution: ResolvedCheck[];
   author: string;
   createdAt: number;
