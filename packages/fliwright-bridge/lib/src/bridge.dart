@@ -8,6 +8,7 @@ import 'extensions/app_instance.dart';
 import 'extensions/capture_frame.dart';
 import 'extensions/context.dart';
 import 'extensions/dio_mock_extension.dart';
+import 'extensions/discovery.dart';
 import 'extensions/form_extract.dart';
 import 'extensions/gesture.dart';
 import 'extensions/hive_mock_rule_storage.dart';
@@ -85,6 +86,7 @@ class FliwrightBridge {
 
     GestureExtension.register(_registry);
     InspectExtension.register(_registry);
+    DiscoveryExtension.register(_registry);
     TypeExtension.register(_registry);
     ScrollExtension.register(_registry);
     SettleExtension.register(_registry);

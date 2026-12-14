@@ -1,0 +1,39 @@
+import 'package:fliwright_bridge/fliwright_bridge.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/src/foundation/_features.dart';
+import 'package:flutter/src/widgets/_window.dart';
+
+Future<void> main() async {
+  isWindowingEnabled = true;
+  WidgetsFlutterBinding.ensureInitialized();
+  await FliwrightBridge.init();
+  final first = RegularWindowController(size: const Size(420, 330), title: 'Discovery left');
+  final second = RegularWindowController(size: const Size(620, 450), title: 'Discovery right');
+  runWidget(ViewCollection(views: [
+    RegularWindow(controller: first, child: const _Page('left', 20, 30)),
+    RegularWindow(controller: second, child: const _Page('right', 90, 110)),
+  ]));
+}
+
+class _Page extends StatelessWidget {
+  const _Page(this.name, this.left, this.top);
+
+  final String name;
+  final double left;
+  final double top;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    home: Scaffold(
+      key: ValueKey(name),
+      body: Stack(children: [
+        Positioned(left: left, top: top, width: 120, height: 52,
+          child: GestureDetector(
+            key: ValueKey('$name-control'), behavior: HitTestBehavior.opaque,
+            onTap: () {}, child: ColoredBox(color: name == 'left' ? Colors.blue : Colors.green),
+          ),
+        ),
+      ]),
+    ),
+  );
+}

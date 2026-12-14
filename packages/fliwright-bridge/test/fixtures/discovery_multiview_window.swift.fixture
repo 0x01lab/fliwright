@@ -1,0 +1,13 @@
+import Cocoa
+import FlutterMacOS
+
+class MainFlutterWindow: NSWindow {
+  private let fixtureEngine = FlutterEngine(name: "discovery-fixture", project: nil, allowHeadlessExecution: true)
+
+  override func awakeFromNib() {
+    super.awakeFromNib()
+    fixtureEngine.run(withEntrypoint: nil)
+    RegisterGeneratedPlugins(registry: fixtureEngine)
+    DispatchQueue.main.async { self.orderOut(nil) }
+  }
+}
