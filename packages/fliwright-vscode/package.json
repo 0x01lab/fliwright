@@ -1019,14 +1019,46 @@
           "default": ".fliwright/tests/**/*.test.ts",
           "description": "Workspace glob used to discover Fliwright test files."
         },
-        "fliwright.runner": {
+        "fliwright.testAppStart": {
           "type": "string",
-          "enum": [
-            "vitest",
-            "cli"
-          ],
-          "default": "vitest",
-          "description": "Runner backend used by the VS Code test panel."
+          "scope": "resource",
+          "enum": ["attach", "build-install", "fixture"],
+          "enumDescriptions": ["Reuse the editor's connected Flutter VM Service.", "Build, install and launch Flutter on the selected device.", "Let test fixtures provide the app and handle its cleanup."],
+          "default": "attach",
+          "description": "How Fliwright test runs acquire an app."
+        },
+        "fliwright.testAppFinish": {
+          "type": "string",
+          "scope": "resource",
+          "enum": ["default", "reset-home", "keep-alive", "stop-app"],
+          "enumDescriptions": ["Return an attached app to its home route or stop a managed launch.", "Return to the app's home route and stay connected.", "Stay connected on the final screen.", "Stop the app launched by the build-install workflow."],
+          "default": "default",
+          "description": "Action after a test run. Fixture mode delegates cleanup to the fixture."
+        },
+        "fliwright.testAppHomeRoute": {
+          "type": "string",
+          "scope": "resource",
+          "default": "/",
+          "description": "App route used by the reset-home finish action."
+        },
+        "fliwright.testAppDeviceId": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Device ID for build-install or fixture runs. An empty value uses the device of the connected Flutter debug session when available."
+        },
+        "fliwright.testAppTarget": {
+          "type": "string",
+          "scope": "resource",
+          "default": "",
+          "description": "Flutter entrypoint for build-install runs. An empty value uses lib/main.dart."
+        },
+        "fliwright.testAppFlutterArgs": {
+          "type": "array",
+          "scope": "resource",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Additional arguments to flutter run for build-install runs."
         },
         "fliwright.screenshotMode": {
           "type": "string",

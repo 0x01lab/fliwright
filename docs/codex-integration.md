@@ -236,6 +236,10 @@ npx --no-install fliwright run \
 
 `run --scenario` 会在每次测试 attempt（包括重试）前应用场景。手动 `scenario apply` 适合探索，不能代替测试 attempt 的初始化。
 
+从 VS Code 的 **Tests** 视图运行时，默认复用当前连接，测试结束后回到应用首页。用 `fliwright.testAppHomeRoute` 指定项目首页，用 `fliwright.testAppStart` 和 `fliwright.testAppFinish` 选择构建安装、保留现场或关闭本次启动的应用。需要自行安装和冷启动的用例可把生命周期交给 fixture。[VS Code 配置示例](../packages/fliwright-vscode/README.md#test-app-lifecycle)
+
+终端中的 `fliwright run` 用 `--vm-url` 复用正在运行的 App，结束后保留当前页面。用 `--device-id` 和 `--target` 选择托管构建及启动，用 `--self-managed-app` 让 fixture 自行启动和清理。[Agent 运行策略参考](../.agents/skills/fliwright-cli-workflows/references/run-lifecycle.md)
+
 GitLab Item 验收可复用 `.fliwright/mocks/api/` 的共享响应，只将专属数据放入
 `.fliwright/test-plans/<iid>/mocks/api/`。通过命名场景的 `sources` + `rules` 显式
 组合；覆盖已有 method/endpoint 时写 `replace: true`。认证仍使用 App 自有能力，

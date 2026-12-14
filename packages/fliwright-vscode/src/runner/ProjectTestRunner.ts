@@ -1,25 +1,27 @@
-import { runCommand } from '@fliwright/cli/run';
+import { runCommand, runWithManagedApp, type RunDeps, type RunOptions } from '@fliwright/cli/run';
 import type { RunResult, TestCaseResult } from '../types.js';
 import type { RunParams, TestRunner } from './TestRunner.js';
-import { VitestRunner } from './VitestRunner.js';
 
-/** Apply the editor's runner choice without duplicating CLI execution behavior. */
+/** Run editor test selections through the CLI's project test pipeline. */
 export class ProjectTestRunner implements TestRunner {
-  private readonly vitest = new VitestRunner();
-
-  constructor(private readonly selected: () => 'vitest' | 'cli') {}
-
   async run(params: RunParams): Promise<RunResult> {
-    if (this.selected() === 'vitest') return this.vitest.run(params);
-    const result = await runCommand({
+    const { strategy } = params;
+    const options = {
       cwd: params.workspaceRoot.fsPath,
       testPattern: params.testFile?.fsPath,
       testName: params.testNamePattern,
-      vmUrl: params.vmServiceUrl,
       runsRoot: params.runsRoot,
       signal: params.signal,
       print: false,
-    }, { onTestProgress: params.onTestProgress, onDiagnosticProgress: params.onDiagnosticProgress });
+    } satisfies RunOptions;
+    const deps: RunDeps = { runId: params.runId,
+      onTestProgress: params.onTestProgress, onDiagnosticProgress: params.onDiagnosticProgress };
+    const vmUrl = strategy?.start === 'fixture' ? undefined : params.vmServiceUrl;
+    const result = strategy?.start === 'build-install'
+      ? await runWithManagedApp({ ...options, deviceId: strategy.deviceId, target: strategy.target,
+        flutterArgs: strategy.flutterArgs, keepAppAlive: strategy.finish !== 'stop-app' }, { ...deps, onRetainedApp: params.onRetainedApp })
+      : await runCommand({ ...options, vmUrl, deviceId: strategy?.start === 'fixture' ? strategy.deviceId : undefined,
+        selfManagedApp: true, scenarioMode: 'attach' }, { ...deps, resolveVmUrl: async () => vmUrl ?? null });
     const results: TestCaseResult[] = result.results.map(test => ({ ...test, filePath: test.file }));
     if (!result.passed && !results.some(test => !test.passed && test.status !== 'skipped')) {
       results.push({ name: 'Fliwright run', passed: false, duration: 0,

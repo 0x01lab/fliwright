@@ -15,9 +15,9 @@ const LEVEL_BORDER: Record<string, string> = {
   info: 'border-l-info',
 };
 
-export function LogsTab({ run, selection }: { run: SerializableRun; selection: Selection }): JSX.Element {
-  const [showAll, setShowAll] = useState(false);
-  const scoped = selection.node ? selection.logs : [];
+export function LogsTab({ run, selection }: { run: SerializableRun; selection?: Selection }): JSX.Element {
+  const [showAll, setShowAll] = useState(!!run.viewId);
+  const scoped = selection?.node ? selection.logs : [];
   const logs: FliwrightLogEvent[] = showAll ? run.logs : scoped;
 
   return (
@@ -29,14 +29,14 @@ export function LogsTab({ run, selection }: { run: SerializableRun; selection: S
         </Button>
       </div>
       {run.logsTruncated && showAll ? (
-        <div className="pb-1.5 text-[11px] text-muted-foreground">Showing last {run.logs.length} of {run.logsTotal} log events.</div>
+        <div className="pb-1.5 text-[11px] text-muted-foreground">Showing last {run.logs.length}{run.logsTotal !== undefined && ` of ${run.logsTotal}`} log events.</div>
       ) : null}
 
       <ScrollArea className="flex-1">
         <div className="flex flex-col gap-1 p-1.5">
           {!logs.length ? (
             <div className="text-muted-foreground">
-              {selection.node ? 'No log events for this step.' : 'No logs scoped — toggle “Show all”.'}
+              {showAll ? 'No run log events yet.' : selection?.node ? 'No log events for this step.' : 'No logs scoped — toggle “Show all”.'}
             </div>
           ) : (
             logs.map(l => <LogRow key={l.id} log={l} />)

@@ -159,4 +159,35 @@ describe('FliwrightSession', () => {
 
     expect(session.connectedDriver).toBe(driver);
   });
+
+  it('resets the test app through the same driver and keeps its connection', async () => {
+    const reset = vi.fn();
+    const driver = createDriverStub({ page: { resetToHome: reset } as unknown as FliwrightDriver['page'] });
+    const session = new FliwrightSession({ createDriver: () => driver });
+    try {
+      await session.connect('ws://127.0.0.1:8810/test/ws');
+      const app = session.captureAttachedApp();
+      const previous = session.setRunning('test');
+      await app!.resetToHome('/home');
+      session.finishRunning(previous);
+      expect(reset).toHaveBeenCalledWith({ homeRoute: '/home' });
+      expect(session.state.status).toBe('connected');
+      expect(session.connectedDriver).toBe(driver);
+      expect(driver.dispose).not.toHaveBeenCalled();
+    } finally { await session.disconnect(); session.dispose(); }
+  });
+
+  it('leaves a replacement app alone when the editor reconnects during a test', async () => {
+    const reset = vi.fn();
+    const session = new FliwrightSession({ createDriver: () => createDriverStub({
+      page: { resetToHome: reset } as unknown as FliwrightDriver['page'],
+    }) });
+    try {
+      await session.connect('ws://127.0.0.1:8810/test/ws');
+      const app = session.captureAttachedApp();
+      await session.connect('ws://127.0.0.1:8810/test/ws');
+      await app!.resetToHome('/home');
+      expect(reset).not.toHaveBeenCalled();
+    } finally { await session.disconnect(); session.dispose(); }
+  });
 });

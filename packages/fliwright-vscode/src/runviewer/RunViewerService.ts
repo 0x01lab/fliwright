@@ -47,6 +47,8 @@ export interface LoadedRun {
   parity?: ParityReport;
   hasIosSimulatorLog?: boolean;
   runDir: vscode.Uri;
+  selection?: RunSelection;
+  parentRunDir?: vscode.Uri;
 }
 
 /**
@@ -157,16 +159,17 @@ export class RunViewerService {
   /**
    * Load the selected attempt and its available evidence.
    */
-  async loadRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<LoadedRun | undefined> {
+  async loadRun(runDir: vscode.Uri, selection: RunSelection = {}, evidence: { logs?: FliwrightLogEvent[] } = {}): Promise<LoadedRun | undefined> {
     const resolvedDir = await this.resolveTimelineDir(runDir, selection);
     if (!resolvedDir) return undefined;
     const [parity, simulatorLog, recorded, logs, trace] = await Promise.all([
       loadParityEvidence(resolvedDir), this.simulatorLogStat(resolvedDir), this.loadTimeline(resolvedDir),
-      this.loadLogs(resolvedDir), this.loadRunTrace(resolvedDir),
+      evidence.logs ?? this.loadLogs(resolvedDir), this.loadRunTrace(resolvedDir),
     ]);
     const timeline = recorded ?? await this.loadEvidenceTimeline(resolvedDir, parity, simulatorLog);
     if (!timeline) return undefined;
-    return { timeline, logs, trace, parity, hasIosSimulatorLog: !!simulatorLog, runDir: resolvedDir };
+    return { timeline, logs, trace, parity, hasIosSimulatorLog: !!simulatorLog, runDir: resolvedDir,
+      ...(resolvedDir.toString() !== runDir.toString() ? { parentRunDir: runDir, selection } : {}) };
   }
 
   /**
@@ -298,7 +301,7 @@ export class RunViewerService {
     }
   }
 
-  private async loadManifest(runDir: vscode.Uri): Promise<RunManifest | undefined> {
+  async loadManifest(runDir: vscode.Uri): Promise<RunManifest | undefined> {
     try {
       const buf = await vscode.workspace.fs.readFile(vscode.Uri.joinPath(runDir, 'run.json'));
       const parsed = JSON.parse(Buffer.from(buf).toString('utf8')) as RunManifest;
@@ -327,11 +330,12 @@ export class RunViewerService {
         if (attempts.length) tests.push({ ...test, attempts });
       }
     }
-    const attempts = tests.flatMap((test) => test.attempts
+    if (tests.length !== 1) return undefined;
+    const attempts = tests[0].attempts
       .filter((attempt) => !selection.attemptId || attempt.attemptId === selection.attemptId)
-      .map((attempt) => vscode.Uri.joinPath(runDir, attempt.resultPath, '..')));
-    if (attempts.length !== 1) return undefined;
-    return attempts[0];
+      .sort((a, b) => a.attemptId.localeCompare(b.attemptId, undefined, { numeric: true }));
+    const attempt = attempts.at(-1);
+    return attempt && vscode.Uri.joinPath(runDir, attempt.resultPath, '..');
   }
 
   private async simulatorLogStat(runDir: vscode.Uri): Promise<vscode.FileStat | undefined> {

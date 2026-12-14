@@ -58,6 +58,11 @@ test('increments the counter', async ({ page }) => {
 Run `npx fliwright doctor` when the Flutter VM Service cannot be discovered or
 the bridge does not report its capabilities.
 
+In VS Code, connect Fliwright to the running app and run a case from the
+**Tests** view. The app returns to its configured home route and stays
+connected after the run. Workspace settings also support a managed build and
+install, or a test fixture that owns the app. See the [VS Code test app settings](packages/fliwright-vscode/README.md#test-app-lifecycle).
+
 ## Artifact Storage
 
 Run history defaults to `.fliwright/runs/` inside the project. Reusable healing

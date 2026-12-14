@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { SerializableRun } from '../types.js';
 import type { Selection } from '../artifacts.js';
-import { precedingScreenshot } from '../artifacts.js';
+import { latestScreenshot, precedingScreenshot } from '../artifacts.js';
 import { computeFitScale } from '../fitScale.js';
 
 const CHECKERBOARD: CSSProperties = {
@@ -19,14 +19,17 @@ const CHECKERBOARD: CSSProperties = {
 interface ViewportProps {
   run: SerializableRun;
   selection: Selection | undefined;
+  following?: boolean;
 }
 
 export function Viewport(props: ViewportProps): JSX.Element {
-  const { run, selection } = props;
+  const { run, selection, following } = props;
   const stageRef = useRef<HTMLDivElement>(null);
   const [container, setContainer] = useState({ w: 0, h: 0 });
   const [natural, setNatural] = useState({ w: 0, h: 0 });
-  const fallback = !selection?.screenshotUri && selection?.node ? precedingScreenshot(run, selection.node) : undefined;
+  const fallback = !selection?.screenshotUri
+    ? following ? latestScreenshot(run) : selection?.node ? precedingScreenshot(run, selection.node) : undefined
+    : undefined;
   const imgSrc = selection?.screenshotUri ?? fallback?.uri;
   const evidenceTime = fallback?.time ?? selection?.node?.endedAt ?? selection?.node?.startedAt;
   const [imageError, setImageError] = useState<string>();
@@ -45,7 +48,7 @@ export function Viewport(props: ViewportProps): JSX.Element {
 
   const scale = computeFitScale(container.w, container.h, natural.w, natural.h);
   const route = selection?.node?.route;
-  const emptyHint = viewportEmptyHint(selection?.mode);
+  const emptyHint = run.live ? 'Captured frames appear as the test runs.' : viewportEmptyHint(selection?.mode);
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background">
@@ -73,7 +76,7 @@ export function Viewport(props: ViewportProps): JSX.Element {
         ) : (
           <div className="flex flex-col items-center gap-1.5 text-center text-muted-foreground">
             <div className="text-4xl">📱</div>
-            <div>{imageError === imgSrc && imgSrc ? 'Screenshot unavailable' : 'No screenshot captured for this step'}</div>
+            <div>{imageError === imgSrc && imgSrc ? 'Screenshot unavailable' : run.live ? 'Waiting for a captured frame' : 'No screenshot captured for this step'}</div>
             <div className="text-[11px]">{emptyHint}</div>
           </div>
         )}

@@ -128,6 +128,15 @@ export class VmServiceDebugOutput {
   private buffer = '';
   private latestUrl: string | undefined;
   private debuggerUrl: string | undefined;
+  private launchedDeviceId: string | undefined;
+
+  constructor(private readonly configuredDeviceId?: string) {}
+
+  deviceIdForUrl(url: string): string | undefined {
+    return normalizeVmServiceUrl(url) === this.latestUrl
+      ? this.launchedDeviceId ?? this.configuredDeviceId
+      : undefined;
+  }
 
   get text(): string {
     // Retain the current endpoint even if verbose application output evicts its log line.
@@ -140,6 +149,9 @@ export class VmServiceDebugOutput {
     if (event.type !== 'event') return undefined;
     if (event.event === 'output' && typeof event.body?.output === 'string') {
       return this.append(event.body.output);
+    }
+    if (event.event === 'flutter.appStart' && typeof event.body?.deviceId === 'string') {
+      this.launchedDeviceId = event.body.deviceId.trim() || undefined;
     }
     if (event.event === 'dart.debuggerUris') {
       // Dart-Code exposes the host-accessible address separately for forwarded devices.
@@ -166,6 +178,7 @@ export class VmServiceDebugOutput {
     this.buffer = '';
     this.latestUrl = undefined;
     this.debuggerUrl = undefined;
+    this.launchedDeviceId = undefined;
   }
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { env, Uri, window, workspace } from 'vscode';
@@ -7,6 +7,9 @@ import type { LoadedRun } from '../../src/runviewer/RunViewerService.js';
 import { RunViewerService } from '../../src/runviewer/RunViewerService.js';
 import { ViewerPanel } from '../../src/viewer/ViewerPanel.js';
 import { TestReportService } from '../../src/testing/TestReportService.js';
+import { LiveTestRun } from '../../src/runviewer/LiveTestRun.js';
+import { RunArtifactStore, RunProgressJournal, RunSession, type TimelineData } from '@fliwright/core';
+import type { ViewerInbound } from '../../src/webview/viewer/types.js';
 
 function makeLoadedRun(overrides: Partial<LoadedRun> = {}): LoadedRun {
   return {
@@ -86,18 +89,21 @@ describe('ViewerPanel', () => {
     expect(open).toHaveBeenCalledWith(failed.runDir, failed);
   });
 
-  function createPanel(loaded: LoadedRun | undefined = makeLoadedRun()): {
+  function createPanel(loaded: LoadedRun | undefined = makeLoadedRun(), service = fakeService(loaded)): {
     panel: ViewerPanel;
     getHtml: () => string;
     getPostedMessages: () => unknown[];
     sendMessage: (msg: unknown) => void;
+    close: () => void;
     restore: () => void;
   } {
     const postedMessages: unknown[] = [];
     const messageHandlers: Array<(msg: unknown) => void> = [];
+    let onClose: (() => void) | undefined;
     let html = '';
 
     const mockWebviewPanel = {
+      visible: true,
       webview: {
         cspSource: 'vscode-resource:',
         get html() { return html; },
@@ -114,24 +120,181 @@ describe('ViewerPanel', () => {
           return { dispose() {} };
         },
       },
-      onDidDispose() {
+      onDidDispose(handler: () => void) {
+        onClose = handler;
+        return { dispose() {} };
+      },
+      onDidChangeViewState() {
         return { dispose() {} };
       },
       reveal() {},
-      dispose() {},
+      dispose() { onClose?.(); },
     };
 
     const originalCreate = window.createWebviewPanel;
     (window as any).createWebviewPanel = vi.fn(() => mockWebviewPanel);
 
     return {
-      panel: new ViewerPanel(Uri.file('/extension'), fakeService(loaded)),
+      panel: new ViewerPanel(Uri.file('/extension'), service),
       getHtml: () => html,
       getPostedMessages: () => postedMessages,
       sendMessage: (msg: unknown) => messageHandlers.forEach(h => h(msg)),
+      close: () => mockWebviewPanel.dispose(),
       restore: () => { (window as any).createWebviewPanel = originalCreate; },
     };
   }
+
+  it.each([
+    { target: 'selected test case', pattern: '^shop Checkout / submit$' },
+    { target: 'test file', pattern: undefined },
+  ])('streams an attempt for a $target and replays it in the original panel', async ({ pattern }) => {
+    const root = mkdtempSync(join(tmpdir(), 'fliwright-viewer-live-'));
+    writeFileSync(join(root, 'example.test.ts'), '');
+    const service = new RunViewerService();
+    const { panel, getPostedMessages, sendMessage, close, restore } = createPanel(undefined, service);
+    const controller = new AbortController();
+    const run = new LiveTestRun(root, 'live', {
+      workspace: Uri.file(root), file: Uri.file(join(root, 'example.test.ts')), name: 'Checkout / submit',
+      pattern, recordingOff: false,
+    }, controller);
+    const status = () => (getPostedMessages() as ViewerInbound[]).filter(message => message.type === 'run').at(-1)?.run;
+    const artifactStore = new RunArtifactStore({ runsRoot: root, runId: 'live' });
+    const session = new RunSession({ runId: 'live', testId: 'opaque:task', attemptId: 'attempt-0', testName: 'Checkout / submit',
+      testFile: 'example.test.ts', testPath: ['shop', 'Checkout / submit'] });
+    const journal = new RunProgressJournal(artifactStore, 'opaque:task', 'attempt-0');
+    const directory = artifactStore.attemptDir('opaque:task', 'attempt-0');
+    const stamp = new Date().toISOString();
+    const timeline: TimelineData = { version: 2, runId: 'live', mode: 'test', testName: 'Checkout / submit',
+      status: 'running', startedAt: stamp, nodes: [{ id: 'a', kind: 'action', title: 'Tap submit', startedAt: stamp, status: 'running' }] };
+    try {
+      panel.startTestRun(run);
+      const viewId = status()?.viewId;
+      expect(status()?.live?.phase).toBe('starting');
+      expect(window.createWebviewPanel).toHaveBeenCalledWith('fliwright.traceViewer', expect.stringContaining('Fliwright Run Viewer'),
+        expect.objectContaining({ preserveFocus: true }), expect.any(Object));
+      run.progress({ filePath: join(root, 'other.test.ts'), titlePath: ['shop', 'Checkout / submit'], status: 'running' });
+      run.progress({ filePath: join(root, 'example.test.ts'), titlePath: ['shop', 'Skipped sibling'], status: 'skipped' });
+      run.progress({ filePath: join(root, 'example.test.ts'), titlePath: ['shop', 'Checkout / submit'], status: 'running' });
+      await artifactStore.writeAttemptResult('another-task', 'attempt-0', new RunSession({ runId: 'live', testId: 'another-task',
+        attemptId: 'attempt-0', testName: 'Other test', testFile: 'example.test.ts', testPath: ['Other test'] }).snapshot());
+      await artifactStore.writeAttemptResult('opaque:task', 'attempt-0', session.snapshot());
+      await journal.append(session.snapshot(), timeline);
+      mkdirSync(join(directory, 'logs'), { recursive: true });
+      writeFileSync(join(directory, 'logs', 'events.jsonl'), `${JSON.stringify({ id: 'l1', message: 'Waiting for confirmation' })}\n{"unfinished":`);
+      await vi.waitFor(() => expect(status()?.timeline.nodes[0]?.title).toBe('Tap submit'));
+      expect(status()?.logs.map(log => log.message)).toEqual(['Waiting for confirmation']);
+      expect(status()?.screenshotBaseUrl).toContain('/tests/opaque%3Atask/attempts/attempt-0');
+
+      timeline.nodes[0].artifacts = [{ kind: 'screenshot', path: 'tap.png' }];
+      writeFileSync(join(directory, 'tap.png'), 'fixture frame');
+      await journal.append(session.snapshot(), timeline);
+      await vi.waitFor(() => expect(status()?.timeline.nodes[0]?.artifacts?.[0]?.path).toBe('tap.png'));
+      sendMessage({ type: 'stopRun', runId: 'stale' });
+      expect(controller.signal.aborted).toBe(false);
+
+      writeFileSync(join(directory, 'timeline.json'), JSON.stringify({ ...timeline, status: 'passed', endedAt: stamp,
+        nodes: [{ ...timeline.nodes[0], status: 'passed', endedAt: stamp }] }));
+      run.finish('passed');
+      panel.completeTestRun(run);
+      await vi.waitFor(() => expect(status()?.timeline.status).toBe('passed'));
+      expect(status()?.live).toBeUndefined();
+      expect(status()?.viewId).toBe(viewId);
+      expect(status()?.timeline.nodes[0]?.id).toBe('a');
+      expect(window.createWebviewPanel).toHaveBeenCalledTimes(1);
+      close();
+      panel.openTestRun(run);
+      expect(status()?.timeline.status).toBe('passed');
+    } finally { panel.dispose(); restore(); rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('keeps a focused run active when its panel closes and cancels only the current run', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'fliwright-viewer-cancel-'));
+    const { panel, close, restore, sendMessage, getPostedMessages } = createPanel(undefined, new RunViewerService());
+    const controller = new AbortController();
+    const run = new LiveTestRun(root, 'cancel', { workspace: Uri.file(root), file: Uri.file(join(root, 'check.test.ts')),
+      name: 'Check', pattern: '^Check$', recordingOff: true }, controller);
+    try {
+      panel.startTestRun(run);
+      close();
+      expect(controller.signal.aborted).toBe(false);
+      await panel.openLatest();
+      sendMessage({ type: 'stopRun', runId: 'cancel' });
+      expect(controller.signal.aborted).toBe(true);
+      run.finish('interrupted');
+      panel.completeTestRun(run);
+      await vi.waitFor(() => expect(getPostedMessages()).toContainEqual(expect.objectContaining({
+        type: 'run', run: expect.objectContaining({ timeline: expect.objectContaining({ status: 'interrupted' }) }),
+      })));
+    } finally { panel.dispose(); restore(); rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('follows parallel cases, pins an earlier attempt and reopens that attempt from history', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'fliwright-workspace-viewer-'));
+    const { panel, restore, close, sendMessage, getPostedMessages } = createPanel(undefined, new RunViewerService());
+    const run = new LiveTestRun(root, 'parallel', { workspace: Uri.file(root), name: 'Workspace tests', recordingOff: false }, new AbortController());
+    const store = new RunArtifactStore({ runsRoot: root, runId: run.runId });
+    const shown = () => (getPostedMessages() as ViewerInbound[]).filter(message => message.type === 'run').at(-1)?.run;
+    const progress = (id: string, status: 'queued' | 'running' | 'passed') => run.progress({
+      taskId: id, filePath: `${id}.test.ts`, titlePath: ['suite /', 'same > name'], status,
+    });
+    const write = async (testId: string, attemptId: string, status: 'running' | 'failed' | 'passed') => {
+      const session = new RunSession({ runId: run.runId, testId, attemptId, testName: 'same > name', testFile: `${testId}.test.ts`, testPath: ['suite /', 'same > name'] });
+      const result = session.snapshot({ status, evidenceStatus: 'complete' });
+      await store.writeAttemptResult(testId, attemptId, result);
+      const stamp = new Date().toISOString();
+      const timeline: TimelineData = { version: 2, mode: 'test', runId: run.runId, testName: testId, startedAt: stamp, status,
+        nodes: [{ id: 'shared-node-id', title: `${testId} ${attemptId}`, kind: 'step', startedAt: stamp, status }] };
+      const directory = store.attemptDir(testId, attemptId);
+      writeFileSync(join(directory, 'timeline.json'), JSON.stringify(timeline));
+    };
+    try {
+      panel.startTestRun(run);
+      progress('a', 'queued');
+      progress('b', 'queued');
+      await vi.waitFor(() => expect(shown()?.cases?.tests.map(test => test.status)).toEqual(['queued', 'queued']));
+      progress('a', 'running');
+      await write('a', 'attempt-0', 'running');
+      await vi.waitFor(() => expect(shown()?.cases?.selectedTestId).toBe('a'));
+      progress('b', 'running');
+      await write('b', 'attempt-0', 'running');
+      await vi.waitFor(() => expect(shown()?.cases?.tests.map(test => test.status)).toEqual(['running', 'running']));
+      expect(shown()?.cases?.selectedTestId).toBe('a');
+      await write('a', 'attempt-0', 'failed');
+      await write('a', 'attempt-1', 'running');
+      await vi.waitFor(() => expect(shown()?.cases?.selectedAttemptId).toBe('attempt-1'));
+      const viewId = shown()?.viewId;
+      sendMessage({ type: 'selectTest', viewId, testId: 'a', attemptId: 'attempt-0' });
+      await vi.waitFor(() => expect(shown()?.timeline.nodes[0]?.title).toBe('a attempt-0'));
+      expect(shown()?.live).toBeUndefined();
+      expect(shown()?.cases?.status).toBe('running');
+      expect(shown()?.cases?.tests[0].status).toBe('running');
+      await write('a', 'attempt-1', 'passed');
+      progress('a', 'passed');
+      await vi.waitFor(() => expect(shown()?.cases?.tests[0].status).toBe('passed'));
+      expect(shown()?.cases?.selectedAttemptId).toBe('attempt-0');
+      sendMessage({ type: 'followRun', viewId });
+      await vi.waitFor(() => expect(shown()?.timeline.nodes[0]?.title).toBe('b attempt-0'));
+      expect(shown()?.live).toBeDefined();
+      await write('b', 'attempt-0', 'passed');
+      progress('b', 'passed');
+      // Final task status can differ from an earlier failed attempt.
+      const old = join(store.attemptDir('a', 'attempt-0'), 'result.json');
+      const result = JSON.parse(readFileSync(old, 'utf8'));
+      writeFileSync(old, JSON.stringify({ ...result, testOutcome: 'passed', finalized: true }));
+      await store.writeManifest({ schemaVersion: 1, runId: run.runId, status: 'passed', evidenceStatus: 'complete', tests: [
+        { testId: 'a', attempts: ['attempt-0', 'attempt-1'].map(attemptId => ({ attemptId, resultPath: `tests/a/attempts/${attemptId}/result.json` })) },
+        { testId: 'b', attempts: [{ attemptId: 'attempt-0', resultPath: 'tests/b/attempts/attempt-0/result.json' }] },
+      ] });
+      run.finish('passed');
+      panel.completeTestRun(run);
+      await vi.waitFor(() => expect(shown()?.cases?.status).toBe('passed'));
+      close();
+      await panel.openForRun(run.directory, { testId: 'a', attemptId: 'attempt-0' });
+      await vi.waitFor(() => expect(shown()?.timeline.nodes[0]?.title).toBe('a attempt-0'));
+      expect(shown()?.timeline.status).toBe('failed');
+      expect(shown()?.cases?.tests).toHaveLength(2);
+    } finally { panel.dispose(); restore(); rmSync(root, { recursive: true, force: true }); }
+  });
 
   it('opens the selected attempt’s raw iOS Simulator log in the editor', async () => {
     const loaded = makeLoadedRun({ hasIosSimulatorLog: true });

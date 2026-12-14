@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { FliwrightDriver } from '@fliwright/core';
+import { EndpointLeaseManager, FliwrightDriver } from '@fliwright/core';
 import { riverpodPlugin } from '@fliwright/plugin-riverpod';
 import { resolveProjectConfig } from '@fliwright/cli';
 import type { DeviceConnectionState } from '../types.js';
@@ -10,6 +10,7 @@ export interface FliwrightSessionOptions {
 }
 
 export class FliwrightSession implements vscode.Disposable {
+  private readonly endpointLeases = new EndpointLeaseManager();
   private readonly onDidChangeStateEmitter = new vscode.EventEmitter<DeviceConnectionState>();
   readonly onDidChangeState = this.onDidChangeStateEmitter.event;
 
@@ -31,6 +32,31 @@ export class FliwrightSession implements vscode.Disposable {
 
   get currentUrl(): string | undefined {
     return 'url' in this.stateValue ? this.stateValue.url : undefined;
+  }
+
+  /** Capture the exact driver before a run in case the editor reconnects during execution. */
+  captureAttachedApp(): { url: string; resetToHome(homeRoute: string): Promise<void> } | undefined {
+    const driver = this.driver;
+    const url = this.currentUrl;
+    if (!driver || !url || !isActiveConnectionState(this.stateValue)) return;
+
+    return { url, resetToHome: async homeRoute => {
+      if (this.driver !== driver) return;
+      const lease = await this.endpointLeases.acquire(url, { signal: AbortSignal.timeout(5000) });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        if (this.driver !== driver) return;
+        await lease.run(() => Promise.race([
+          driver.page.resetToHome({ homeRoute }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('App home reset timed out.')), 8000);
+          }),
+        ]));
+      } finally {
+        clearTimeout(timer);
+        await lease.release();
+      }
+    } };
   }
 
   setRunning(label: string): DeviceConnectionState {

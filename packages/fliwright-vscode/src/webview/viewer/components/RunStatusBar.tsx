@@ -34,15 +34,18 @@ const STATUS_VARIANT: Record<string, 'pass' | 'fail' | 'info'> = {
   running: 'info',
 };
 
-export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, onModeChange }: {
+export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, onModeChange, onStop }: {
   run: SerializableRun; onGenerateReport: () => void; generatingReport: boolean;
+  onStop?: () => void;
   mode?: ViewerMode; onModeChange?: (mode: ViewerMode) => void;
 }): JSX.Element {
   const tl = run.timeline;
+  const status = run.cases?.status ?? tl.status;
+  const active = status === 'running';
   let passed = 0;
   let failed = 0;
   let skipped = 0;
-  for (const n of tl.nodes) {
+  for (const n of run.cases?.tests ?? tl.nodes) {
     if (n.status === 'passed') passed++;
     else if (n.status === 'failed') failed++;
     else if (n.status === 'skipped') skipped++;
@@ -52,10 +55,10 @@ export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, on
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-card px-2 py-1">
       <BrandMark className="size-5" />
-      <Badge variant={STATUS_VARIANT[tl.status] ?? 'secondary'} className="normal-case">
-        {statusGlyph(tl.status)} {tl.status}
+      <Badge variant={STATUS_VARIANT[status] ?? 'secondary'} className="normal-case">
+        {active ? '◐ LIVE' : `${statusGlyph(status)} ${status}`}
       </Badge>
-      <span className="min-w-0 truncate text-[13px] font-semibold">{tl.testName}</span>
+      <span className="min-w-0 truncate text-[13px] font-semibold">{run.cases?.name ?? tl.testName}</span>
       <span className="whitespace-nowrap text-[11px] text-muted-foreground">
         {tl.mode}
         {tl.startedAt ? ` · ${stampLabel(tl.startedAt)}` : ''}
@@ -71,13 +74,15 @@ export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, on
         <span className="text-pass">{passed} passed</span>
         <span className="text-fail">{failed} failed</span>
         <span className="text-muted-foreground">{skipped} skipped</span>
+        {run.cases && active && <span className="text-muted-foreground">{run.cases.tests.filter(test => test.status === 'running').length} running</span>}
       </span>
-      <Button variant="secondary" size="sm" className="shrink-0" onClick={onGenerateReport}
-        disabled={generatingReport || tl.status === 'running'}
+      {(run.cases ? active : !!run.live) ? <Button variant="secondary" size="sm" className="shrink-0 text-fail" onClick={onStop}
+        disabled={run.cases?.stopping || run.live?.phase === 'stopping'}>Stop run</Button> : <Button variant="secondary" size="sm" className="shrink-0" onClick={onGenerateReport}
+        disabled={generatingReport || active || !!run.cases && !run.cases.reportAvailable}
         title="Generate an HTML report for all tests in this run">
         <FileText aria-hidden="true" />
         {generatingReport ? 'Generating…' : 'Generate Report'}
-      </Button>
+      </Button>}
     </div>
   );
 }
