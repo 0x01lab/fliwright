@@ -34,8 +34,10 @@ import { createVitestProgressReporter, type TestProgress } from '../VitestProgre
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 
 export interface RunOptions {
-  /** Selected device for a managed launch; used to record a device snapshot. */
+  /** Explicit device for the test worker and the run's device snapshot. */
   deviceId?: string;
+  /** Run without requiring a verified app before the test fixtures start. */
+  selfManagedApp?: boolean;
   /** Explicit tested-build metadata; never inferred from the current checkout. */
   release?: ReleaseMetadata;
   testPattern?: string;
@@ -67,6 +69,8 @@ export interface RunOptions {
 }
 
 export interface RunDeps {
+  /** Unique run ID allocated by an embedding host before execution. */
+  runId?: string;
   resolveVmUrl?: (options: { cliFlag?: string; configUrl?: string; cwd?: string; verify?: boolean }) => Promise<string | null>;
   onVmResolved?: (url: string) => void;
   /** Observe real case starts/results while the subprocess is still running. */
@@ -108,7 +112,8 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
   const timeout = options.timeout ?? config.timeout ?? 30000;
   const screenshot = options.screenshot ?? config.screenshot;
   const recordingMode = shared.recording.mode;
-  const runId = createRunId();
+  const runId = deps.runId ?? createRunId();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(runId)) throw new Error('Invalid Fliwright run ID.');
 
   // The retained owner supplies an endpoint only after each attempt's device
   // preparation. Resolving a cached/bootstrap app here would launch too early.
@@ -123,10 +128,10 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
     cliFlag: options.vmUrl,
     configUrl: config.vmServiceUrl,
     cwd,
-    verify: true,
+    verify: !options.selfManagedApp,
   });
 
-  if (!deferredEndpoint && !vmUrl) {
+  if (!deferredEndpoint && !vmUrl && !options.selfManagedApp) {
     throw new Error(
       'Could not find a running Flutter VM Service.\n\n' +
       '   Start your Flutter app first: flutter run\n' +
@@ -143,6 +148,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
     runsRoot: shared.runsRoot,
   });
   const outputDir = join(runsRoot, runId);
+  if (deps.runId !== undefined) await mkdir(outputDir);
   const reportPath = options.output ? resolve(cwd, options.output) : join(outputDir, 'report.json');
 
   const vitestResult = await runVitest({
@@ -152,6 +158,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
     testName: options.testName,
     caseSelection: options.caseSelection,
     vmUrl: vmUrl ?? undefined,
+    deviceId: options.deviceId,
     cwd,
     timeout,
     screenshot,
@@ -206,6 +213,7 @@ interface RunVitestOptions {
   caseSelection?: import('../catalog.js').CatalogSelection;
   testName?: string;
   vmUrl?: string;
+  deviceId?: string;
   cwd: string;
   timeout: number;
   screenshot: 'file' | 'base64' | 'off';
@@ -310,6 +318,7 @@ export async function runVitest(options: RunVitestOptions): Promise<CliRunResult
       FLIWRIGHT_CONFIG_PATH: writeFliwrightConfigSnapshot(sharedConfig, { projectRoot: options.cwd, cacheRoot: sharedConfig.cacheRoot }),
       FLIWRIGHT_VM_URL: options.vmUrl ?? '',
       FLIWRIGHT_VM_SERVICE_URL: options.vmUrl ?? '',
+      ...(options.deviceId ? { FLIWRIGHT_RUN_DEVICE_ID: options.deviceId } : {}),
       FLIWRIGHT_SCREENSHOT_MODE: options.screenshot,
       FLIWRIGHT_RECORDING_MODE: options.recordingMode ?? 'standard',
       FLIWRIGHT_FAILURE_TIMEOUT_MS: String(options.timeout),

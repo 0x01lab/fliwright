@@ -73,6 +73,7 @@ Read only the reference needed for the current task:
 - Selectors, gestures, navigation, screenshots: [references/selectors.md](references/selectors.md), [references/actions.md](references/actions.md), [references/navigation.md](references/navigation.md), [references/screenshots-snapshots.md](references/screenshots-snapshots.md)
 - UI, request, and HTTP response assertions with `assert.response` and Vitest matchers: [references/assertions.md](references/assertions.md)
 - Forms, AI, mocks, Riverpod state, app capabilities: [references/forms.md](references/forms.md), [references/ai.md](references/ai.md), [references/mocks.md](references/mocks.md), [references/state.md](references/state.md), [references/app-instance.md](references/app-instance.md)
+- Choose an existing VM, a managed build, or a fixture-owned app for VS Code and CLI runs. [Test app lifecycle](../fliwright-cli-workflows/references/run-lifecycle.md)
 - CLI workflow and failure diagnosis: [references/cli.md](references/cli.md), [references/agent-workflow.md](references/agent-workflow.md), [references/troubleshooting.md](references/troubleshooting.md)
 - Human verification, captcha, slider, or WebView/PlatformView overlays: read [references/captcha.md](references/captcha.md) before designing the flow.
 - Exact signatures or copyable templates: [references/api-quick-reference.md](references/api-quick-reference.md), [references/examples.md](references/examples.md), and `examples/*.ts`.
@@ -105,6 +106,11 @@ If unsure which reference applies, open [references/index.md](references/index.m
 ## Project Fixture Extensions
 
 Put reusable app actions and business queries in `.fliwright/support/` with `extendFliwrightTest`; see the [project fixture example](references/test-harness.md#项目级-fixtureextendfliwrighttest). Keep routes, provider names and endpoints in the target project. Keep reusable mock/auth/storage/navigation baselines in [named scenarios](references/scenarios.md), so setup runs before every attempt and retry.
+
+When a cold-start test fixture manages its own installation and launch, let it
+clean up the app instance it created. Choose the fixture-owned run mode so the
+fixture can start without a connected editor app. An ordinary test can borrow
+an existing connection and use its scenario for setup. [App lifecycle options](../fliwright-cli-workflows/references/run-lifecycle.md)
 
 ## Delivering Scripts For GitLab Test Plans
 

@@ -6,6 +6,7 @@ export interface AppSessionOptions {
   cwd?: string;
   vmUrl?: string;
   signal?: AbortSignal;
+  skipProjectConfig?: boolean;
 }
 
 export interface AppSession {
@@ -25,17 +26,17 @@ export async function connectAppSession(
 ): Promise<AppSession> {
   options.signal?.throwIfAborted();
   const cwd = options.cwd ?? process.cwd();
-  const config = await resolveProjectConfig(cwd);
+  const config = options.skipProjectConfig ? undefined : await resolveProjectConfig(cwd);
   const vmServiceUrl = await (deps.resolveVmUrl ?? resolveVmUrl)({
     cliFlag: options.vmUrl,
-    configUrl: config.vmServiceUrl,
+    configUrl: config?.vmServiceUrl,
     cwd,
     verify: false,
   });
   if (!vmServiceUrl) {
     throw new Error('Could not find a running Flutter VM Service. Pass --vm-url or start the app with the Fliwright bridge enabled.');
   }
-  const driver = deps.driverFactory ? await deps.driverFactory() : new FliwrightDriver({ cacheRoot: config.cacheRoot });
+  const driver = deps.driverFactory ? await deps.driverFactory() : new FliwrightDriver({ cacheRoot: config?.cacheRoot });
   const abort = () => { void driver.dispose({ signal: AbortSignal.abort(options.signal?.reason) }).catch(() => {}); };
   options.signal?.addEventListener('abort', abort, { once: true });
   try { await driver.connect(vmServiceUrl); options.signal?.throwIfAborted(); } catch (error) { await driver.dispose().catch(() => {}); throw error; }

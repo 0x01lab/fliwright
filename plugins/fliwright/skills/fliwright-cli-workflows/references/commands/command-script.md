@@ -25,7 +25,8 @@ Use for an app task stored as a TypeScript script, such as data setup or a repea
 
 | JSON field | CLI syntax | Type / values | Required | Schema default | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `deviceId` | `--device-id` | string | no | — | Flutter device id for an owned launch; mutually exclusive with vmUrl. (minLength=1) |
+| `deviceId` | `--device-id` | string | no | — | Explicit script device with the same launch and fixture semantics as run. (minLength=1) |
+| `selfManagedApp` | `--self-managed-app` | boolean | no | — | Let the test fixtures manage the app lifecycle and start without an initial VM Service. |
 | `target` | `--target` | string | no | — | Flutter entrypoint for a managed launch, e.g. lib/main_fliwright.dart. (minLength=1) |
 | `flutterArgs` | `--flutter-args` | array<string> | no | — | Additional flutter launch arguments as an array; repeat the flag or supply a JSON array. |
 | `keepAppAlive` | `--keep-app-alive` | boolean | no | — | Retain the managed app when this command releases its runtime. Does not grant ownership of an attached app. |
@@ -82,6 +83,10 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
     "deviceId": {
       "type": "string",
       "minLength": 1
+    },
+    "selfManagedApp": {
+      "type": "boolean",
+      "description": "Let the test fixtures manage the app lifecycle and start without an initial VM Service."
     },
     "target": {
       "type": "string",

@@ -12,6 +12,28 @@ import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { DeviceDiscovery } from '@fliwright/devices';
+import { executeCli } from '../src/index.js';
+
+it('passes the explicit device to a self-managed test without a bootstrap VM Service', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'fliwright-cli-self-managed-'));
+  const scan = vi.spyOn(DeviceDiscovery.prototype, 'scan').mockResolvedValue({ scannedAt: '2026-12-12T00:00:00Z', devices: [], diagnostics: [] });
+  vi.stubEnv('FLIWRIGHT_RUN_DEVICE_ID', 'environment-device');
+  vi.stubEnv('FLIWRIGHT_VM_URL', '');
+  vi.stubEnv('FLIWRIGHT_VM_SERVICE_URL', '');
+  vi.stubEnv('FLIWRIGHT_RUNTIME_ROOT', join(root, 'runtime'));
+  try {
+    await writeFile(join(root, 'cold.test.mjs'), `import { test, expect } from 'vitest';
+      test('uses the explicit selector', () => expect(process.env.FLIWRIGHT_RUN_DEVICE_ID).toBe('selected-device'));`);
+    const result = await executeCli(['run', '--cwd', root, '--test', 'cold.test.mjs', '--self-managed-app',
+      '--device-id', 'selected-device', '--json']);
+    expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).data).toMatchObject({ passed: true, device: { id: 'selected-device' } });
+  } finally {
+    vi.unstubAllEnvs();
+    scan.mockRestore();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 15000);
 
 it('loads multi-megabyte scenarios by path across CLI, preset, fork and descendant process boundaries', async () => {
   const root = await mkdtemp(join(tmpdir(), 'fliwright-cli-large-config-'));
@@ -62,6 +84,20 @@ async function withIsolatedHome<T>(fn: (home: string) => Promise<T>): Promise<T>
 }
 
 describe('runCommand', () => {
+  it('uses the embedding host run ID for worker artifacts and reserves its directory', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'fliwright-cli-embedded-'));
+    try {
+      const options = { cwd: root, testPattern: 'embedded.test.mjs', runsRoot: join(root, 'runs'), print: false };
+      const deps = { runId: 'editor-focused-run', resolveVmUrl: async () => 'ws://unused' };
+      await writeFile(join(root, 'embedded.test.mjs'), `import { expect, test } from 'vitest';
+        test('uses the reserved ID', () => expect(process.env.FLIWRIGHT_RUN_ID).toBe('editor-focused-run'));`);
+      const result = await runCommand(options, deps);
+      expect(result, result.stderr).toMatchObject({ passed: true, artifacts: { runId: deps.runId } });
+      await expect(runCommand(options, deps)).rejects.toMatchObject({ code: 'EEXIST' });
+      await expect(runCommand(options, { ...deps, runId: '../escape' })).rejects.toThrow('Invalid Fliwright run ID');
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+
   it('persists caller-supplied tested release identity in canonical and exported results even when tests fail', async () => {
     const root = await mkdtemp(join(tmpdir(), 'fliwright-run-release-'));
     try {

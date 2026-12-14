@@ -17,21 +17,24 @@ Use for finite verification and CI. Attach to an app with --vm-url, or launch an
 
 - A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
 - No persistent session required. See usage for finite/session variants.
-- vmUrl and deviceId are mutually exclusive. Without either, configured endpoint resolution/discovery is used.
+- For fixtures that manage their own app, use --self-managed-app. It makes an initial VM Service optional and passes --device-id to the test worker via FLIWRIGHT_RUN_DEVICE_ID. An explicit flag overrides the variable inherited from the calling shell. This mode accepts --vm-url alongside --device-id.
+- Regular attach and managed launch accept either vmUrl or deviceId. Configured endpoint resolution and discovery are used when both are absent.
 - The named --scenario is prepared before each attempt, including retries. Strict startup isolation needs a managed app with waiting bootstrap.
 - With native automation enabled, the supervisor waits for the first selected attempt before launching the app; there is no bootstrap launch or initial VM URL requirement. Static skips cause no app launch. Every managed attempt stops and relaunches the app, including retries and tests without a device layer, then uses its new verified endpoint and VM process binding. Attach and ordinary Flutter managed runs still resolve an initial endpoint. Android emulator native runs require native.tools.apkAnalyzer; the first actual attempt builds/installs one Debug APK and later attempts launch the same verified installation without flutter run. This installed path rejects keepAppAlive. Physical Android and iOS keep the existing launcher. Unconfirmed connection/process cleanup fails the run and quarantines the device; ordinary managed keepAppAlive retains the final app.
 - Device scenario requiredCapabilities are checked before managed launch and Bridge connection, and again on every retry. Native automation must be enabled. Device baseline, permission, media and camera-source mutations remain unimplemented and fail setup before platform work.
 - Native preparation capability failures name only a known capability and its unsupported/unverified/not-ready/missing state. Later attempts remain fenced and retain the original sanitized preparation failure. Check live device.capabilities() and the first failure instead of replaying writes. iOS native.fill.basic and native.fill.unicode remain unverified; an input test file does not establish device support.
 - --timeout is the test timeout in milliseconds; --deadline bounds the whole command, including launch and finalization.
 - --output writes a JSON report; --junit-output writes XML independently. --json cannot be combined with a non-JSON --reporter.
-- Managed apps stop at completion unless keepAppAlive is true. --session does not route run through the connection host.
+- A finite attach run releases its own connection and leaves the app on its final screen. VS Code test actions have their own home-reset setting. For an explicit CLI home reset, use app interact navigate with navigationAction=resetToHome after the run.
+- Managed apps stop by default. keepAppAlive requests detach after a completed run on supported managed launchers. Resolve the live endpoint again before follow-up interaction. --session does not route run through the connection host.
 - Exit 1 means failed tests; exit 3 means runner/environment/finalization failure. Upload artifacts on every CI outcome.
 
 ## Input
 
 | JSON field | CLI syntax | Type / values | Required | Schema default | Meaning |
 | --- | --- | --- | --- | --- | --- |
-| `deviceId` | `--device-id` | string | no | — | Flutter device id for an owned launch; mutually exclusive with vmUrl. (minLength=1) |
+| `deviceId` | `--device-id` | string | no | — | Explicit test device. With selfManagedApp the fixture receives the ID and handles app launch. Otherwise the CLI starts Flutter on the device and vmUrl is mutually exclusive. (minLength=1) |
+| `selfManagedApp` | `--self-managed-app` | boolean | no | — | Let the test fixtures manage the app lifecycle and start without an initial VM Service. |
 | `target` | `--target` | string | no | — | Flutter entrypoint for a managed launch, e.g. lib/main_fliwright.dart. (minLength=1) |
 | `flutterArgs` | `--flutter-args` | array<string> | no | — | Additional flutter launch arguments as an array; repeat the flag or supply a JSON array. |
 | `keepAppAlive` | `--keep-app-alive` | boolean | no | — | Retain the managed app when this command releases its runtime. Does not grant ownership of an attached app. |
@@ -61,10 +64,16 @@ Examples assume a project with Fliwright installed. Replace app-specific keys, s
 fliwright run --vm-url "$VM_URL" --test '.fliwright/tests/**/*.test.ts' --scenario 'logged-in' --junit-output 'artifacts/junit.xml' --runs-root 'artifacts/runs' --deadline '180000' --json
 ```
 
-### Launch a device for a finite run
+### Launch and stop a managed app
 
 ```sh
 fliwright run --device-id 'DEVICE_ID' --target 'lib/main_fliwright.dart' --test '.fliwright/tests/counter.test.ts' --json
+```
+
+### Let a fixture own a cold-start run
+
+```sh
+fliwright run --self-managed-app 'true' --device-id 'DEVICE_ID' --test '.fliwright/tests/startup.test.ts' --json
 ```
 
 ### Record confirmed tested-build metadata
@@ -116,6 +125,10 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
     "deviceId": {
       "type": "string",
       "minLength": 1
+    },
+    "selfManagedApp": {
+      "type": "boolean",
+      "description": "Let the test fixtures manage the app lifecycle and start without an initial VM Service."
     },
     "target": {
       "type": "string",
@@ -258,6 +271,7 @@ Refresh the installed contract with `fliwright schema run --json`. That command 
 ## Related commands
 
 - [doctor](./command-doctor.md) — Check local tooling, configuration and the Flutter automation connection.
+- [app interact](./command-app.interact.md) — Perform one tap, text entry, navigation, wait, drag or extended action.
 - [scenario list](./command-scenario.list.md) — List named scenarios declared in project configuration.
 - [artifacts report](./command-artifacts.report.md) — Generate an offline App release test review report grouped by GitLab Item.
 - [artifacts failures](./command-artifacts.failures.md) — Extract saved assertion failures and runner errors from a run.

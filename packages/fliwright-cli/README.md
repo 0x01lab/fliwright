@@ -57,6 +57,21 @@ Use `schema` to discover commands and `schema <command.path>` to inspect input, 
 - `flow` provides recording-derived flows, test generation, runtime/Figma capture and review reports. Figma's external MCP remains a valid design input.
 - `generate-test` and `tdd validate-spec` work offline. `tdd cycle --file ...` runs one finite CI cycle.
 
+### Test app lifecycle
+
+Use `run --vm-url "$VM_URL"` to borrow an existing app. A finite attach run
+releases its own connection and leaves the app on its final screen unless test
+code navigates elsewhere. Use `--device-id "$DEVICE_ID" --target <entrypoint>`
+for a managed build, install and launch. The managed run stops its launch by
+default. `--keep-app-alive` requests detach after a completed managed run.
+Managed native Android emulator installations require stop and restoration.
+Use `--self-managed-app` when the test fixture owns app preparation and cleanup
+and can start without an initial VM Service.
+
+The VS Code **Tests** view defaults to returning the attached app to its home
+route after execution. Configure the editor's start and finish behavior in
+its workspace settings. [VS Code test app lifecycle](../fliwright-vscode/README.md#test-app-lifecycle)
+
 ## Release test review
 
 Use the [`gitlab-test-plan` Skill](../../.agents/skills/gitlab-test-plan/SKILL.md)
