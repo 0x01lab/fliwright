@@ -1,6 +1,6 @@
 import React, { useState, type ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, CircleCheck, CirclePause, Clock3, Play, TriangleAlert } from 'lucide-react';
 import type { ExecutionSlot, Project } from '@fliwright/cloud-protocol';
 import type { SlotRecoveryStatus, WorkerStatusResponse } from '../catalog-scan-status.js';
 import { Badge } from './components/ui/badge.js';
@@ -101,12 +101,13 @@ export function WorkerHostDetails({ worker, canOperate, projects, onRecoveryRequ
   const componentSegments = countStates(components.map(([, state]) => state), componentStates, componentColors);
   const slotSegments = countStates(slots.map(slot => slot.state), slotStates, slotColors);
 
-  return <div className="grid gap-3 p-4 max-sm:p-3 [&>section]:min-w-0 [&>section]:rounded-lg [&>section]:border [&>section]:bg-card [&>section]:p-3">
+  return <div className="grid min-w-0 divide-y [&>*]:min-w-0 [&>*]:p-3">
     <section aria-label="服务运行状态" className="grid gap-3">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">服务运行状态</h3>
-        {service && <Badge variant={service.status === 'healthy' ? 'secondary' : 'outline'}
-          className={service.status === 'healthy' ? 'bg-pass-bg text-pass-ink' : 'bg-warn-bg text-warn-ink'}>{serviceStatusLabels[service.status]}</Badge>}
+        {service && <Badge variant="secondary"
+          className={service.status === 'healthy' ? 'bg-pass-bg text-pass-ink' : 'bg-warn-bg text-warn-ink'}>
+          {service.status === 'healthy' ? <CircleCheck className="size-3" /> : <TriangleAlert className="size-3" />}{serviceStatusLabels[service.status]}</Badge>}
       </header>
       {service ? <>
         {service.status === 'unreachable' && <p className="text-warn-ink">超过 35 秒未收到服务诊断心跳。</p>}
@@ -127,7 +128,9 @@ export function WorkerHostDetails({ worker, canOperate, projects, onRecoveryRequ
         {process && <div className="grid gap-2 border-t pt-3">
           <WorkerStatusChart title="服务组件" segments={componentSegments} empty="尚未登记服务组件" />
           {components.length > 0 && <ul aria-label="服务组件明细" className="flex min-w-0 flex-wrap gap-1.5">
-            {components.map(([name, state]) => <li key={name} className="min-w-0"><Badge variant={state === 'failed' ? 'destructive' : 'secondary'} className="h-auto max-w-full whitespace-normal wrap-anywhere">{Object.hasOwn(componentNames, name) ? componentNames[name] : name} · {componentStates[state]}</Badge></li>)}
+            {components.map(([name, state]) => <li key={name} className="min-w-0"><Badge variant={state === 'failed' ? 'destructive' : 'secondary'} className="h-auto max-w-full whitespace-normal wrap-anywhere">
+              {state === 'running' ? <Play className="size-3" /> : state === 'failed' ? <TriangleAlert className="size-3" /> : <CirclePause className="size-3" />}
+              {Object.hasOwn(componentNames, name) ? componentNames[name] : name} · {componentStates[state]}</Badge></li>)}
           </ul>}
         </div>}
         <dl className="flex flex-wrap gap-x-4 gap-y-1 border-t pt-2 text-muted-foreground [&>div]:flex [&>div]:flex-wrap [&>div]:gap-x-1">
@@ -143,7 +146,7 @@ export function WorkerHostDetails({ worker, canOperate, projects, onRecoveryRequ
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">设备与槽位</h3>
         {inventory && <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
-          {inventory.stale && <Badge variant="outline" className="bg-warn-bg text-warn-ink">检测已过期</Badge>}
+          {inventory.stale && <Badge variant="secondary" className="bg-warn-bg text-warn-ink"><Clock3 className="size-3" />检测已过期</Badge>}
           <span>最近设备上报 {timestamp(inventory.receivedAt)}</span>
         </div>}
       </header>
@@ -161,7 +164,8 @@ export function WorkerHostDetails({ worker, canOperate, projects, onRecoveryRequ
           return <li key={slot.id} className="space-y-1 rounded-md bg-muted/50 px-3 py-2">
             <div className="flex flex-wrap items-center gap-2">
               <strong className="wrap-anywhere">{slot.id}</strong>
-              <Badge variant={slot.state === 'quarantined' ? 'destructive' : 'secondary'}>{slotStates[slot.state]}</Badge>
+              <Badge variant={slot.state === 'quarantined' ? 'destructive' : 'secondary'}>
+                {slot.state === 'quarantined' ? <TriangleAlert className="size-3" /> : slot.state === 'busy' ? <Play className="size-3" /> : <CircleCheck className="size-3" />}{slotStates[slot.state]}</Badge>
               {canOperate && slot.state === 'quarantined' && <SlotRecoveryAction slot={slot} disabled={!worker.slotRecoveryConnected || recovering} onRequested={onRecoveryRequested} />}
             </div>
             <p className="wrap-anywhere text-muted-foreground" title={slot.deviceId}>{inventory?.devices.find(device => device.id === slot.deviceId)?.name ?? slot.deviceId}{slot.targets.length ? ` · ${slot.targets.map(projectName).join('、')}` : ''} · 代次 {slot.generation}</p>

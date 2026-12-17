@@ -1,5 +1,9 @@
 import { z } from 'zod';
 export const GenerateTestParamsSchema = z.object({
+  from: z.string().min(1).optional(), to: z.string().min(1).optional(),
+  scenario: z.string().min(1).optional(), buildId: z.string().min(1).optional(),
+  mode: z.enum(['blackbox', 'whitebox']).optional(), trustProject: z.boolean().optional(),
+  preview: z.string().min(1).optional(), approve: z.boolean().optional(), reject: z.boolean().optional(),
   source: z.string().optional().describe('Flutter/Dart source code of the page or widget to test'),
   snapshot: z.string().optional().describe('Agent-readable snapshot text from fliwright app snapshot'),
   refs: z.array(z.object({

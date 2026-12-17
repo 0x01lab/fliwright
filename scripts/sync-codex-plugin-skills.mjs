@@ -9,6 +9,7 @@ const targetRoot = path.join(pluginRoot, 'skills');
 const skillNames = [
   'gitlab-test-plan',
   'fliwright-cli-workflows',
+  'fliwright-exploration',
   'fliwright-agent-memory',
   'fliwright-tdd',
   'write-fliwright-mock-rules',

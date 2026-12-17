@@ -2,7 +2,7 @@ import { resolveFliwrightRuntimeRoot } from '@fliwright/core';
 import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,7 @@ export const SESSION_PACKAGE_VERSION: string = JSON.parse(readFileSync(new URL('
 export interface SessionControl { id: string; generation: string; pid: number; version: number; packageVersion: string; socket: string; cwd: string; }
 export function sessionDirectory(cwd: string, id: string): string {
   if (!/^[a-zA-Z0-9-]{1,64}$/.test(id)) throw new CliError('INVALID_INPUT', 'Invalid session ID.', 2);
-  return join(resolveFliwrightRuntimeRoot({ projectRoot: cwd }), 'sessions', id);
+  return join(resolveFliwrightRuntimeRoot({ projectRoot: realpathSync(cwd) }), 'sessions', id);
 }
 export function sessionSocket(cwd: string, id: string): string {
   const hash = createHash('sha256').update(`${resolve(cwd)}:${id}`).digest('hex').slice(0, 24);
@@ -23,7 +23,7 @@ export function sessionSocket(cwd: string, id: string): string {
 export async function readSession(cwd: string, id: string): Promise<SessionControl> {
   try {
     const data = JSON.parse(await readFile(join(sessionDirectory(cwd, id), 'control.json'), 'utf8')) as SessionControl;
-    if (data.version !== SESSION_VERSION || data.packageVersion !== SESSION_PACKAGE_VERSION || data.cwd !== resolve(cwd)) throw new CliError('SESSION_VERSION_MISMATCH', 'Session version/project mismatch. Close and reopen the session.', 4);
+    if (data.version !== SESSION_VERSION || data.packageVersion !== SESSION_PACKAGE_VERSION || data.cwd !== realpathSync(cwd)) throw new CliError('SESSION_VERSION_MISMATCH', 'Session version/project mismatch. Close and reopen the session.', 4);
     return data;
   } catch (error) { if (error instanceof CliError) throw error; throw new CliError('SESSION_UNAVAILABLE', `Session ${id} is unavailable.`, 3); }
 }
@@ -55,7 +55,7 @@ export async function sessionOpenCommand(options: { cwd: string; vmUrl?: string;
   const directory = sessionDirectory(options.cwd, id);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const startup = join(directory, 'startup.json');
-  await writeFile(startup, JSON.stringify({ ...options, cwd: resolve(options.cwd), id }), { mode: 0o600 });
+  await writeFile(startup, JSON.stringify({ ...options, cwd: realpathSync(options.cwd), id }), { mode: 0o600 });
   const child = spawn(process.execPath, [fileURLToPath(new URL('./worker.js', import.meta.url)), startup], { cwd: options.cwd, detached: true, stdio: 'ignore' });
   let spawnError: Error | undefined;
   child.once('error', (error) => { spawnError = error; });
@@ -82,7 +82,7 @@ export async function sessionOpenCommand(options: { cwd: string; vmUrl?: string;
   }
 }
 export async function sessionListCommand(cwd: string) {
-  const root = join(resolveFliwrightRuntimeRoot({ projectRoot: cwd }), 'sessions');
+  const root = join(resolveFliwrightRuntimeRoot({ projectRoot: realpathSync(cwd) }), 'sessions');
   const ids = await readdir(root).catch(() => []);
   return { sessions: await Promise.all(ids.map(async (id) => {
     try { return { sessionId: id, ...await sessionRequest(cwd, id, { type: 'status' }, AbortSignal.timeout(1000)) as object }; }

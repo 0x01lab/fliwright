@@ -78,6 +78,8 @@ declare module 'vitest' {
   interface TaskMeta {
     /** Plain-text description displayed in the Fliwright Cloud case catalog. */
     fliwrightDescription?: string;
+    /** Mobile OS required by this case. Omitted for portable cases. */
+    fliwrightPlatform?: TestPlatform;
   }
 }
 
@@ -171,12 +173,15 @@ export interface FliwrightFixtures {
   logger: FliwrightLogger;
 }
 
-export type FliwrightTest = TestAPI<FliwrightFixtures>;
+export type TestPlatform = 'ios' | 'android';
+export type FliwrightTest = ScenarioEnabledFliwrightTest;
 
 /** Vitest registration API with a named environment selected, including for/each and modifiers. */
-export type ScenarioTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> = TestAPI<TFixtures>;
+export interface ScenarioTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends TestAPI<TFixtures> {
+  platform(platform: TestPlatform): TestAPI<TFixtures>;
+}
 
-export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends TestAPI<TFixtures> {
+export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends ScenarioTest<TFixtures> {
   scenario(name: string): ScenarioTest<TFixtures>;
 }
 
@@ -326,6 +331,12 @@ export function createFliwrightTest(
       let useFailed = false;
       try {
         const scenario = taskScenario(task, resolveConfig());
+        const required = task.meta.fliwrightPlatform;
+        if (required) {
+          const vm = await driver.sendRequest('getVM') as { operatingSystem?: string };
+          const actual = vm?.operatingSystem?.toLowerCase();
+          if (actual !== required) throw new Error(`Test requires ${required}, connected VM reports ${actual || 'unknown platform'}.`);
+        }
         driver.clearDiagnostics?.();
         await verifyTaskNativeBinding(task, driver, requireAttemptContext(task).attemptId, scenario);
         await testContext.run(ctx, async () => {
@@ -513,7 +524,22 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
       setTaskEndpointLease(task, lease);
     }
   };
-  const scenarioTest = withTaskPreparation(test, prepare) as ScenarioEnabledFliwrightTest<TFixtures>;
+  function registration(base: TestAPI<TFixtures>, meta: Partial<import('vitest').TaskMeta> = {}): ScenarioTest<TFixtures> {
+    const registered = withTaskPreparation(base, prepare, meta) as ScenarioTest<TFixtures>;
+    registered.platform = (platform) => {
+      if (platform !== 'ios' && platform !== 'android') throw new Error('Test platform must be ios or android.');
+      // Require the checked driver even when the test body uses only project fixtures.
+      const checked = base.extend({
+        _fliwrightPlatform: [async ({ driver }, use) => {
+          void driver;
+          await use(undefined);
+        }, { auto: true }],
+      }) as unknown as TestAPI<TFixtures>;
+      return withTaskPreparation(checked, prepare, { ...meta, fliwrightPlatform: platform });
+    };
+    return registered;
+  }
+  const scenarioTest = registration(test) as ScenarioEnabledFliwrightTest<TFixtures>;
   scenarioConfigs.set(scenarioTest, resolveConfig);
   nativeProviders.set(scenarioTest, nativeDeviceProvider);
   scenarioTest.scenario = (scenarioName: string): ScenarioTest<TFixtures> => {
@@ -527,7 +553,7 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
     const scenario = new ScenarioResolver(scenarios).resolve(scenarioName);
     // The automatic fixture adds preparation without wrapping the handler, so
     // Vitest still discovers and lazily injects its project fixture dependencies.
-    const prepared = scenarioTest.extend({
+    const prepared = test.extend({
       _fliwrightScenario: [async ({ task, driver, timeline }, use) => {
         const scenarioNode = timeline.recorder.startNode('step', `Scenario: ${scenarioName}`);
         await timeline.recorder.flushProgress();
@@ -547,7 +573,7 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
     }) as unknown as TestAPI<TFixtures>;
     const meta: Partial<import('vitest').TaskMeta> = {};
     Object.assign(meta, { [taskScenarioKey]: scenario });
-    return withTaskPreparation(prepared, prepare, meta);
+    return registration(prepared, meta);
   };
   return scenarioTest;
 }

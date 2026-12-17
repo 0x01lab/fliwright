@@ -29,8 +29,10 @@ only the one linked level-1 document that matches the work; do not preload
   unless backward compatibility is explicitly requested.
 - UI design preference: avoid decorative colored outlines, status edge stripes,
   and colored group underlines. Use spacing, subtle fills, text and icons for
-  hierarchy, status and selection; reserve rings for keyboard focus. See
-  `docs/fliwright-theme.md` for the Cloud visual rules.
+  hierarchy, status and selection. Reserve rings for keyboard focus.
+- For every new or changed Cloud UI, follow the [Cloud layout and theme standard](./docs/fliwright-theme.md).
+  Reuse the full-width workspace and compact, aligned toolbars. Place actions
+  at the level they control and keep repeated information in a shared view.
 - When adding a Cloud feature, review the [existing WebMCP tools](./packages/fliwright-cloud/src/webmcp-contracts.ts)
   and assess whether the feature requires updating an existing tool or adding
   a new one.

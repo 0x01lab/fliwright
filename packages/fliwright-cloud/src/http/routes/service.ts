@@ -21,6 +21,7 @@ export function registerServiceRoutes(app: FastifyInstance, ctx: RouteContext) {
     const token = String(req.headers['x-gitlab-token'] ?? '');
     if (!project.webhookSecretDigest || project.webhookStatus !== 'active' || !equals(digest(token), project.webhookSecretDigest))
       throw new CloudError(401, 'Invalid webhook credential');
+    store.activeProject(id);
     if (req.headers['x-gitlab-event'] !== 'Push Hook') throw new CloudError(400, 'Unsupported GitLab event');
     const deliveryId = z.string().min(1).max(300).parse(req.headers['x-gitlab-event-uuid']);
     const payload = webhookPushSchema.parse(req.body);

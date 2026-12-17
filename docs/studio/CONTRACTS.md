@@ -33,15 +33,21 @@ Product 样例使用 `product`、`/product/:id`、`In stock`、`Returning user`�
 
 **目标契约（PF01、PF05）**：IPC 只适配共享 Runtime，不是 CLI 的必经通道。短命令可在 CLI 进程内完成，长任务由持有会话的 Runtime 管理。CLI 或 Studio 显式连接同一会话时，共用请求去重、任务快照、事件序号、设备租约和取消结果。`explore stop` 对应任务取消，不是终止 Host。用同一固定输入比对 CLI `--json` 与 RPC 的业务结果和错误原因，不强求传输外层相同。
 
-Unix domain socket 承载 JSON-RPC 2.0 控制消息。B01 [v1 样本](../../studio/contracts/ipc-v1.jsonl) 逐行给出请求、成功响应和通知。每行一条 UTF-8 JSON，以 LF 结束，字符串内换行由 JSON 转义。当前单行上限 1 MiB，请求 `id` 为字符串。`host.hello` 协商整数 `protocolVersion: 1` 和字符串数组 `capabilities`，当前返回空数组和进程实例 ID。版本不兼容时返回 `-32001`，仍可本地浏览。任务通知仅用于契约测试，后续调用由 04 等模块接入。帧流走原生预览通道，工件传引用。
+Unix domain socket 承载 JSON-RPC 2.0 控制消息。B01 [v1 样本](../../studio/contracts/ipc-v1.jsonl) 逐行给出请求、成功响应和通知。每行一条 UTF-8 JSON，以 LF 结束，字符串内换行由 JSON 转义。当前单行上限 1 MiB，请求 `id` 为字符串。`host.hello` 协商整数 `protocolVersion: 1` 和字符串数组 `capabilities`，返回请求能力与 Host 支持能力的交集及进程实例 ID。P8 项目窗口需要 `project.open`、`robot`、`map.review`、`map.coverage`、`map.evidence`、`task.replay`、`task.event`。版本不兼容时返回 `-32001`，仍可浏览离线样例。工件传引用，IPC 不传实时画面。
+
+每个连接绑定一个规范化的项目根目录。`project.open` 传绝对 `path` 与 `trusted`，后续请求带 `projectId`。信任前仅可读地图、历史和任务快照。`task.start` 传 `input`（含 `requestKey`、显式 `mode`、`strategy`、具名场景和预算），复用会话时在外层传 `sessionId`。白盒要求当前窗口已信任项目。查询地图和控制任务在外层指定 `mode`，默认为黑盒。首次连接已有任务需 `taskId`，控制同时校验 `runId` 和 `sessionId`。`map.preview` 与 `map.discard` 使用快照的 `contextKey` 和选择的变更 ID，`map.apply` 要求 `previewId` 和显式 `approved: true`。
 
 04 从 `Studio.app/Contents` 定位 `Helpers/node` 与 `Resources/host/dist/main.js`。开发态可使用 `node packages/fliwright-studio-host/dist/main.js --socket "$socket"`。调用方为每次启动分配用户私有目录内的绝对路径，macOS 下不超过 103 字节。Host 监听成功后输出 `Studio Host ready`，业务请求须等握手完成。B01 离线入口不会自动启动 Host。
 
 | 调用 | 返回或通知 | 契约测试 |
 | --- | --- | --- |
 | `host.hello` | 协议版本、可用能力和 Host 实例 ID | 分段读取、连续消息、未知版本、Host 更换 |
-| `project.open` | 项目 ID、信任状态、静态环境摘要 | 未信任时拒绝项目脚本与依赖安装 |
-| `map.snapshot` / `map.inspect` | 地图快照或选中对象详情 | 空图、缺图、版本过期、跨项目回复 |
+| `project.open` | 项目 ID、窗口信任状态 | 未信任时拒绝设备操作和审核写入，环境检查见 B02 |
+| `map.snapshot` | 同一版本的页面、转移、待审项、缺失证据与修订号，Inspector 从本地投影取详情 | 空图、版本过期、跨项目回复 |
+| `map.coverage` | 按构建、模式、范围、场景集合与目录快照分组的本地覆盖和测试结果 | 与 CLI 核对 `basis`、分支明细和 `locallyVerified` |
+| `map.evidence` | 以 `evidenceId` 查询当前工作树和模式下的观察或 Trace | 白盒来源与黑盒隔离 |
+| `task.replay` | 按具名场景回放至 `input.surface`，返回任务快照 | 沿用设备租约、授权、限额和实时复检 |
+| `map.refresh` | 通过显式黑盒 VM 观察得到的新增待审数 | 观察不派发动作，刷新后重取地图 |
 | `map.changes` / `map.diff` / `map.history` | 分开返回待审变化、定义差异及历史来源 | 仅查询，黑盒无白盒派生信息，旧工作树回复丢弃 |
 | `map.preview` | `previewId`、精确选择、依赖、语义和文件 Diff、阻塞原因 | 绑定上下文与项目、Overlay 版本，缺依赖或有冲突禁止应用 |
 | `map.apply` / `map.discard` | 授权应用预览或放弃指定待审项的结果 | 旧预览拒写，重复应用幂等，放弃不改项目或证据 |
@@ -49,7 +55,7 @@ Unix domain socket 承载 JSON-RPC 2.0 控制消息。B01 [v1 样本](../../stud
 | `task.pause` / `task.resume` / `task.cancel` | 受理结果与后续 `task.event` | 按任务能力开启，终态不再派发操作，重复取消不重复清理 |
 | `task.snapshot` | 当前状态、最后序号、可恢复能力和证据引用 | 重连或漏事件后重新对齐，不自动重跑上次动作 |
 
-`task.event` 的建议样本如下。
+P6 的 [Host 适配器](../../packages/fliwright-studio-host/src/projects/runtime.ts) 每 500 ms 查询当前订阅的 worker，以 `kind: snapshot` 合并通知，终态或断开连接时停止查询。查询中断可发出 `resync`。Swift 收到新序号、丢失通知或重连时读取快照，另有 3 秒周期复查。以下为 v1 事件格式样本。
 
 ```json
 {
@@ -67,7 +73,7 @@ Unix domain socket 承载 JSON-RPC 2.0 控制消息。B01 [v1 样本](../../stud
 }
 ```
 
-- 请求 `id` 只匹配一次响应。`taskId` 标识任务，`runId` 区分执行实例。重跑分配新 `runId`。按项目、任务、运行三元组分别递增 `seq`，忽略重复，出现空洞时暂存后续事件并拉取快照，再接续更大的序号。
+- 请求 `id` 只匹配一次响应。`taskId` 标识任务，`runId` 区分执行实例。重跑分配新 `runId`。按项目、任务、运行三元组分别递增 `seq`，忽略重复、乱序与过期运行。通知可跳号，按 worker 快照恢复，禁止从通知重放输入。
 - 任务从 `preparing` 进入 `running` 或 `waiting`，按能力支持 `paused`、`takeover` 和 `finding-review`。终态为 `completed`、`failed`、`cancelled`。接管或重连后先检查租约和现场。Host 丢失上下文时展示中断，等待明确恢复或重跑。
 - JSON-RPC 错误的 `data` 带业务原因、可恢复性和下一步。区分缺少信任、设备占用、场景缺失、路径不完整、版本过期和能力不可用。失败回复不得包含私有设备配置、凭据或 VM URL。
 

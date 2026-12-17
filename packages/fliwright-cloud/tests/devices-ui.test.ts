@@ -102,7 +102,7 @@ async function fill(selector: string, value: string) {
 it('opens the unified list, restores URL filters and navigates to device detail in place', async () => {
   await mount('/devices?platform=android');
   expect(container.querySelector('h1')?.textContent).toBe('设备管理');
-  expect(container.querySelector('a[href="/devices/phone"]')).toBeNull();
+  expect(container.querySelector('a[href^="/devices/phone"]')).toBeNull();
   const filter =
     container.querySelector<HTMLSelectElement>('[aria-label="平台"]')!;
   await act(async () => {
@@ -115,7 +115,7 @@ it('opens the unified list, restores URL filters and navigates to device detail 
   const shell = container.querySelector("header[data-ui~=app-header]");
   await act(async () =>
     container
-      .querySelector<HTMLAnchorElement>('a[href="/devices/phone"]')!
+      .querySelector<HTMLAnchorElement>('a[href="/devices/phone?platform=ios"]')!
       .click(),
   );
   expect(container.querySelector('h1')?.textContent).toBe('iPhone');
@@ -123,11 +123,39 @@ it('opens the unified list, restores URL filters and navigates to device detail 
   expect(container.textContent).toContain('自动同步');
   const breadcrumb = container.querySelector('nav[data-slot="breadcrumb"]')!;
   expect(breadcrumb.querySelector('[aria-current="page"]')?.textContent).toBe('iPhone');
-  const list = breadcrumb.querySelector<HTMLAnchorElement>('a[href="/devices"]')!;
+  const list = breadcrumb.querySelector<HTMLAnchorElement>('a[href="/devices?platform=ios"]')!;
   await act(async () => list.click());
   expect(window.location.pathname).toBe('/devices');
+  expect(window.location.search).toBe('?platform=ios');
   expect(container.querySelector('h1')?.textContent).toBe('设备管理');
 });
+it('searches devices from the shared header and clears the query with the other filters', async () => {
+  await mount('/devices?worker=mac&kind=physical');
+  const search = 'header[data-ui="app-header"] input[aria-label="搜索设备"]';
+  expect(container.querySelectorAll('[aria-label="搜索设备"]')).toHaveLength(1);
+  expect(container.querySelector('.cloud-workspace [aria-label="设备列表"]')).not.toBeNull();
+  await fill(search, 'unmatched');
+  expect(container.textContent).toContain('没有符合筛选条件的设备');
+  expect(container.querySelector('[aria-label="设备统计"]')?.textContent).toContain('0 / 1 台');
+  await fill(search, 'QA');
+  expect(container.querySelector('tbody')?.textContent).toContain('iPhone');
+  expect(new URLSearchParams(window.location.search).get('worker')).toBe('mac');
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="设备筛选"] button')!.click());
+  expect(window.location.search).toBe('');
+  expect(container.querySelector<HTMLInputElement>(search)?.value).toBe('');
+});
+
+it('keeps the selected Worker filter when a registered host has no devices', async () => {
+  const originalFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', vi.fn((url: string, options?: RequestInit) => url === '/api/workers'
+    ? Promise.resolve({ ok: true, json: async () => [{ id: 'empty-host', health: 'healthy', slots: [] }] })
+    : originalFetch(url, options)));
+  await mount('/devices?worker=empty-host');
+  expect(container.querySelector<HTMLSelectElement>('[aria-label="Worker"]')?.value).toBe('empty-host');
+  expect(container.textContent).toContain('没有符合筛选条件的设备');
+  expect(container.textContent).not.toContain('iPhone');
+});
+
 it('ignores unsupported and stale URL filters instead of hiding devices behind all options', async () => {
   await mount('/devices?connection=connected&worker=retired-host');
   expect(container.querySelector('a[href="/devices/phone"]')?.textContent).toBe(
@@ -142,6 +170,8 @@ it('ignores unsupported and stale URL filters instead of hiding devices behind a
 });
 it('saves enrollment and application settings, showing deployment readiness', async () => {
   await mount('/devices/phone');
+  expect(container.querySelector('[aria-label="管理配置"] header button[type="submit"]')).not.toBeNull();
+  expect(container.querySelector('a[href="/workers?q=mac"]')).not.toBeNull();
   await fill('#device-alias', 'QA Phone');
   await fill('#device-slot', 'phone-slot');
   await act(async () =>

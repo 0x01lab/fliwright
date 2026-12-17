@@ -3,6 +3,11 @@ import { watch, readdirSync, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+export function androidAvdDirectory(): string {
+  const userHome = process.env.ANDROID_USER_HOME || join(homedir(), '.android');
+  return process.env.ANDROID_AVD_HOME || join(process.env.ANDROID_EMULATOR_HOME || userHome, 'avd');
+}
+
 /** Native notifications invalidate inventory; callers rescan to obtain normalized state. */
 export function watchDeviceChanges(
   tools: Record<'adb' | 'emulator' | 'xcrun', string>,
@@ -48,7 +53,7 @@ export function watchDeviceChanges(
       watcher.on('error', () => { watcher.close(); directories.delete(path); notify(); });
     } catch { /* Missing directories/tools are retried; periodic scans retain diagnostics. */ }
   };
-  const avds = process.env.ANDROID_AVD_HOME || join(process.env.ANDROID_USER_HOME || join(homedir(), '.android'), 'avd');
+  const avds = androidAvdDirectory();
   const simulators = join(homedir(), 'Library', 'Developer', 'CoreSimulator', 'Devices');
   const syncDirectories = () => {
     watchDirectory(avds, notify);

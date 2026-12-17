@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/vitest"
 path: "packages/fliwright-vitest"
-source_fingerprint: "a3a8564f565a3c44eefac546cdd00ccf30c64f3950627377bac628795f77c6b9"
+source_fingerprint: "8c87da785bd9db9177dd27cbc6475a254bf268dcac22d5f075b63a0e7993040d"
 generated: true
 ---
 
@@ -71,6 +71,7 @@ Adapt the core runtime to Vitest fixtures, hooks, configuration, reporting, and 
 - `ScenarioTest`
 - `script`
 - `test`
+- `TestPlatform`
 
 ## Source Anchors
 

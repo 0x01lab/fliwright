@@ -1,16 +1,23 @@
 import SwiftUI
 
 enum Resource: String, CaseIterable, Identifiable {
-    case map = "App Map", files = "Project Files", tests = "Tests", history = "History", cloud = "Cloud"
+    case map = "App Map", explore = "Explore", changes = "Changes", files = "Project Files", tests = "Tests", history = "History", cloud = "Cloud"
+    case data = "Test Data", devices = "Devices", flows = "Flows"
+    static let workspaces: [Resource] = [.files, .map, .explore, .devices, .data, .flows, .tests, .changes, .history]
     var id: Self { self }
 
     var icon: String {
         switch self {
         case .map: "map"
+        case .explore: "figure.walk"
+        case .changes: "doc.badge.plus"
         case .files: "folder"
         case .tests: "diamond"
         case .history: "clock"
         case .cloud: "cloud"
+        case .data: "cylinder"
+        case .devices: "iphone"
+        case .flows: "point.3.connected.trianglepath.dotted"
         }
     }
 }
@@ -18,22 +25,19 @@ enum Resource: String, CaseIterable, Identifiable {
 struct ProjectInfo {
     let name: String
     let branch: String
-    let group: (MapSurface) -> String
 }
 
 @MainActor @Observable
 final class ProjectShell {
     let project: ProjectInfo
-    let source: any MapSource
+    private(set) var source: any MapSource
     let canvas: any CanvasSurface
-    let snapshot: MapSnapshot
+    private(set) var snapshot: MapSnapshot
     var devices: [String]
     var device: String?
     var resource = Resource.map {
         didSet { if resource != .map { interactionActive = false } }
     }
-    var filter = ""
-    var collapsed: Set<String> = []
     var actions: [MapAction]
     var notice: String?
     var interactionActive = false {
@@ -98,15 +102,14 @@ final class ProjectShell {
         canvas.update(snapshot: snapshot, selection: selection)
     }
 
-    var groups: [(name: String, pages: [MapSurface])] {
-        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = snapshot.surfaces.filter {
-            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) ||
-                project.group($0).localizedCaseInsensitiveContains(query)
-        }
-        let grouped = Dictionary(grouping: matches, by: project.group)
-        var seen = Set<String>()
-        return matches.map(project.group).filter { seen.insert($0).inserted }.map { ($0, grouped[$0] ?? []) }
+    func replaceMap(_ next: ProjectMap) {
+        source = next
+        snapshot = next.snapshot
+        let updated = snapshot.selection(selection.kind, ids: selection.ids)
+        selection = updated.isValid(in: snapshot) ? updated : snapshot.selection(.none)
+        anchor = nil
+        resetInspection()
+        canvas.update(snapshot: snapshot, selection: selection)
     }
 
     var selectedPage: MapSurface? {
@@ -120,15 +123,6 @@ final class ProjectShell {
 
     func selectPage(_ id: String) {
         select(snapshot.selection(.surface, ids: [id]))
-    }
-
-    var selectedPageIDs: Set<String> {
-        get { Set(selection.ids).intersection(snapshot.surfaces.map(\.id)) }
-        set {
-            guard !newValue.isEmpty, newValue != selectedPageIDs else { return }
-            let ids = snapshot.surfaces.map(\.id).filter(newValue.contains)
-            select(snapshot.selection(ids.count == 1 ? .surface : .multiple, ids: ids))
-        }
     }
 
     func select(_ intent: SelectionIntent, reveal: Bool = true) {
@@ -149,10 +143,8 @@ final class ProjectShell {
         resetInspection()
         needsReveal = reveal && selectedPage != nil
         canvas.update(snapshot: snapshot, selection: selection)
-        if let page = selectedPage {
-            collapsed.remove(project.group(page))
-            if !groups.contains(where: { $0.pages.contains(page) }) { filter = "" }
-            if reveal { canvas.perform(.reveal(page.id)) }
+        if reveal, let page = selectedPage {
+            canvas.perform(.reveal(page.id))
         } else if selection.kind == .none {
             if let browsing { canvas.perform(.restore(browsing)) }
             browsing = nil
@@ -215,7 +207,7 @@ final class ProjectShell {
                 if anchor != nil { anchor = nil }
                 return
             }
-            guard selectedPage?.id == value.id else { return }
+            guard selection.ids.first == value.id else { return }
             let visible = value.isVisible ? value : nil
             if anchor != visible { anchor = visible }
         }

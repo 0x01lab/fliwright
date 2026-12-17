@@ -15,6 +15,29 @@
 
 官网可能描述比项目更新的接口；核对版本标记与本地类型，不因示例需要而升级依赖。`test.scenario(name)` 是 Fliwright 扩展，签名以当前 `@fliwright/vitest` 的实现/类型为准，不把它当成 Vitest 原生 API。
 
+## 声明测试平台
+
+通用用例保留 `test(...)` 或 `test.scenario(name)(...)`。依赖 Android 返回键、模拟器传感器或 iOS 专属页面时，在注册阶段声明所需系统。平台值为小写 `android` 或 `ios`。以下片段复用项目的 `test`、`expect` 和 `guest` 场景。
+
+```typescript
+test.platform('ios')('iOS 访客登录方式', async ({ page }) => {
+  await expect(page.getByText('使用 Apple 登录')).toBeVisible();
+});
+
+test.scenario('guest').platform('android').for([
+  { route: '/settings' },
+  { route: '/help' },
+])('Android 从 $route 返回首页', async ({ route }, { page }) => {
+  await page.goto(route);
+  await page.goBack();
+  await expect(page.getByText('首页')).toBeVisible();
+});
+```
+
+- 按 `scenario` → `platform` → Vitest 修饰符的顺序注册。每行参数继承同一个平台。构建环境等附加条件可用 `.platform('android').skipIf(!enabled)`，让平台信息在收集时可见。
+- 运行 `fliwright catalog --json`，核对 `data.suites[].cases[]` 的 `platform`、`disabled` 和标题。用 `--test-name` 按标题分批执行。平台选择依据用例元数据，静态跳过项不参与设备选择。[运行与验收](../../fliwright-cli-workflows/references/run-lifecycle.md#platform-selection)
+- `.platform(...)` 会自动请求 `driver`，并在场景和测试体执行前校验 VM 的系统。特殊冷启动 fixture 若要等 `aroundEach` 安装并启动 App 后才能提供 VM，可在项目共用的测试 options 中合并 `meta.fliwrightPlatform`，例如 `{ meta: { fliwrightPlatform: 'ios' as const } }`。使用 `--self-managed-app` 或编辑器 `fixture` 模式，并在 App 就绪后获取 Fliwright `driver` 完成系统校验。
+
 ## 参数化与场景
 
 同一个行为、相同基线、不同输入使用标准参数化。需要 Fliwright 或项目 fixtures 时优先 `test.for`：第一参数保留完整数据行，第二参数是测试上下文。

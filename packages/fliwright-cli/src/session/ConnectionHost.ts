@@ -1,8 +1,9 @@
 import { TddRuntime } from '@fliwright/tdd';
 import { CommandRegistry, CliError, type CommandContext } from '../CommandRegistry.js';
 import { registerFinite } from '../registry/finite.js';
+import { registerMap } from '../registry/map.js';
 import { registerFlow } from '../registry/flow.js';
-import { connectAppSession, type AppSession, type AppSessionDeps } from '../capabilities/session.js';
+import { connectAppSession, withAppSession, type AppSession, type AppSessionDeps } from '../capabilities/session.js';
 
 /** Owns persistent objects only; run evidence, artifacts and endpoint leases keep their existing owners. */
 export class ConnectionHost {
@@ -18,6 +19,23 @@ export class ConnectionHost {
     return { connected: true };
   }
   async whenIdle(): Promise<void> { await this.queue; }
+  async runRobot(signal: AbortSignal, execute: (driver: AppSession['driver'], isOwned: () => Promise<boolean>) => Promise<void>) {
+    const run = this.queue.then(async () => {
+      signal.throwIfAborted();
+      if (this.closed || this.closing) throw new CliError('SESSION_CLOSED', 'Session is closing.', 4);
+      await this.open(signal);
+      try {
+        await withAppSession({ signal }, ({ driver }, lease) => execute(driver, lease.isOwned), { sessionProvider: async () => this.session! });
+      } finally {
+        if (signal.aborted) {
+          await this.session?.driver.dispose().catch(() => {});
+          this.session = undefined;
+        }
+      }
+    });
+    this.queue = run.catch(() => {});
+    return run;
+  }
   async refreshEndpoint(): Promise<void> {
     const endpoint = this.runtime?.endpoint ?? this.options.vmUrl;
     await this.session?.driver.dispose(); this.session = undefined;
@@ -66,11 +84,12 @@ export class ConnectionHost {
       if (this.closed) throw new CliError('SESSION_CLOSED', 'Session is closed.', 4);
       const registry = new CommandRegistry();
       registerFinite(registry, { app: { sessionProvider: async () => { await this.open(); return this.session!; } } });
+      registerMap(registry, { sessionProvider: async () => { await this.open(); return this.session!; } });
       registerFlow(registry, { sessionProvider: async () => { await this.open(); return this.session!; } });
       const { registerTdd } = await import('../registry/tdd.js');
       registerTdd(registry, this);
       const definition = registry.definitions.get(command);
-      if (!definition || command === 'mock.start' || (!command.startsWith('tdd.') && !command.startsWith('app.') && !command.startsWith('scenario.') && !command.startsWith('mock.') && !command.startsWith('flow.review-'))) throw new CliError('INVALID_INPUT', `Command cannot execute in a connection session: ${command}`, 2);
+      if (!definition || command === 'mock.start' || (command !== 'map.refresh' && !command.startsWith('tdd.') && !command.startsWith('app.') && !command.startsWith('scenario.') && !command.startsWith('mock.') && !command.startsWith('flow.review-'))) throw new CliError('INVALID_INPUT', `Command cannot execute in a connection session: ${command}`, 2);
       const parsed = definition.input.strict().parse(input);
       const result = await definition.execute(parsed, { cwd: this.options.cwd, requestId: context?.requestId ?? 'local', signal: context?.signal ?? new AbortController().signal });
       context?.signal?.throwIfAborted();

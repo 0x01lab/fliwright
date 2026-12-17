@@ -1,7 +1,8 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { selectRunDevice } from '@fliwright/cli/run';
 import { loadWorkspaceProjectConfig } from './WorkspaceProjectConfig.js';
-import { mergeFliwrightConfig, resolveFliwrightPath, resolveFliwrightRuntimeRoot, type ResolvedFliwrightConfig } from '@fliwright/core';
+import { verifyVmServiceEndpoint, mergeFliwrightConfig, resolveFliwrightPath, resolveFliwrightRuntimeRoot, type ResolvedFliwrightConfig } from '@fliwright/core';
 import type { ExtensionConfig } from './types.js';
 import type { TestAppFinish, TestRunStrategy } from './runner/TestRunner.js';
 
@@ -39,16 +40,44 @@ export function loadTestRunStrategy(root: vscode.Uri, connectedDeviceId?: string
 
   const finish = config.get<TestAppFinish | 'default'>('testAppFinish', 'default');
   const homeRoute = config.get<string>('testAppHomeRoute', '/').trim() || '/';
-  if (start === 'build-install') {
-    if (!deviceId) throw new Error('Set Fliwright: Test App Device ID or connect to a tracked Flutter debug session before building the test app.');
-    return {
-      start, finish: finish === 'default' ? 'stop-app' : finish, homeRoute, deviceId,
-      target: config.get<string>('testAppTarget', '').trim() || undefined,
-      flutterArgs: config.get<string[]>('testAppFlutterArgs', []),
-    };
-  }
+  if (start === 'build-install') return managedTestStrategy(config, deviceId);
   if (finish === 'stop-app') throw new Error('Stopping the test app requires the build-install start mode.');
   return { start: 'attach', finish: finish === 'default' ? 'reset-home' : finish, homeRoute };
+}
+
+function managedTestStrategy(config: vscode.WorkspaceConfiguration, deviceId?: string): Extract<TestRunStrategy, { start: 'build-install' }> {
+  if (!deviceId) throw new Error('Set Fliwright: Test App Device ID or connect to a tracked Flutter debug session before building the test app.');
+  const finish = config.get<TestAppFinish | 'default'>('testAppFinish', 'default');
+  return {
+    start: 'build-install', finish: finish === 'default' ? 'stop-app' : finish, deviceId,
+    homeRoute: config.get<string>('testAppHomeRoute', '/').trim() || '/',
+    target: config.get<string>('testAppTarget', '').trim() || undefined,
+    flutterArgs: config.get<string[]>('testAppFlutterArgs', []),
+  };
+}
+
+/** Reuse a matching editor connection before considering a managed launch. */
+export async function platformRunStrategy(root: vscode.Uri, platform: 'ios' | 'android' | undefined,
+  vmUrl: string | undefined, signal: AbortSignal, connectedDeviceId?: string): Promise<TestRunStrategy> {
+  const config = vscode.workspace.getConfiguration('fliwright', root);
+  const start = config.get<TestRunStrategy['start']>('testAppStart', 'attach');
+  if (!platform && (vmUrl || start !== 'attach')) return loadTestRunStrategy(root, connectedDeviceId);
+  if (start === 'attach') {
+    const setting = config.inspect('testAppStart');
+    const explicit = setting?.workspaceFolderValue ?? setting?.workspaceValue ?? setting?.globalValue;
+    if (explicit === 'attach') return loadTestRunStrategy(root);
+    if (vmUrl) {
+      const health = await verifyVmServiceEndpoint({ url: vmUrl, source: 'editor', scope: 'developer-workspace',
+        kind: 'direct-vm', acquiredAt: new Date().toISOString() }, { signal });
+      if (health.status === 'ok' && health.operatingSystem === platform) return loadTestRunStrategy(root);
+    }
+  }
+  const requested = config.get<string>('testAppDeviceId', '').trim() || undefined;
+  const deviceId = await selectRunDevice(platform, requested, signal);
+  if (!deviceId) return loadTestRunStrategy(root);
+  if (start === 'fixture') return { start, deviceId };
+  const strategy = managedTestStrategy(config, deviceId);
+  return start === 'attach' ? { ...strategy, finish: 'stop-app' } : strategy;
 }
 
 /** Resolve shared project settings at each discovery/save boundary, preserving explicit editor globs. */

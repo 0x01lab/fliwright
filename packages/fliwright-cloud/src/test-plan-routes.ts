@@ -52,7 +52,7 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
     browser(request);
     return store.saveRegressionSet(projectId(request), request.body, { id: param(request, 'setId'), revision: revision.parse(readRevision(request)) });
   });
-  app.get(cycles, request => { browser(request); return store.cycles(projectId(request), planId(request)); });
+  app.get(cycles, request => { browser(request); return store.cycles(projectId(request), planId(request), (request.query as { health?: string }).health === 'true'); });
   app.post(`${plans}/:planId/candidate-scans`, (request, reply) => {
     team(request);
     const { commit } = z.object({ commit: catalogCommitSchema }).strict().parse(request.body);
@@ -71,15 +71,26 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
     return reply.code(201).send(store.execute(projectId(request), planId(request), cycleId(request), request.body, who.name, key(request), who.kind === 'ci'));
   });
   app.post(`${cycle}/manual`, (request, reply) => reply.code(201).send(store.recordManual(projectId(request), planId(request), cycleId(request), request.body, browser(request).name, key(request))));
+  app.get(`${cycle}/reports`, request => {
+    browser(request);
+    store.cycle(projectId(request), planId(request), cycleId(request));
+    return store.cycleReports(cycleId(request));
+  });
   app.post(`${cycle}/reports`, (request, reply) => {
     const who = team(request);
     return reply.code(201).send(store.publish(projectId(request), planId(request), cycleId(request), request.body, who.name, key(request), who.kind === 'ci'));
   });
   app.get('/api/plan-reports', (request, reply) => {
     browser(request);
-    const { projectId: scope, targetId, offset, planId: filter } = z.object({ projectId: idSchema.optional(), targetId: idSchema.optional(), planId: idSchema.optional(), offset: z.coerce.number().int().min(0).default(0) }).parse(request.query);
+    const { projectId: scope, targetId, offset, planId: filter, ...filters } = z.object({
+      projectId: idSchema.optional(), targetId: idSchema.optional(), planId: idSchema.optional(),
+      offset: z.coerce.number().int().min(0).default(0),
+      conclusion: z.enum(['passed', 'failed', 'incomplete']).optional(),
+      review: z.enum(['pending', 'accepted', 'deferred', 'rejected']).optional(),
+      since: z.coerce.number().int().nonnegative().optional(), until: z.coerce.number().int().nonnegative().optional(),
+    }).parse(request.query);
     if (targetId) deprecated(reply, '/api/plan-reports?projectId=');
-    return store.listReports(scope ?? targetId, offset, filter);
+    return store.listReports(scope ?? targetId, offset, filter, filters);
   });
   app.get('/api/plan-reports/:reportId', request => { browser(request); return store.report(param(request, 'reportId')); });
   app.post('/api/plan-reports/:reportId/reviews', (request, reply) => reply.code(201).send(

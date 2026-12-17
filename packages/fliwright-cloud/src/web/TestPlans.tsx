@@ -1,27 +1,30 @@
-import React, { useMemo, useRef, useState, type FormEvent } from 'react';
+import React, { useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { Check, ChevronRight, Clock, FileText, Layers, ListChecks, Maximize2, Play, Plus, Repeat, Rocket, Search, Target, X } from 'lucide-react';
+import { ChevronRight, CircleDashed, Clock, FileText, Layers, ListChecks, Maximize2, Play, Plus, Repeat, Rocket, Search, SlidersHorizontal, Target } from 'lucide-react';
 import type { Project, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
-import type { CheckResult, CycleSummary, PlanCycleHealth, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
+import { ReportBadge, ReportSheet, type ReportRow } from './ReportSheet.js';
+import { AttemptEvidence } from './ExecutionReport.js';
+import { reportFileUrl } from './replay-model.js';
+import type { ReportView, CheckResult, CycleSummary, PlanCycleHealth, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
 import { catalogCases, cycleScope, resolvePlanCheck } from '../test-plan-configurations.js';
 import { ScanBranch } from './BranchCatalogCases.js';
 import { api } from './data.js';
 import { useResource } from './query.js';
 import { Badge } from './components/ui/badge.js';
 import { Button } from './components/ui/button.js';
-import { Card } from './components/ui/card.js';
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty.js';
 import { Input } from './components/ui/input.js';
 import { NativeSelect } from './components/ui/native-select.js';
 import { Textarea } from './components/ui/textarea.js';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './components/ui/table.js';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from './components/ui/tabs.js';
-import { Field, PlanError, PlanSection, RegressionSetEditor, TestPlanEditor, kinds, methods } from './TestPlanEditor.js';
-import { plansDestination, reportsDestination, useWorkspaceProjectId } from './ProjectNavigation.js';
+import { Field, PlanBlock, PlanError, PlanSection, RegressionSetEditor, TestPlanEditor, kinds, methods } from './TestPlanEditor.js';
+import { plansDestination, ProjectSectionHeader, reportsDestination, useWorkspaceProjectId } from './ProjectNavigation.js';
+import { ReportListWorkspace } from './ReportListWorkspace.js';
+import { ResultIcon } from './ui.js';
+import { WorkspaceReturn, useWorkspaceReturn } from './WorkspaceReturn.js';
+import { useCloudPageDetails } from './webmcp-page-context.js';
 import { PageBreadcrumb } from './PageBreadcrumb.js';
-import { ListCard } from './ListCard.js';
-import { ListSkeleton, ListTable } from './ListTable.js';
+import { ListTable } from './ListTable.js';
 import { cn } from './lib/utils.js';
 import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
 
@@ -38,53 +41,42 @@ const reportLink = (reportId: string) => ({ to: '/plan-reports/$reportId', param
 /** Cross-project plan directory used when no project is selected. */
 export function AllTestPlans() {
   const plans = useResource<PlanListEntry[]>('/api/test-plans');
-  return <div className="@container grid gap-3">
-    <div className="min-w-0">
-      <h1 className="text-lg font-semibold tracking-tight">测试计划</h1>
-      <p className="text-xs text-muted-foreground" data-ui="lede">浏览各项目的测试计划，点击计划进入所属项目查看轮次与报告。</p>
-    </div>
-    <PlanError error={plans.error} />
-    {!plans.error && <ListCard heading={<h2 className="text-sm">全部计划 {plans.data && <span className="lane-count" title="计划数">{plans.data.length}</span>}</h2>}>
+  return <>
+    <header className="workspace-strip plan-toolbar"><h1>测试计划</h1>
+      {plans.data && <span className="plan-count">{plans.data.length} 项</span>}
+    </header>
+    <div className="@container/plan-directory min-h-0 flex-1 overflow-auto overscroll-contain" data-scroll-restoration-id="all-test-plans">
+      {plans.error && <div className="m-3 flex items-center gap-2" role="alert">
+        <span className="text-destructive">{plans.error}</span><Button variant="ghost" onClick={plans.reload}>重试</Button>
+      </div>}
       <ListTable
         label="全部测试计划"
-        className="min-w-[46rem]"
-        loading={!plans.data}
+        className="plan-table min-w-[19rem]"
+        loading={!plans.data && !plans.error}
         loadingLabel="正在加载测试计划…"
         columns={[
-          { header: '计划', className: 'min-w-52' },
-          { header: '项目', className: 'w-40' },
-          { header: '分支', className: 'hidden w-44 @min-[46rem]:table-cell' },
-          { header: '类型', className: 'w-24' },
-          { header: '验证项', className: 'w-24' },
-          { header: '更新时间', className: 'hidden w-44 @min-[46rem]:table-cell' },
-          { header: <span className="sr-only">查看计划</span>, className: 'w-8', skeletonWidth: 'w-4' },
+          { header: '计划' },
+          { header: '项目', className: 'w-[30%]' },
+          { header: '类型', className: 'plan-kind' },
+          { header: '验证项', className: 'plan-checks' },
+          { header: '更新时间', className: 'plan-updated' },
+          { header: <span className="sr-only">查看计划</span>, className: 'w-8', skeletonWidth: 'w-3' },
         ]}
         items={plans.data ?? []}
-        renderRow={plan => <TableRow key={plan.id} className="relative">
+        renderRow={plan => <TableRow key={plan.id} className="plan-row">
           <TableCell>
-            <Link {...planLink(plan.projectId, plan.id)} className="flex items-center gap-2 font-medium whitespace-normal wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-              <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{plan.name}
+            <Link {...planLink(plan.projectId, plan.id)} className="plan-link" title={plan.branch ? `${plan.name} · ${plan.branch}` : plan.name}>
+              <PlanIdentity plan={plan} />
             </Link>
           </TableCell>
           <TableCell className="text-muted-foreground wrap-anywhere">{plan.projectName}</TableCell>
-          <TableCell className="hidden whitespace-normal text-muted-foreground @min-[46rem]:table-cell">{plan.branch ? <code title={plan.branch} className="wrap-anywhere">{plan.branch}</code> : '—'}</TableCell>
-          <TableCell className="text-muted-foreground">{kinds[plan.kind]}</TableCell>
-          <TableCell className="text-muted-foreground tabular-nums">{plan.checkCount}</TableCell>
-          <TableCell className="hidden whitespace-nowrap text-muted-foreground @min-[46rem]:table-cell">
-            <time dateTime={new Date(plan.createdAt).toISOString()}>{stamp(plan.createdAt)}</time>
-          </TableCell>
-          <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+          <PlanMetadata plan={plan} />
+          <PlanChevron />
         </TableRow>}
-        empty={<Empty>
-          <EmptyHeader>
-            <EmptyMedia><ListChecks aria-hidden="true" /></EmptyMedia>
-            <EmptyTitle>暂无测试计划</EmptyTitle>
-            <EmptyDescription>在项目中创建测试计划后，计划会汇总到这里。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>}
+        empty={!plans.error && <p className="workspace-empty" role="status">暂无测试计划</p>}
       />
-    </ListCard>}
-  </div>;
+    </div>
+  </>;
 }
 
 type PlanSideView = { kind: 'create' } | { kind: 'detail'; planId: string } | { kind: 'regression'; set?: RegressionRevision };
@@ -107,11 +99,12 @@ function planMatchesStatus(plan: PlanListEntry, status: PlanStatusFilter) {
 }
 
 function PlanOutcome({ cycle }: { cycle: PlanCycleHealth }) {
-  const Icon = cycle.conclusion === 'passed' ? Check : cycle.conclusion === 'failed' ? X : Clock;
-  return <span className={cn('inline-flex h-5 max-w-full items-center gap-1 rounded-full px-2 text-[10px] font-medium whitespace-nowrap',
+  return <span className={cn('inline-flex h-5 items-center gap-1 rounded-full px-1.5 text-[10px] font-medium whitespace-nowrap',
     cycle.conclusion === 'passed' ? 'bg-pass-bg text-pass-ink'
       : cycle.conclusion === 'failed' ? 'bg-fail-bg text-fail-ink' : 'bg-warn-bg text-warn-ink')}>
-    <Icon aria-hidden="true" className="size-3 shrink-0" />{conclusions[cycle.conclusion]}
+    {cycle.conclusion === 'incomplete' ? <Clock aria-hidden="true" className="size-3 shrink-0" />
+      : <span aria-hidden="true" className="inline-flex"><ResultIcon status={cycle.conclusion} className="size-3 [&_svg]:size-2" /></span>}
+    {conclusions[cycle.conclusion]}
   </span>;
 }
 
@@ -129,45 +122,68 @@ function CycleTrend({ cycles }: { cycles: PlanCycleHealth[] }) {
   </span>;
 }
 
-function PlanRow({ plan, projectId, selected, showTrend, open }: {
-  plan: PlanListEntry; projectId: string; selected: boolean; showTrend: boolean; open: (element: HTMLElement) => void;
-}) {
+function PlanIdentity({ plan }: { plan: PlanListEntry }) {
   const Icon = planKindIcons[plan.kind];
-  const latest = plan.latestCycle;
-  return <Link {...planLink(projectId, plan.id)} aria-current={selected ? 'true' : undefined}
-    onClick={event => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      open(event.currentTarget);
-    }}
-    className="plan-row">
-    <span className="plan-ident">
-      <span className="plan-icon" aria-hidden="true"><Icon /></span>
-      <span className="plan-text">
-        <span className="plan-name">{plan.name}</span>
-        <span className="plan-branch">{plan.branch ?? '不限分支'}</span>
+  return <>
+    <Icon className="size-3.5 shrink-0 self-start text-muted-foreground" aria-hidden="true" />
+    <span className="grid min-w-0 gap-px">
+      <span className="truncate font-medium">{plan.name}</span>
+      <span className={cn('truncate text-[11px] text-muted-foreground', plan.branch && 'font-mono')}>
+        {plan.branch ?? '不限分支'}
       </span>
+      <span className="plan-compact-meta text-[11px] text-muted-foreground">{kinds[plan.kind]} · {plan.checkCount} 项验证</span>
     </span>
-    <span className="plan-kind"><Badge variant="secondary">{kinds[plan.kind]}</Badge></span>
-    <span className="plan-checks tabular-nums">{plan.checkCount}</span>
-    <span className="plan-recent">
+  </>;
+}
+
+function PlanMetadata({ plan }: { plan: PlanListEntry }) {
+  return <>
+    <TableCell className="plan-kind text-muted-foreground">{kinds[plan.kind]}</TableCell>
+    <TableCell className="plan-checks text-muted-foreground tabular-nums">{plan.checkCount}</TableCell>
+    <TableCell className="plan-updated text-muted-foreground tabular-nums">
+      <time dateTime={new Date(plan.createdAt).toISOString()} title={stamp(plan.createdAt)}>{shortStamp(plan.createdAt)}</time>
+    </TableCell>
+  </>;
+}
+
+function PlanChevron() {
+  return <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>;
+}
+
+function PlanRow({ plan, selected, showTrend, open }: {
+  plan: PlanListEntry; selected: boolean; showTrend: boolean; open: (element: HTMLElement) => void;
+}) {
+  const latest = plan.latestCycle;
+  return <TableRow className="plan-row" data-state={selected ? 'selected' : undefined}>
+    <TableCell>
+      <Link {...planLink(plan.projectId, plan.id)} aria-current={selected ? 'true' : undefined} className="plan-link"
+        title={plan.branch ? `${plan.name} · ${plan.branch}` : plan.name}
+        onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          open(event.currentTarget);
+        }}>
+        <PlanIdentity plan={plan} />
+      </Link>
+    </TableCell>
+    <TableCell className="plan-recent">
       {latest ? <>
         <span className="plan-recent-line">
           <PlanOutcome cycle={latest} />
-          <span className="plan-ratio">{latest.passed}/{latest.total}</span>
+          <span className="text-[11px] text-muted-foreground tabular-nums">{latest.passed}/{latest.total}</span>
         </span>
-        <time dateTime={new Date(latest.createdAt).toISOString()}>{shortStamp(latest.createdAt)}</time>
+        <time className="block text-[11px] text-muted-foreground tabular-nums" dateTime={new Date(latest.createdAt).toISOString()}>{shortStamp(latest.createdAt)}</time>
       </> : <span className="text-muted-foreground">尚未运行</span>}
-    </span>
-    {showTrend && <span className="plan-trend"><CycleTrend cycles={plan.recentCycles ?? []} /></span>}
-    <span className="plan-updated"><time dateTime={new Date(plan.createdAt).toISOString()}>{shortStamp(plan.createdAt)}</time></span>
-    <span className="plan-action"><ChevronRight aria-hidden="true" /></span>
-  </Link>;
+    </TableCell>
+    {showTrend && <TableCell className="plan-trend"><CycleTrend cycles={plan.recentCycles ?? []} /></TableCell>}
+    <PlanMetadata plan={plan} />
+    <PlanChevron />
+  </TableRow>;
 }
 
-export function TestPlans({ projectId }: { projectId: string }) {
-  const plans = useResource<PlanListEntry[]>(`${projectPlans(projectId)}?health=1`);
-  const sets = useResource<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
+export function TestPlans({ projectId, regression }: { projectId: string; regression?: { project: Project; version?: string } }) {
+  const plans = useResource<PlanListEntry[]>(`${projectPlans(projectId)}?health=1`, 0, !regression);
+  const sets = useResource<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`, 0, Boolean(regression));
   const search = useSearch({ strict: false }) as PlanDirectorySearch;
   const navigate = useNavigate();
   const query = typeof search.q === 'string' ? search.q : '';
@@ -177,7 +193,6 @@ export function TestPlans({ projectId }: { projectId: string }) {
     ? search.planStatus as PlanStatusFilter : 'all';
   const [side, setSide] = useState<PlanSideView>();
   const opener = useRef<{ view: PlanSideView; element: HTMLElement }>();
-  const [tab, setTab] = useState<'plans' | 'sets'>('plans');
   const updateSearch = (patch: PlanDirectorySearch) => {
     void navigate({ to: '.', search: (previous: PlanDirectorySearch) => ({ ...previous, ...patch }), replace: true });
   };
@@ -215,118 +230,101 @@ export function TestPlans({ projectId }: { projectId: string }) {
   const secondary = side?.kind === 'detail' ? <TestPlanDetail key={side.planId} projectId={projectId} planId={side.planId} sideClose={closeSide} onSaved={updatePlans} />
     : side?.kind === 'create' ? <TestPlanEditor projectId={projectId} cancel={closeSide} done={saved => { updatePlans(saved); closeSide(); }} />
     : side?.kind === 'regression' ? <React.Fragment key={side.set?.id ?? 'new-set'}>
-      <WorkspacePanelHeader title={side.set ? '编辑回归集' : '新建回归集'} onClose={closeSide} />
+      <WorkspacePanelHeader title={side.set ? '编辑回归集' : '新建回归集'} onClose={closeSide}
+        actions={side.set && <span className="text-xs text-muted-foreground tabular-nums">修订 {side.set.revision}</span>} />
       <div className="min-h-0 flex-1 overflow-auto p-4"><RegressionSetEditor projectId={projectId} set={side.set} cancel={closeSide} done={() => { closeSide(); sets.reload(); }} /></div>
     </React.Fragment> : undefined;
-  return <WorkspaceSplit secondary={secondary}>
-    <PlanError error={plans.error || sets.error} />
-    <Tabs value={tab} onValueChange={value => setTab(value as 'plans' | 'sets')}
-      className="mx-auto w-full max-w-[1240px]">
-      <h1 className="sr-only">测试计划</h1>
-      <Card className="min-w-0 overflow-hidden">
-        <div className="plan-toolbar">
-          <TabsList aria-label="测试计划视图" className="h-7">
-            <TabsTrigger value="plans">测试计划 {plans.data && <span className="lane-count" title="计划数">{plans.data.length}</span>}</TabsTrigger>
-            <TabsTrigger value="sets">回归集 {sets.data && <span className="lane-count" title="回归集数">{sets.data.length}</span>}</TabsTrigger>
-          </TabsList>
-          <div className="plan-actions">
-            {tab === 'plans' && <div className="plan-filters">
-              <label className="plan-search">
-                <Search aria-hidden="true" />
-                <Input type="search" value={query} onChange={event => updateSearch({ q: event.target.value || undefined })}
-                  placeholder="搜索计划或分支…" aria-label="搜索计划或分支" />
-              </label>
-              <label className="plan-filter">
-                <NativeSelect aria-label="筛选计划类型" value={kind}
-                  onChange={event => updateSearch({ planKind: event.target.value === 'all' ? undefined : event.target.value })}>
-                  <option value="all">全部类型</option>
-                  <option value="sprint">迭代</option>
-                  <option value="release">发版</option>
-                  <option value="regression">持续回归</option>
-                </NativeSelect>
-              </label>
-              <label className="plan-filter">
-                <NativeSelect aria-label="筛选计划状态" value={status}
-                  onChange={event => updateSearch({ planStatus: event.target.value === 'all' ? undefined : event.target.value })}>
-                  <option value="all">全部状态</option>
-                  <option value="attention">需要处理</option>
-                  <option value="passed">验证通过</option>
-                  <option value="none">尚未运行</option>
-                </NativeSelect>
-              </label>
-            </div>}
-            <Button variant={tab === 'sets' ? 'secondary' : 'default'}
-              onClick={event => openSide(tab === 'plans' ? { kind: 'create' } : { kind: 'regression' }, event.currentTarget)}>
-              <Plus aria-hidden="true" />{tab === 'plans' ? '新建测试计划' : '新建回归集'}
-            </Button>
-          </div>
-        </div>
-        <TabsContent value="plans" className="mt-0">
-          <div className="plan-list" role="region" aria-label="测试计划列表">
-            <div className="plan-columns" aria-hidden="true">
-              <span className="plan-ident">计划</span>
-              <span className="plan-kind">类型</span>
-              <span className="plan-checks">验证项</span>
-              <span className="plan-recent">最近轮次</span>
-              {hasTrend && <span className="plan-trend">最近 8 次</span>}
-              <span className="plan-updated">更新时间</span>
-              <span className="plan-action" />
-            </div>
-            {!plans.data && !plans.error
-              ? <ListSkeleton rows={6} className="gap-0 p-0" itemClassName="min-h-[52px] border-b border-border px-3.5 last:border-0"
-                loadingLabel="正在加载测试计划…" />
-              : visiblePlans.length
-                ? visiblePlans.map(plan => <PlanRow key={plan.id} plan={plan} projectId={projectId}
-                  selected={side?.kind === 'detail' && side.planId === plan.id} showTrend={hasTrend}
-                  open={element => openSide({ kind: 'detail', planId: plan.id }, element)} />)
-                : <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia><ListChecks aria-hidden="true" /></EmptyMedia>
-                    <EmptyTitle>{plans.data?.length ? '没有匹配的计划' : '暂无测试计划'}</EmptyTitle>
-                    <EmptyDescription>{plans.data?.length ? '调整搜索或筛选条件，或清除全部筛选。' : '创建计划以组织迭代、发版或持续回归的验证范围。'}</EmptyDescription>
-                  </EmptyHeader>
-                  {(plans.data?.length ?? 0) > 0 && <Button variant="secondary"
-                    onClick={() => updateSearch({ q: undefined, planKind: undefined, planStatus: undefined })}>清除筛选</Button>}
-                </Empty>}
-          </div>
-        </TabsContent>
-        <TabsContent value="sets" className="mt-0">
-          <div className="plan-list" role="region" aria-label="回归集列表">
-            <div className="plan-columns" aria-hidden="true">
-              <span className="plan-ident">回归集</span>
-              <span className="set-cases">用例</span>
-              <span className="set-revision">修订</span>
-              <span className="set-action" />
-            </div>
-            {!sets.data && !sets.error
-              ? <ListSkeleton rows={4} className="gap-0 p-0" itemClassName="min-h-[52px] border-b border-border px-3.5 last:border-0"
-                loadingLabel="正在加载回归集…" />
-              : sets.data?.length
-                ? sets.data.map(set => <div className="plan-row" key={set.id}>
-                  <span className="plan-ident">
-                    <span className="plan-icon" aria-hidden="true"><Layers /></span>
-                    <span className="plan-text">
-                      <span className="plan-name">{set.name}</span>
-                      <span className="plan-note">{set.cases.length} 条用例 · 修订 {set.revision}</span>
-                    </span>
-                  </span>
-                  <span className="set-cases tabular-nums text-muted-foreground">{set.cases.length} 条</span>
-                  <span className="set-revision tabular-nums text-muted-foreground">{set.revision}</span>
-                  <span className="set-action"><Button variant="ghost" size="sm"
-                    onClick={event => openSide({ kind: 'regression', set }, event.currentTarget)} aria-label={`编辑 ${set.name}`}>编辑</Button></span>
-                </div>)
-                : <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia><Layers aria-hidden="true" /></EmptyMedia>
-                    <EmptyTitle>暂无回归集</EmptyTitle>
-                    <EmptyDescription>把可重复验证的用例保存为回归集，供后续计划引用。</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>}
-          </div>
-        </TabsContent>
-      </Card>
-    </Tabs>
-  </WorkspaceSplit>;
+  if (regression) return <>
+    <ProjectSectionHeader project={regression.project} view="regression" version={regression.version} count={sets.data?.length}>
+      <Button className="max-[480px]:size-9" title="新建回归集" onClick={event => openSide({ kind: 'regression' }, event.currentTarget)}>
+        <Plus aria-hidden="true" /><span className="max-[480px]:sr-only">新建回归集</span>
+      </Button>
+    </ProjectSectionHeader>
+    <WorkspaceSplit secondary={secondary} secondaryLabel="回归集编辑器" primaryClassName="flex flex-col gap-0 overflow-hidden p-0 max-sm:p-0">
+      <div className="min-h-0 flex-1 overflow-y-auto" data-scroll-restoration-id={`project-${projectId}-regression`}>
+        {sets.error && <div className="m-3 flex items-center gap-2" role="alert">
+          <span className="text-destructive">{sets.error}</span><Button variant="ghost" size="sm" onClick={sets.reload}>重试</Button>
+        </div>}
+        <ListTable label="回归集列表" className="workspace-table asset-list-table min-w-[21rem]" items={sets.data ?? []}
+          loading={!sets.data && !sets.error} loadingRows={4} loadingLabel="正在加载回归集…"
+          columns={[
+            { header: '名称', className: 'min-w-32' }, { header: '用例数', className: 'w-20' },
+            { header: '修订', className: 'w-16' }, { header: <span className="sr-only">操作</span>, className: 'w-16', skeletonWidth: 'w-4' },
+          ]}
+          renderRow={set => <TableRow key={set.id} data-state={side?.kind === 'regression' && side.set?.id === set.id ? 'selected' : undefined}>
+            <TableCell><span className="flex items-center gap-2 font-medium wrap-anywhere"><Layers aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{set.name}</span></TableCell>
+            <TableCell className="text-muted-foreground tabular-nums">{set.cases.length}</TableCell>
+            <TableCell className="text-muted-foreground tabular-nums">{set.revision}</TableCell>
+            <TableCell className="text-right"><Button size="sm" variant="ghost" className="pointer-coarse:min-h-9" aria-label={`编辑 ${set.name}`}
+              onClick={event => openSide({ kind: 'regression', set }, event.currentTarget)}>编辑</Button></TableCell>
+          </TableRow>}
+          empty={sets.data && <p className="workspace-empty" role="status">暂无回归集。将常用用例保存为回归集，供测试计划引用。</p>}
+        />
+      </div>
+    </WorkspaceSplit>
+  </>;
+  return <section className="plan-directory flex min-h-0 flex-1 flex-col" aria-label="测试计划">
+    <header className="workspace-strip plan-toolbar" data-side-open={side ? '' : undefined}>
+      <div className="flex items-center gap-2">
+        <h1>测试计划</h1>
+        {plans.data && <span className="plan-count">
+          {visiblePlans.length === plans.data.length ? visiblePlans.length : `${visiblePlans.length} / ${plans.data.length}`} 项
+        </span>}
+      </div>
+      <div className="plan-filters">
+        <label className="plan-search">
+          <Search aria-hidden="true" />
+          <Input type="search" value={query} onChange={event => updateSearch({ q: event.target.value || undefined })}
+            placeholder="搜索计划或分支…" aria-label="搜索计划或分支" />
+        </label>
+        <NativeSelect aria-label="筛选计划类型" value={kind}
+          onChange={event => updateSearch({ planKind: event.target.value === 'all' ? undefined : event.target.value })}>
+          <option value="all">全部类型</option>
+          <option value="sprint">迭代</option>
+          <option value="release">发版</option>
+          <option value="regression">持续回归</option>
+        </NativeSelect>
+        <NativeSelect aria-label="筛选计划状态" value={status}
+          onChange={event => updateSearch({ planStatus: event.target.value === 'all' ? undefined : event.target.value })}>
+          <option value="all">全部状态</option>
+          <option value="attention">需要处理</option>
+          <option value="passed">验证通过</option>
+          <option value="none">尚未运行</option>
+        </NativeSelect>
+      </div>
+      <Button className="plan-create" onClick={event => openSide({ kind: 'create' }, event.currentTarget)}>
+        <Plus aria-hidden="true" />新建测试计划
+      </Button>
+    </header>
+    <WorkspaceSplit secondary={secondary} primaryClassName="block overflow-hidden p-0 max-sm:p-0">
+      <div className="@container/plan-directory h-full overflow-auto overscroll-contain" role="region" aria-label="测试计划列表"
+        data-scroll-restoration-id={`project-${projectId}-plans`}>
+        {plans.error && <div className="m-3 flex items-center gap-2" role="alert">
+          <span className="text-destructive">{plans.error}</span><Button variant="ghost" onClick={plans.reload}>重试</Button>
+        </div>}
+        <ListTable label="计划及轮次" className="plan-table min-w-[19rem]"
+          items={visiblePlans} loading={!plans.data && !plans.error} loadingLabel="正在加载测试计划…"
+          columns={[
+            { header: '计划' },
+            { header: '最近轮次', className: 'plan-recent' },
+            ...(hasTrend ? [{ header: '最近 8 次', className: 'plan-trend' }] : []),
+            { header: '类型', className: 'plan-kind' },
+            { header: '验证项', className: 'plan-checks' },
+            { header: '更新时间', className: 'plan-updated' },
+            { header: <span className="sr-only">查看计划</span>, className: 'w-8', skeletonWidth: 'w-3' },
+          ]}
+          renderRow={plan => <PlanRow key={plan.id} plan={plan}
+            selected={side?.kind === 'detail' && side.planId === plan.id} showTrend={hasTrend}
+            open={element => openSide({ kind: 'detail', planId: plan.id }, element)} />}
+          empty={!plans.error && <div className="workspace-empty flex flex-wrap items-center gap-2">
+            <p role="status">{plans.data?.length ? '没有匹配的计划' : '暂无测试计划'}</p>
+            {Boolean(plans.data?.length) && <Button variant="ghost" size="sm"
+              onClick={() => updateSearch({ q: undefined, planKind: undefined, planStatus: undefined })}>清除筛选</Button>}
+          </div>}
+        />
+      </div>
+    </WorkspaceSplit>
+  </section>;
 }
 
 function PlanBranchDirectory({ projectId, branch, onSyncing }: { projectId: string; branch: string; onSyncing: (syncing: boolean) => void }) {
@@ -334,7 +332,7 @@ function PlanBranchDirectory({ projectId, branch, onSyncing }: { projectId: stri
   const { data, error, reload } = useResource<TestCatalog[]>(`/api/projects/${projectId}/catalogs`);
   const user = useResource<{ role: string }>('/api/me');
   const catalog = data?.find(item => item.status === 'ready' && item.branch === branch && item.configRevision === project.data?.configRevision);
-  return <section aria-label="分支测试用例"><PlanSection title="分支测试用例">
+  return <section aria-label="分支测试用例"><PlanBlock title="分支测试用例">
     <code className="wrap-anywhere">{branch}</code>
     <PlanError error={project.error || error || user.error} />
     {(project.error || error) && <Button type="button" variant="secondary" className="w-fit" onClick={() => { project.reload(); reload(); }}>重新读取目录</Button>}
@@ -342,7 +340,7 @@ function PlanBranchDirectory({ projectId, branch, onSyncing }: { projectId: stri
         <ScanBranch projectId={projectId} branch={branch} role={user.data?.role} reload={reload} hasCatalog={Boolean(catalog)} onSyncing={onSyncing} />
         {catalog && <DirectoryCases key={catalog.catalogId} catalog={catalog} />}
       </> : !project.error && !error && <p role="status">正在读取测试目录…</p>}
-  </PlanSection></section>;
+  </PlanBlock></section>;
 }
 
 function DirectoryCases({ catalog }: { catalog: TestCatalog }) {
@@ -453,7 +451,7 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
     finally { setBusy(false); }
   }
   return <form onSubmit={submit}>
-    <PlanSection title={needsCatalog ? '运行测试' : '开启人工验证'}>
+    <PlanBlock title={needsCatalog ? '运行测试' : '开启人工验证'}>
       {catalogLoading && <p role="status" className="text-muted-foreground">正在读取候选版本…</p>}
       <PlanError error={catalogProblem || user.error} />
       {catalogProblem && <Button type="button" variant="secondary" className="w-fit" onClick={() => { project.reload(); reload(); }}>重新读取候选版本</Button>}
@@ -472,7 +470,7 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
           const catalog = selectedCatalogs.get(config.id);
           const label = [config.name, config.environment, config.scenario].filter(Boolean).join(' · ');
           if (!requiredCatalogs.has(config.id)) return <li key={config.id}>
-            <fieldset className="grid gap-2 rounded border border-border p-2 @min-[28rem]:grid-cols-2" disabled={busy}>
+            <fieldset className="grid gap-2 border-t pt-2 @min-[28rem]:grid-cols-2" disabled={busy}>
               <legend className="px-1">{label} · 人工验证</legend>
               <Field label="候选提交（完整 Git SHA）"><Input required pattern="[a-fA-F0-9]{40}" value={manualCommits[config.id] ?? ''}
                 onChange={event => setManualCommits({ ...manualCommits, [config.id]: event.target.value.trim() })} /></Field>
@@ -524,13 +522,15 @@ function CycleForm({ projectId, plan, cycles, cancel }: { projectId: string; pla
         <Button type="submit" disabled={busy || syncing || !configurations.length || Boolean(catalogProblem) || missingCatalogs.length > 0 || (execute && needsCatalog && !runnableCount)}>{busy ? '正在提交…' : submitLabel}</Button>
         <Button type="button" variant="secondary" onClick={cancel} disabled={busy}>取消</Button>
       </div>
-    </PlanSection>
+    </PlanBlock>
   </form>;
 }
 
 export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { projectId: string; planId: string; sideClose?: () => void; onSaved?: (saved: PlanRevision) => void }) {
   const { data: plan, error, update } = useResource<PlanRevision>(`${projectPlans(projectId)}/${planId}`);
-  const cycles = useResource<Array<Omit<TestCycle, 'resolution' | 'checks'>>>(`${projectPlans(projectId)}/${planId}/cycles`);
+  const cycles = useResource<Array<TestCycle & { counts?: CycleSummary['counts']; conclusion?: keyof typeof conclusions; reports?: CycleReport[] }>>(`${projectPlans(projectId)}/${planId}/cycles?health=true`, 5000);
+  const { data: project } = useResource<Project>(`/api/projects/${projectId}`);
+  const archived = project?.archivedAt !== undefined;
   const [mode, setMode] = useState<'edit' | 'cycle' | 'promote'>();
   const [showCases, setShowCases] = useState(false);
   const [syncingCases, setSyncingCases] = useState(false);
@@ -539,7 +539,7 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
   const canAutomate = Boolean(plan && cycleScope(plan).requiredCatalogs.size);
   function closeEditor() {
     setMode(undefined);
-    if (!sideClose) requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
+    requestAnimationFrame(() => editButton.current?.focus({ preventScroll: true }));
   }
   const editor = mode === 'edit' && plan ? <TestPlanEditor projectId={projectId} plan={plan} cancel={closeEditor} done={saved => {
     update(saved);
@@ -552,21 +552,21 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
     <PlanError error={error || cycles.error} />
     {!plan && !error && <p role="status">正在加载计划…</p>}
     {plan && <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight wrap-anywhere">{plan.name}</h1>
-          <p className="text-xs text-muted-foreground" data-ui="lede">
+          <h1 className="text-sm font-semibold wrap-anywhere">{plan.name}</h1>
+          <p className="mt-1 text-xs text-muted-foreground wrap-anywhere" data-ui="lede">
             {kinds[plan.kind]} · 修订 {plan.revision} · 分支 {plan.branch ?? '不限'} · {plan.checks.length} 项验证 · {plan.author} · 更新于 {stamp(plan.createdAt)}
           </p>
         </div>
         {!mode && <div className="flex flex-wrap gap-2">
           {plan.branch && <Button variant="secondary" aria-expanded={showCases} disabled={syncingCases} onClick={() => setShowCases(!showCases)}>{showCases ? '收起测试用例' : '查看测试用例'}</Button>}
           <Button ref={editButton} variant={plan.checks.length || plan.branch ? 'secondary' : 'default'} disabled={syncingCases} onClick={() => setMode('edit')}>{plan.checks.length || plan.branch ? '编辑计划' : '添加用例'}</Button>
-          {(plan.branch || plan.checks.length > 0) && <Button disabled={syncingCases} onClick={() => setMode('cycle')}>{canAutomate ? '运行测试' : '开启人工验证'}</Button>}
+          {(plan.branch || plan.checks.length > 0) && <Button disabled={syncingCases || archived} onClick={() => setMode('cycle')}>{canAutomate ? '运行测试' : '开启人工验证'}</Button>}
         </div>}
       </div>
       {!mode && showCases && plan.branch && <PlanBranchDirectory key={plan.branch} projectId={projectId} branch={plan.branch} onSyncing={setSyncingCases} />}
-      {mode === 'promote' && <PlanSection title="从计划保存回归集">
+      {mode === 'promote' && <PlanBlock title="从计划保存回归集">
         <fieldset className="grid gap-1"><legend className="text-muted-foreground">选择可重复验证的用例</legend>
           {plan.cases.map(entry => <label className="flex items-start gap-2" key={entry.caseKey}>
             <input className="mt-1" type="checkbox" checked={regressionCases.has(entry.caseKey)} onChange={event => {
@@ -580,16 +580,55 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
           initialCases={plan.cases.filter(entry => regressionCases.has(entry.caseKey)).map(entry => ({ ...entry, criteria: [], configurations: undefined }))}
           done={() => setMode(undefined)} cancel={() => setMode(undefined)} />}
         {!regressionCases.size && <Button className="w-fit" variant="secondary" onClick={() => setMode(undefined)}>取消</Button>}
-      </PlanSection>}
+      </PlanBlock>}
       {mode !== 'promote' && <>
-        {!plan.branch && !plan.checks.length && <p role="status" className="text-muted-foreground">计划还没有验证项。绑定分支或加入用例后，即可开启测试。</p>}
+        {!plan.branch && !plan.checks.length && <p role="status" className="workspace-empty text-muted-foreground">计划还没有验证项。绑定分支或加入用例后，即可开启测试。</p>}
         {mode === 'cycle' && <CycleForm key={plan.revision} projectId={projectId} plan={plan} cycles={cycles.data ?? []} cancel={() => setMode(undefined)} />}
-        <div className="grid gap-3 @min-[54rem]:grid-cols-2">
-          <Card className="grid content-start gap-3 p-3" data-ui="stack">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">验收来源</h2>
-              <span className="lane-count" title="来源数">{plan.sources.length}</span>
-            </div>
+        {!cycles.error && <PlanBlock title={<>测试轮次 {cycles.data && <span className="plan-count">{cycles.data.length}</span>}</>}
+          action={<Button asChild variant="ghost"><Link to="/projects/$projectId/plan-reports" params={{ projectId }} search={{ planId }}><FileText aria-hidden="true" />查看计划报告历史</Link></Button>}>
+          <ListTable
+            label="测试轮次列表"
+            className="workspace-table min-w-[38rem]"
+            loading={!cycles.data && !cycles.error}
+            loadingLabel="正在加载轮次…"
+            columns={[
+              { header: '轮次', className: 'min-w-40' },
+              { header: '计划修订', className: 'w-24' },
+              { header: '构建' },
+              { header: '进度与结论' },
+              { header: '报告' },
+              { header: '创建时间', className: 'w-44' },
+              { header: <span className="sr-only">查看轮次</span>, className: 'w-8', skeletonWidth: 'w-4' },
+            ]}
+            items={cycles.data ?? []}
+            renderRow={cycle => <TableRow key={cycle.id}>
+              <TableCell>
+                <Link {...cycleLink(projectId, planId, cycle.id)} className="flex items-center gap-2 font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring">
+                  <Play aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{cycle.name}
+                </Link>
+              </TableCell>
+              <TableCell className="text-muted-foreground tabular-nums">{cycle.revision}</TableCell>
+              <TableCell className="text-muted-foreground wrap-anywhere">{cycle.candidates.map(candidate => candidate.build).join('、') || '—'}</TableCell>
+              <TableCell>{cycle.counts && `${cycle.counts.passed}/${cycle.counts.total} 已通过`}{cycle.conclusion && <p className="text-xs text-muted-foreground">{conclusions[cycle.conclusion]}</p>}</TableCell>
+              <TableCell>{cycle.reports?.length ? <Link {...reportLink(cycle.reports[0].id)} className="underline">最新报告（{cycle.reports.length}）</Link> : '—'}</TableCell>
+              <TableCell className="whitespace-nowrap text-muted-foreground">
+                <time dateTime={new Date(cycle.createdAt).toISOString()}>{stamp(cycle.createdAt)}</time>
+              </TableCell>
+              <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
+            </TableRow>}
+            empty={<p className="text-muted-foreground" role="status">还没有测试轮次。开启测试后可在这里查看进度与结果。</p>}
+          />
+        </PlanBlock>}
+        <PlanBlock title={<>运行配置 <span className="plan-count">{plan.configurations.length}</span></>}>
+            <ul className="grid gap-2">
+              {plan.configurations.map(config => <li className="flex flex-wrap items-center gap-x-2 gap-y-1" key={config.id}>
+                <span className="font-medium">{config.name}</span>
+                <Badge variant="secondary">{config.platform === 'ios' ? 'iOS' : 'Android'}</Badge>
+                <span className="text-muted-foreground wrap-anywhere">{config.environment}{config.scenario && ` · ${config.scenario}`}</span>
+              </li>)}
+            </ul>
+        </PlanBlock>
+        <PlanBlock title={<>验收来源 <span className="plan-count">{plan.sources.length}</span></>}>
             {plan.sources.length ? <ul className="grid gap-2">
               {plan.sources.map(source => <li className="grid min-w-0 gap-1" key={source.id}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -600,77 +639,27 @@ export function TestPlanDetail({ projectId, planId, sideClose, onSaved }: { proj
                 {source.openQuestions.length > 0 && <p className="text-muted-foreground">{source.openQuestions.length} 个待澄清问题</p>}
               </li>)}
             </ul> : <p className="text-muted-foreground">未关联需求或缺陷来源。</p>}
-          </Card>
-          <Card className="grid content-start gap-3 p-3" data-ui="stack">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium">运行配置</h2>
-              <span className="lane-count" title="配置数">{plan.configurations.length}</span>
-            </div>
-            <ul className="grid gap-2">
-              {plan.configurations.map(config => <li className="flex flex-wrap items-center gap-x-2 gap-y-1" key={config.id}>
-                <span className="font-medium">{config.name}</span>
-                <Badge variant="secondary">{config.platform === 'ios' ? 'iOS' : 'Android'}</Badge>
-                <span className="text-muted-foreground wrap-anywhere">{config.environment}{config.scenario && ` · ${config.scenario}`}</span>
-              </li>)}
-            </ul>
-          </Card>
-        </div>
-        {!cycles.error && <ListCard
-          heading={<h2 className="text-sm">测试轮次 {cycles.data && <span className="lane-count" title="轮次数">{cycles.data.length}</span>}</h2>}
-          controls={<Button asChild variant="secondary"><Link to="/projects/$projectId/plan-reports" params={{ projectId }} search={{ planId }}>查看计划报告历史</Link></Button>}
-        >
-          <ListTable
-            label="测试轮次列表"
-            className="min-w-[38rem]"
-            loading={!cycles.data && !cycles.error}
-            loadingLabel="正在加载轮次…"
-            columns={[
-              { header: '轮次', className: 'min-w-40' },
-              { header: '计划修订', className: 'w-24' },
-              { header: '构建' },
-              { header: '创建时间', className: 'w-44' },
-              { header: <span className="sr-only">查看轮次</span>, className: 'w-8', skeletonWidth: 'w-4' },
-            ]}
-            items={cycles.data ?? []}
-            renderRow={cycle => <TableRow key={cycle.id} className="relative">
-              <TableCell>
-                <Link {...cycleLink(projectId, planId, cycle.id)} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
-                  <Play aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{cycle.name}
-                </Link>
-              </TableCell>
-              <TableCell className="text-muted-foreground tabular-nums">{cycle.revision}</TableCell>
-              <TableCell className="text-muted-foreground wrap-anywhere">{cycle.candidates.map(candidate => candidate.build).join('、') || '—'}</TableCell>
-              <TableCell className="whitespace-nowrap text-muted-foreground">
-                <time dateTime={new Date(cycle.createdAt).toISOString()}>{stamp(cycle.createdAt)}</time>
-              </TableCell>
-              <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
-            </TableRow>}
-            empty={cycles.error ? null : <Empty>
-              <EmptyHeader>
-                <EmptyMedia><Play aria-hidden="true" /></EmptyMedia>
-                <EmptyTitle>暂无测试轮次</EmptyTitle>
-                <EmptyDescription>开启测试后可在这里查看进度与结果。</EmptyDescription>
-              </EmptyHeader>
-            </Empty>}
-          />
-        </ListCard>}
-        {!mode && plan.cases.length > 0 && <details className="rounded border border-border px-3 py-2">
-          <summary className="cursor-pointer text-sm font-medium">回归集（可选）</summary>
-          <Button className="mt-2" variant="secondary" disabled={syncingCases} onClick={() => { setRegressionCases(new Set()); setMode('promote'); }}>保存计划用例为回归集</Button>
-        </details>}
+        </PlanBlock>
+        {!mode && plan.cases.length > 0 && <PlanBlock title={<>计划用例 <span className="plan-count">{plan.cases.length}</span></>}
+          action={<Button variant="secondary" disabled={syncingCases} onClick={() => { setRegressionCases(new Set()); setMode('promote'); }}><Layers aria-hidden="true" />保存计划用例为回归集</Button>}>
+          <ul className="divide-y">{plan.cases.map(entry => <li key={entry.caseKey} className="flex items-baseline gap-2 py-1.5">
+            <span className="min-w-0 flex-1 wrap-anywhere">{entry.title}</span>
+            <span className="text-muted-foreground">{methods[entry.method]}</span>
+          </li>)}</ul>
+        </PlanBlock>}
       </>}
     </>}
   </>;
-  if (!sideClose) return <WorkspaceSplit secondary={editor}>{content}</WorkspaceSplit>;
+  if (!sideClose) return <WorkspaceSplit secondary={editor} primaryClassName="plan-detail block gap-0 bg-card p-0 max-sm:p-0">{content}</WorkspaceSplit>;
   return editor ?? <>
     <WorkspacePanelHeader title="测试计划详情" onClose={sideClose} actions={<Button asChild variant="ghost" size="icon">
       <Link {...planLink(projectId, planId)} title="打开完整详情" aria-label="打开完整详情"><Maximize2 aria-hidden="true" /></Link>
     </Button>} />
-    <div className="grid min-h-0 flex-1 content-start gap-3 overflow-auto overscroll-contain p-4">{content}</div>
+    <div className="plan-detail min-h-0 flex-1 overflow-auto overscroll-contain bg-card">{content}</div>
   </>;
 }
 
-function ResultEvidence({ result, projectId, reportId }: { result: CheckResult['result']; projectId: string; reportId?: string }) {
+function ResultEvidence({ result, reportId }: { result: CheckResult['result']; reportId?: string }) {
   return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
     {result.replay && <Link className="underline" to="/run-reports/$id" params={{ id: result.replay.id }} search={{ testId: result.replay.testId, attemptId: result.replay.attemptId, planReportId: reportId }}>查看回放</Link>}
     {result.requestId && <Link className="underline" to="/requests/$id" params={{ id: result.requestId }}>执行任务</Link>}
@@ -717,13 +706,36 @@ function ManualForm({ path, item, summary, close, done }: { path: string; item: 
   </form>;
 }
 
-function Summary({ summary, chooseManual, selected, select, reportId }: { summary: CycleSummary; reportId?: string; chooseManual?: (item: CheckResult) => void; selected?: Set<string>; select?: (id: string, checked: boolean) => void }) {
+function Candidates({ summary: { plan, cycle } }: { summary: CycleSummary }) {
+  return <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        {cycle.candidates.map(candidate => {
+          const config = plan.configurations.find(config => config.id === candidate.configurationId);
+          return <li key={candidate.configurationId} className="break-all">{config?.name} · {config?.environment} · {candidate.build} · <code title={candidate.commit}>{candidate.commit.slice(0, 12)}</code></li>;
+        })}
+      </ul>;
+}
+
+function Coverage({ summary: { plan, coverage } }: { summary: CycleSummary }) {
+  return plan.sources.length > 0 && <PlanSection title="验收覆盖">
+      <div className="grid gap-2">{plan.sources.map(source => <details key={source.id} className="rounded border border-border p-2" open={source.openQuestions.length > 0 || coverage.some(item => item.sourceId === source.id && item.status === 'uncovered') ? true : undefined}>
+        <summary className="cursor-pointer break-words">{source.title} · {coverage.filter(item => item.sourceId === source.id && item.status === 'passed').length}/{source.criteria.length} 已验证</summary>
+        {source.url && <a href={source.url} target="_blank" rel="noreferrer" className="my-1 inline-block underline">打开来源</a>}
+        <ul className="my-1 grid gap-1">{source.criteria.map(criterion => {
+          const item = coverage.find(row => row.sourceId === source.id && row.criterionId === criterion.id);
+          return <li className="flex flex-wrap items-start gap-2 break-words" key={criterion.id}><Badge variant="secondary">{item && coverageStatuses[item.status]}</Badge><span>{criterion.text}</span></li>;
+        })}</ul>
+        {source.openQuestions.map(question => <p className="break-words text-muted-foreground" key={question}>待澄清　{question}</p>)}
+      </details>)}</div>
+    </PlanSection>;
+}
+
+function Summary({ summary, chooseManual, selected, select, requestId }: { summary: CycleSummary; requestId?: string; chooseManual?: (item: CheckResult) => void; selected?: Set<string>; select?: (id: string, checked: boolean) => void }) {
   const [filter, setFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [configFilter, setConfigFilter] = useState('all');
   const [requestedPage, setPage] = useState(0);
-  const { plan, cycle, items, counts, coverage } = summary;
-  const rows = items.filter(item => (filter === 'all' || filter === item.result.status) &&
+  const { plan, items, counts } = summary;
+  const rows = items.filter(item => (!requestId || item.result.requestId === requestId || item.history.some(result => result.requestId === requestId)) && (filter === 'all' || filter === item.result.status) &&
     (configFilter === 'all' || configFilter === item.check.configurationId) &&
     (sourceFilter === 'all' || item.check.sources.some(source => `${source.kind}/${source.id}` === sourceFilter)));
   const sourceOptions = new Map(items.flatMap(item => item.check.sources.map(source => [`${source.kind}/${source.id}`, source.title] as const)));
@@ -737,24 +749,9 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
           <dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-base font-medium tabular-nums">{counts[key as keyof typeof counts]}</dd>
         </div>)}
       </dl>
-      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-        {cycle.candidates.map(candidate => {
-          const config = plan.configurations.find(config => config.id === candidate.configurationId);
-          return <li key={candidate.configurationId} className="break-all">{config?.name} · {config?.environment} · {candidate.build} · <code title={candidate.commit}>{candidate.commit.slice(0, 12)}</code></li>;
-        })}
-      </ul>
+      <Candidates summary={summary} />
     </PlanSection>
-    {plan.sources.length > 0 && <PlanSection title="验收覆盖">
-      <div className="grid gap-2">{plan.sources.map(source => <details key={source.id} className="rounded border border-border p-2" open={source.openQuestions.length > 0 || coverage.some(item => item.sourceId === source.id && item.status === 'uncovered') ? true : undefined}>
-        <summary className="cursor-pointer break-words">{source.title} · {coverage.filter(item => item.sourceId === source.id && item.status === 'passed').length}/{source.criteria.length} 已验证</summary>
-        {source.url && <a href={source.url} target="_blank" rel="noreferrer" className="my-1 inline-block underline">打开来源</a>}
-        <ul className="my-1 grid gap-1">{source.criteria.map(criterion => {
-          const item = coverage.find(row => row.sourceId === source.id && row.criterionId === criterion.id);
-          return <li className="flex flex-wrap items-start gap-2 break-words" key={criterion.id}><Badge variant="secondary">{item && coverageStatuses[item.status]}</Badge><span>{criterion.text}</span></li>;
-        })}</ul>
-        {source.openQuestions.map(question => <p className="break-words text-muted-foreground" key={question}>待澄清　{question}</p>)}
-      </details>)}</div>
-    </PlanSection>}
+    <Coverage summary={summary} />
     <PlanSection title="验证结果" action={<div className="flex flex-wrap items-center gap-2">
       <NativeSelect aria-label="筛选验证结果" value={filter} onChange={event => { setFilter(event.target.value); setPage(0); }}><option value="all">全部状态</option>{Object.entries(statuses).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
       <NativeSelect aria-label="筛选验证来源" value={sourceFilter} onChange={event => { setSourceFilter(event.target.value); setPage(0); }}><option value="all">全部来源</option>{[...sourceOptions].map(([key, label]) => <option value={key} key={key}>{label}</option>)}</NativeSelect>
@@ -770,10 +767,10 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
           {item.issue && <p className="text-xs text-muted-foreground">{item.issue}</p>}{item.result.note && <p className="whitespace-pre-wrap text-xs text-muted-foreground">{item.result.note}</p>}
         </TableCell>
         <TableCell className="whitespace-normal"><div className="grid gap-1">
-          <ResultEvidence projectId={plan.projectId} reportId={reportId} result={item.result} />
+          <ResultEvidence result={item.result} />
           {chooseManual && item.check.method !== 'automated' && <Button className="w-fit" variant="ghost" onClick={() => chooseManual(item)}>录入人工结果</Button>}
           {item.history.length > 0 && <details><summary className="cursor-pointer text-muted-foreground">{item.history.length} 条记录</summary><ul className="grid gap-2 py-1">{item.history.map((result, index) => <li key={`${index}/${result.at}`}>
-            {statuses[result.status]} · {result.author} · {stamp(result.at)}{result.note && <p className="break-words">{result.note}</p>}<ResultEvidence projectId={plan.projectId} reportId={reportId} result={result} />
+            {statuses[result.status]} · {result.author} · {stamp(result.at)}{result.note && <p className="break-words">{result.note}</p>}<ResultEvidence result={result} />
           </li>)}</ul></details>}
         </div></TableCell>
       </TableRow>)}</TableBody></Table> : <p className="text-muted-foreground">暂无符合条件的验证项</p>}
@@ -786,11 +783,18 @@ function Summary({ summary, chooseManual, selected, select, reportId }: { summar
   </>;
 }
 
+type CycleReport = { id: string; createdAt: number };
+
 export function TestCyclePage({ projectId, planId, cycleId }: { projectId: string; planId: string; cycleId: string }) {
   const navigate = useNavigate();
   const path = cyclePath(projectId, planId, cycleId);
   const data = useResource<CycleSummary>(path, 3000);
-  const [selected, setSelected] = useState(new Set<string>());
+  const reports = useResource<CycleReport[]>(`${path}/reports`, 5000);
+  const { data: project } = useResource<Project>(`/api/projects/${projectId}`);
+  const archived = project?.archivedAt !== undefined;
+  const { requestId } = useSearch({ strict: false });
+  const [selection, setSelection] = useState<{ requestId?: string; ids: Set<string> }>({ ids: new Set() });
+  const selected = selection.requestId === requestId ? selection.ids : new Set<string>();
   const [manual, setManual] = useState<CheckResult>();
   const [publish, setPublish] = useState(false);
   const [note, setNote] = useState('');
@@ -799,13 +803,13 @@ export function TestCyclePage({ projectId, planId, cycleId }: { projectId: strin
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [publishKey, setPublishKey] = useState(() => crypto.randomUUID());
   const summary = data.data;
-  const runnable = summary?.items.filter(item => item.check.method !== 'manual' && !item.issue && ['pending', 'blocked', 'failed', 'interrupted', 'skipped'].includes(item.result.status)) ?? [];
+  const runnable = summary?.items.filter(item => (!requestId || item.result.requestId === requestId || item.history.some(result => result.requestId === requestId)) && item.check.method !== 'manual' && !item.issue && ['pending', 'blocked', 'failed', 'interrupted', 'skipped'].includes(item.result.status)) ?? [];
   async function execute(ids: string[]) {
     if (busy) return;
     setBusy(true); setError('');
     try {
       await api(`${path}/execute`, 'POST', { checkIds: ids }, `${key}:${ids.join(',').length}:${ids[0]}`);
-      setSelected(new Set()); setKey(crypto.randomUUID()); data.reload();
+      setSelection({ requestId, ids: new Set() }); setKey(crypto.randomUUID()); data.reload();
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
@@ -825,11 +829,16 @@ export function TestCyclePage({ projectId, planId, cycleId }: { projectId: strin
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" disabled={busy || !runnable.length} onClick={() => { void execute(runnable.map(item => item.check.id)); }}>运行待测与失败项</Button>
-          <Button variant="secondary" disabled={busy || !selected.size} onClick={() => { void execute([...selected]); }}>运行所选项{selected.size ? ` (${selected.size})` : ''}</Button>
+          <Button variant="secondary" disabled={archived || busy || !runnable.length} onClick={() => { void execute(runnable.map(item => item.check.id)); }}>运行待测与失败项</Button>
+          <Button variant="secondary" disabled={archived || busy || !selected.size} onClick={() => { void execute([...selected]); }}>运行所选项{selected.size ? ` (${selected.size})` : ''}</Button>
           <Button disabled={busy} onClick={() => setPublish(!publish)}>发布报告</Button>
         </div>
       </div>
+      {reports.error && <PlanError error={reports.error} />}
+      {!!reports.data?.length && <PlanSection title="已发布报告"><ul className="grid gap-1">
+        {reports.data.map(report => <li key={report.id}><Link {...reportLink(report.id)} className="underline">{stamp(report.createdAt)}</Link></li>)}
+      </ul></PlanSection>}
+      {requestId && <p className="text-sm">正在查看任务 {requestId} 的验证项 <Link {...cycleLink(projectId, planId, cycleId)} className="underline">显示全部验证项</Link></p>}
       {publish && <form onSubmit={async event => {
         event.preventDefault();
         if (busy) return;
@@ -841,45 +850,86 @@ export function TestCyclePage({ projectId, planId, cycleId }: { projectId: strin
         <div className="flex gap-2"><Button type="submit" disabled={busy}>确认发布</Button><Button variant="secondary" type="button" onClick={() => setPublish(false)}>取消</Button></div>
       </PlanSection></form>}
       {manual && <ManualForm key={manual.check.id} path={path} item={manual} summary={summary} done={data.reload} close={() => setManual(undefined)} />}
-      <Summary summary={summary} selected={selected} select={(id, checked) => {
+      <Summary key={requestId ?? 'all'} summary={summary} requestId={requestId} selected={selected} select={archived ? undefined : (id, checked) => {
         const next = new Set(selected);
         if (checked) next.add(id); else next.delete(id);
-        setSelected(next); setKey(crypto.randomUUID());
+        setSelection({ requestId, ids: next }); setKey(crypto.randomUUID());
       }} chooseManual={setManual} />
     </>}
   </>;
 }
 
-export function PlanReports({ projectId, planId }: { projectId?: string; planId?: string }) {
-  const [offset, setOffset] = useState(0);
+export function PlanReports({ projectId }: { projectId?: string }) {
+  const navigate = useNavigate();
+  const returnState = useWorkspaceReturn();
+  const { offset = 0, planId, conclusion, review, since, until } = useSearch({ strict: false });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterId = useId();
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const activeFilters = [planId, conclusion, review, since, until].filter(Boolean).length;
+  const setOffset = (value: number) => void navigate({ to: '.', search: { planId, conclusion, review, since, until, offset: value || undefined } });
   const query = new URLSearchParams({ offset: String(offset), ...(projectId ? { projectId } : {}), ...(planId ? { planId } : {}) });
-  const { data, error } = useResource<PlanReportList>(`/api/plan-reports?${query}`, 5000);
-  return <div className="grid gap-3 p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-lg font-semibold tracking-tight">测试报告</h1>
-        <p className="text-xs text-muted-foreground" data-ui="lede">查看已发布的计划轮次结论、验证覆盖与评审记录。</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button asChild variant="secondary"><Link {...plansDestination(projectId)}>测试计划</Link></Button>
-        <Button asChild variant="ghost"><Link to="/run-reports">任务执行证据</Link></Button>
-      </div>
-    </div>
-    <ListCard
-      heading={<h2 className="text-sm">计划报告 {data && <span className="lane-count" title="本页报告数">{data.items.length}</span>}</h2>}
-      footer={(offset || data?.hasMore) ? <nav aria-label="测试报告分页" className="flex gap-2"><Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 25)}>上一页</Button><Button variant="outline" disabled={!data?.hasMore} onClick={() => setOffset(offset + 25)}>下一页</Button></nav> : undefined}
-    >
-      {error ? <div className="p-3"><PlanError error={error} /></div>
-        : <ListTable
-          label="计划报告列表"
-          className="min-w-[46rem]"
-          loading={!data}
+  if (conclusion) query.set('conclusion', conclusion);
+  if (review) query.set('review', review);
+  if (since) query.set('since', String(new Date(`${since}T00:00:00`).getTime()));
+  if (until) {
+    const nextDay = new Date(`${until}T00:00:00`);
+    nextDay.setDate(nextDay.getDate() + 1);
+    query.set('until', String(nextDay.getTime()));
+  }
+  const { data, error, reload } = useResource<PlanReportList>(`/api/plan-reports?${query}`, 5000);
+  const { data: plans } = useResource<PlanListEntry[]>(projectId ? projectPlans(projectId) : '/api/test-plans', 0, filterOpen);
+  const planOptions = Array.isArray(plans) ? plans : [];
+  const closeFilters = () => {
+    setFilterOpen(false);
+    filterButton.current?.focus();
+  };
+  return <ReportListWorkspace projectId={projectId} count={data?.items.length} offset={offset} hasMore={data?.hasMore}
+    setOffset={setOffset} error={error} retry={reload}
+    actions={<Button ref={filterButton} size="sm" variant={activeFilters ? 'secondary' : 'ghost'}
+      aria-expanded={filterOpen} aria-controls={filterOpen ? filterId : undefined} onClick={() => setFilterOpen(open => !open)}>
+      <SlidersHorizontal aria-hidden="true" />筛选{activeFilters > 0 && `（${activeFilters}）`}
+    </Button>}
+    filters={filterOpen && <form id={filterId} key={JSON.stringify([planId, conclusion, review, since, until])}
+      className="report-list-filters flex flex-wrap items-end gap-2 px-3 pb-2 [&_label]:text-xs" aria-label="筛选计划报告" onInput={event => {
+      if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'date') return;
+      const start = event.currentTarget.elements.namedItem('since') as HTMLInputElement;
+      const end = event.currentTarget.elements.namedItem('until') as HTMLInputElement;
+      start.max = end.value;
+      end.min = start.value;
+    }} onSubmit={event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const field = (key: string) => String(form.get(key) ?? '') || undefined;
+      void navigate({ to: '.', search: { planId: field('planId'), conclusion: field('conclusion'), review: field('review'), since: field('since'), until: field('until') } });
+      closeFilters();
+    }}>
+      <Field label="测试计划"><NativeSelect className="w-40" aria-label="测试计划" name="planId" defaultValue={planId ?? ''}><option value="">全部计划</option>
+        {planId && !planOptions.some(plan => plan.id === planId) && <option value={planId}>{data?.items[0]?.planName ?? planId}</option>}
+        {planOptions.map(plan => <option key={plan.id} value={plan.id}>{!projectId && plan.projectName ? `${plan.projectName} · ` : ''}{plan.name}</option>)}
+      </NativeSelect></Field>
+      <Field label="结论"><NativeSelect aria-label="结论" name="conclusion" defaultValue={conclusion ?? ''}><option value="">全部结论</option>
+        {Object.entries(conclusions).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </NativeSelect></Field>
+      <Field label="评审状态"><NativeSelect aria-label="评审状态" name="review" defaultValue={review ?? ''}><option value="">全部评审状态</option><option value="pending">待评审</option>
+        {Object.entries(decisions).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </NativeSelect></Field>
+      <Field label="发布起始日"><Input type="date" name="since" defaultValue={since} max={until} /></Field>
+      <Field label="发布截止日"><Input type="date" name="until" defaultValue={until} min={since} /></Field>
+      <Button type="submit" variant="secondary">应用</Button>
+      {activeFilters > 0 && <Button asChild variant="ghost"><Link {...reportsDestination(projectId)} onClick={closeFilters}>清除筛选</Link></Button>}
+    </form>}>
+      {headingId => <ListTable
+          labelledBy={headingId}
+          className={cn('workspace-table report-list-table', projectId ? 'min-w-[46rem]' : 'min-w-[54rem]')}
+          loading={!data && !error}
           loadingLabel="正在加载报告…"
           columns={[
             ...(!projectId ? [{ header: '项目', className: 'w-40' }] : []),
-            { header: '计划', className: 'min-w-40' },
-            { header: '轮次' },
-            { header: '结论', className: 'w-28' },
+            { header: '计划', className: 'w-40 min-w-40 lg:w-[28%]' },
+            { header: '轮次', className: 'min-w-52' },
+            { header: '结论', className: 'w-32' },
+            { header: '评审状态', className: 'w-24' },
             { header: '已通过 / 预定', className: 'w-32' },
             { header: '发布时间', className: 'w-40' },
             { header: <span className="sr-only">查看报告</span>, className: 'w-8', skeletonWidth: 'w-4' },
@@ -888,22 +938,28 @@ export function PlanReports({ projectId, planId }: { projectId?: string; planId?
           renderRow={report => <TableRow key={report.id} className="relative">
             {!projectId && <TableCell className="text-muted-foreground wrap-anywhere">{report.projectName}</TableCell>}
             <TableCell>
-              <Link {...reportLink(report.id)} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+              <Link {...reportLink(report.id)} state={returnState} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                 <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{report.planName}
               </Link>
             </TableCell>
-            <TableCell className="text-muted-foreground">{report.cycleName}{report.builds?.length ? <p className="text-xs text-muted-foreground">{report.builds.join(' · ')}</p> : null}</TableCell>
-            <TableCell><Badge variant={report.conclusion === 'failed' ? 'destructive' : 'secondary'}>{conclusions[report.conclusion]}</Badge></TableCell>
+            <TableCell className="wrap-anywhere text-muted-foreground">{report.cycleName}
+              {!!report.builds?.length && <p className="text-[11px]">{report.builds.join(' · ')}</p>}
+            </TableCell>
+            <TableCell><Badge variant="secondary" className={conclusionColors[report.conclusion]}>
+              {report.conclusion === 'incomplete' ? <CircleDashed className="size-3" aria-hidden="true" /> : <ResultIcon status={report.conclusion} className="size-3 [&_svg]:size-2" />}
+              {conclusions[report.conclusion]}
+            </Badge></TableCell>
+            <TableCell>{report.review && report.review !== 'pending' ? decisions[report.review] : '待评审'}</TableCell>
             <TableCell className="text-muted-foreground tabular-nums">{report.counts.passed} / {report.counts.total}</TableCell>
-            <TableCell className="whitespace-nowrap text-muted-foreground"><time dateTime={new Date(report.createdAt).toISOString()}>{stamp(report.createdAt)}</time></TableCell>
+            <TableCell className="whitespace-nowrap text-muted-foreground tabular-nums"><time dateTime={new Date(report.createdAt).toISOString()}>{stamp(report.createdAt)}</time></TableCell>
             <TableCell><ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" /></TableCell>
           </TableRow>}
-          empty={<p className="p-6 text-center text-muted-foreground" role="status">暂无已发布的计划报告</p>}
+          empty={data && <p className="workspace-empty" role="status">{activeFilters ? '没有匹配的计划报告' : '暂无已发布的计划报告'}</p>}
         />}
-    </ListCard>
-  </div>;
+  </ReportListWorkspace>;
 }
 
+const conclusionColors = { passed: 'bg-pass-bg text-pass-ink', failed: 'bg-fail-bg text-fail-ink', incomplete: 'bg-warn-bg text-warn-ink' };
 const decisions = { accepted: '接受结果', deferred: '暂缓决定', rejected: '要求补测' };
 
 function ReportReviews({ report, saved }: { report: PlanReport; saved: (report: PlanReport) => void }) {
@@ -914,11 +970,10 @@ function ReportReviews({ report, saved }: { report: PlanReport; saved: (report: 
   const [busy, setBusy] = useState(false);
   const [key, setKey] = useState(() => crypto.randomUUID());
   return <PlanSection title="评审记录" action={<Button variant="secondary" onClick={() => setEditing(!editing)}>{editing ? '取消' : '记录评审决定'}</Button>}>
-    {report.note && <p className="break-words whitespace-pre-wrap">{report.note}</p>}
     {report.reviews?.map((review, index) => <div className="grid gap-1 border-b border-border pb-2" key={`${review.at}/${index}`}>
       <span>{decisions[review.decision]} · {review.author} · {stamp(review.at)}</span><p className="whitespace-pre-wrap break-words">{review.note}</p>
     </div>)}
-    {!editing && !report.note && !report.reviews?.length && <p className="text-muted-foreground">暂无评审记录</p>}
+    {!editing && !report.reviews?.length && <p className="text-muted-foreground">暂无评审记录</p>}
     {editing && <form className="grid gap-2" onSubmit={async event => {
       event.preventDefault();
       if (busy) return;
@@ -939,25 +994,71 @@ function ReportReviews({ report, saved }: { report: PlanReport; saved: (report: 
   </PlanSection>;
 }
 
+function PublishedEvidence({ replay }: { replay: NonNullable<CheckResult['result']['replay']> }) {
+  const { data, error } = useResource<ReportView>(`/api/run-reports/${replay.id}`);
+  const attempt = data?.tests.find(item => item.testId === replay.testId && item.attemptId === replay.attemptId);
+  if (error || (data && !attempt)) return <p className="text-muted-foreground">执行证据不可用</p>;
+  if (!data || !attempt) return <p role="status">正在读取执行证据…</p>;
+  return <AttemptEvidence report={data} attempt={attempt} fileUrl={path => reportFileUrl(data.id, false, path)} />;
+}
+
+function PublishedResults({ report, saved }: { report: PlanReport; saved: (report: PlanReport) => void }) {
+  const { summary } = report;
+  const { plan, cycle, items, conclusion } = summary;
+  const [source, setSource] = useState('');
+  const [config, setConfig] = useState('');
+  const sources = new Map(items.flatMap(item => item.check.sources.map(entry => [`${entry.kind}/${entry.id}`, entry.title] as const)));
+  const rows: ReportRow[] = items.map(({ check, result, issue, history }) => {
+    const configuration = plan.configurations.find(item => item.id === check.configurationId);
+    return {
+      id: check.id, title: check.title, status: result.status,
+      matches: (!config || config === check.configurationId) && (!source || check.sources.some(entry => `${entry.kind}/${entry.id}` === source)),
+      context: [check.module, ...new Set(check.sources.map(entry => entry.title))].filter(Boolean).join(' · '),
+      facts: <span className="report-facts">{configuration?.name} · {methods[check.method]}{check.required && ' · 必测'}{result.retried && ' · 含重试'}</span>,
+      action: <ResultEvidence result={result} reportId={report.id} />,
+      detail: () => <>
+        {(issue || result.note) && <p className={result.status === 'failed' ? 'report-failure' : 'whitespace-pre-wrap'}>{[issue, result.note].filter(Boolean).join('\n')}</p>}
+        {check.steps && <p className="whitespace-pre-wrap"><strong>验证步骤　</strong>{check.steps}</p>}
+        {check.expected && <p className="whitespace-pre-wrap"><strong>预期结果　</strong>{check.expected}</p>}
+        {result.replay && <PublishedEvidence replay={result.replay} />}
+        {history.length ? <ol className="grid gap-2">{history.map((entry, index) => <li key={index} className="flex flex-wrap items-center gap-2">
+          <ReportBadge status={entry.status} label={statuses[entry.status]} />{entry.author} · {stamp(entry.at)}
+          {index < history.length - 1 && <>{entry.note}<ResultEvidence result={entry} reportId={report.id} /></>}
+        </li>)}</ol> : <p className="text-muted-foreground">暂无验证记录</p>}
+      </>,
+    };
+  });
+  return <ReportSheet title={`${plan.name} · ${cycle.name}`} kind="计划测试报告" unit="验证项" rows={rows}
+    verdict={<ReportBadge status={conclusion === 'incomplete' ? 'pending' : conclusion} label={conclusions[conclusion]} />}
+    metadata={<><span>{plan.projectId}</span><span>修订 {plan.revision}</span><span>分支 {plan.branch ?? '不限'}</span>
+      <span>{report.author} 发布于 {stamp(report.createdAt)}</span></>}
+    notes={<><Candidates summary={summary} />{report.note && <p className="whitespace-pre-wrap">{report.note}</p>}</>}
+    filters={<>
+      {sources.size > 0 && <NativeSelect aria-label="筛选验证来源" value={source} onChange={event => setSource(event.target.value)}>
+        <option value="">全部来源</option>{[...sources].map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+      </NativeSelect>}
+      {plan.configurations.length > 1 && <NativeSelect aria-label="筛选运行配置" value={config} onChange={event => setConfig(event.target.value)}>
+        <option value="">全部配置</option>{plan.configurations.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+      </NativeSelect>}
+    </>}>
+    <Coverage summary={summary} />
+    <ReportReviews report={report} saved={saved} />
+  </ReportSheet>;
+}
+
 export function PlanReportPage({ id }: { id: string }) {
   const currentProjectId = useWorkspaceProjectId();
   const { data: report, error, update } = useResource<PlanReport>(`/api/plan-reports/${id}`);
   const summary = report?.summary;
-  return <div className="grid gap-3 p-4">
-    <PageBreadcrumb parents={[{ label: '测试报告', destination: reportsDestination(summary?.plan.projectId ?? currentProjectId) }]}
-      current={summary ? `${summary.plan.name} · ${summary.cycle.name}` : id} />
+  useCloudPageDetails({ pageType: 'plan_report', projectId: summary?.plan.projectId, reportId: id, contextStatus: summary ? 'ready' : error ? 'unavailable' : 'loading' });
+  return <div className="flex min-w-0 flex-col">
+    <div className="order-last flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2 print:hidden">
+      <PageBreadcrumb parents={[{ label: '测试报告', destination: reportsDestination(summary?.plan.projectId ?? currentProjectId) }]}
+        current={summary ? `${summary.plan.name} · ${summary.cycle.name}` : id} />
+      <div className="flex gap-2"><WorkspaceReturn />{summary && <Button asChild variant="secondary"><Link {...cycleLink(summary.plan.projectId, summary.plan.id, summary.cycle.id)}>查看测试轮次</Link></Button>}</div>
+    </div>
     <PlanError error={error} />
     {!report && !error && <p role="status">正在加载报告…</p>}
-    {report && summary && <>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="text-lg font-semibold tracking-tight wrap-anywhere">{summary.plan.name} · {summary.cycle.name}</h1>
-          <p className="text-xs text-muted-foreground" data-ui="lede">修订 {summary.plan.revision} · 分支 {summary.plan.branch ?? '不限'} · {report.author} · {stamp(report.createdAt)}</p>
-        </div>
-        <Button asChild variant="secondary"><Link {...cycleLink(summary.plan.projectId, summary.plan.id, summary.cycle.id)}>查看测试轮次</Link></Button>
-      </div>
-      <Summary summary={summary} reportId={report.id} />
-      <ReportReviews report={report} saved={update} />
-    </>}
+    {report && <PublishedResults report={report} saved={update} />}
   </div>;
 }

@@ -47,9 +47,7 @@ private actor DelayedSource: MapSource {
 @MainActor
 final class ProjectShellTests: XCTestCase {
     private func project(_ source: any MapSource, canvas: TestCanvas) -> ProjectShell {
-        let info = ProjectInfo(name: "Demo", branch: "main") { page in
-            ["cart", "product"].contains(page.id) ? "Checkout" : "Storefront"
-        }
+        let info = ProjectInfo(name: "Demo", branch: "main")
         return ProjectShell(project: info, source: source, canvas: canvas, actions: MapAction.offline)
     }
 
@@ -83,16 +81,10 @@ final class ProjectShellTests: XCTestCase {
         XCTAssertNil(shell.anchor)
     }
 
-    func testResourceSwitchFilterAndProductDetails() async throws {
+    func testResourceSwitchAndProductDetails() async throws {
         let canvas = TestCanvas()
         let shell = project(try OfflineMap.load(), canvas: canvas)
-        shell.filter = "CHeckout"
-        XCTAssertEqual(shell.groups.first?.pages.map(\.id), ["product", "cart"])
-        shell.filter = "Search"
-        shell.collapsed.insert("Checkout")
         canvas.onEvent?(.select(shell.snapshot.selection(.surface, ids: ["product"])))
-        XCTAssertEqual(shell.filter, "")
-        XCTAssertTrue(shell.collapsed.isEmpty)
         await shell.inspect(try XCTUnwrap(shell.request))
         XCTAssertEqual(shell.details?.incoming.map(\.fromId), ["search", "saved"])
         XCTAssertEqual(shell.details?.outgoing.map(\.toId), ["cart"])
@@ -181,34 +173,24 @@ final class ProjectShellTests: XCTestCase {
         XCTAssertNil(shell.notice)
     }
 
-    func testNearEdgesAndNarrowToolbarNeverCoversPage() throws {
-        let size = CGSize(width: 410, height: 444)
-        let toolbar = CGSize(width: 144, height: 36)
-        for target in [CGRect(x: 0, y: 0, width: 110, height: 200),
-                       CGRect(x: 290, y: 220, width: 120, height: 224),
-                       CGRect(x: 0, y: 5, width: 130, height: 430),
-                       CGRect(x: 250, y: 0, width: 160, height: 444)] {
-            let point = try XCTUnwrap(SelectionTools.position(around: target, toolbar: toolbar, within: size))
-            let frame = CGRect(x: point.x - 72, y: point.y - 18, width: 144, height: 36)
+    func testInspectorFollowsSelectionAndAvoidsWindowControls() throws {
+        let size = CGSize(width: 1100, height: 760)
+        let page = CGRect(x: 360, y: 200, width: 160, height: 300)
+        let first = try XCTUnwrap(FloatingInspector.frame(around: page, within: size))
+        let moved = try XCTUnwrap(FloatingInspector.frame(around: page.offsetBy(dx: 25, dy: 40), within: size))
+        XCTAssertEqual(moved, first.offsetBy(dx: 25, dy: 40))
+        for target in [page, CGRect(x: 0, y: 20, width: 120, height: 220),
+                       CGRect(x: 940, y: 490, width: 160, height: 300)] {
+            let frame = try XCTUnwrap(FloatingInspector.frame(around: target, within: size))
             XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
             XCTAssertFalse(frame.intersects(target))
+            XCTAssertGreaterThan(frame.minY, CanvasCamera.toolbarClearance)
+            XCTAssertFalse(frame.intersects(CanvasCamera(size: size).miniMap))
         }
-        XCTAssertNil(SelectionTools.position(around: CGRect(origin: .zero, size: size), toolbar: toolbar, within: size))
-    }
-
-    func testNativeListSelectionTracksPagesWithoutReplacingEdgeSelections() throws {
-        let canvas = TestCanvas()
-        let shell = project(try OfflineMap.load(), canvas: canvas)
-        shell.selectedPageIDs = ["product"]
-        XCTAssertEqual(canvas.selection, shell.snapshot.selection(.surface, ids: ["product"]))
-        shell.selectedPageIDs = ["cart", "product"]
-        XCTAssertEqual(canvas.selection, shell.snapshot.selection(.multiple, ids: ["product", "cart"]))
-        canvas.onEvent?(.select(shell.snapshot.selection(.transition, ids: ["product-cart"])))
-        XCTAssertTrue(shell.selectedPageIDs.isEmpty)
-        shell.selectedPageIDs = []
-        XCTAssertEqual(shell.selection.kind, .transition)
-        canvas.onEvent?(.select(shell.snapshot.selection(.surface, ids: ["search"])))
-        XCTAssertEqual(shell.selectedPageIDs, ["search"])
+        XCTAssertNil(FloatingInspector.frame(around: page.offsetBy(dx: 1100, dy: 0), within: size))
+        let narrow = CGSize(width: 540, height: 490)
+        let zoomed = try XCTUnwrap(FloatingInspector.frame(around: CGRect(origin: .zero, size: narrow), within: narrow))
+        XCTAssertTrue(CGRect(origin: .zero, size: narrow).contains(zoomed))
     }
 
     func testDispatchRechecksPermissionWithoutChangingContext() throws {

@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, realpath, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionOpenCommand, sessionRequest, sessionDirectory } from '../dist/session/client.js';
@@ -50,7 +50,11 @@ it('uses a real worker, reuses its connection, journals commands, cancels blocke
   await sessionRequest(root, id, { type: 'execute', operationId: 'three', command: 'app.snapshot', input: {} });
   expect(connections).toBe(2);
   const control = JSON.parse(await readFile(join(sessionDirectory(root, id), 'control.json'), 'utf8'));
-  expect(control).toMatchObject({ version: 1, cwd: root });
+  expect(control).toMatchObject({ version: 1, cwd: await realpath(root) });
+  const alias = root + '-alias';
+  await symlink(root, alias, 'junction');
+  cleanups.push(() => rm(alias, { force: true }));
+  expect(await sessionRequest(alias, id, { type: 'status' })).toMatchObject({ sessionId: id });
   const status = await sessionRequest(root, id, { type: 'status', operationId: 'blocked' });
   expect(status).toMatchObject({ operationId: 'blocked', state: 'cancelled' });
 }, 20000);

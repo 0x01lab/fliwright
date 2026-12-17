@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/tdd"
 path: "packages/fliwright-tdd"
-source_fingerprint: "801b3884c72fcf98cb99f74568937c913e0eb9010db1d235896120390d50d055"
+source_fingerprint: "b34570a7a5fb258c3ecd6fff73f783f7efdf9a5748c490ce7d400b209295f6f7"
 generated: true
 ---
 

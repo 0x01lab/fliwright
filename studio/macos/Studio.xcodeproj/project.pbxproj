@@ -11,6 +11,7 @@
 			developmentRegion = en;
 			knownRegions = (en, Base);
 			mainGroup = 200000000000000000000001;
+			packageReferences = (700000000000000000000001, 700000000000000000000002);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 200000000000000000000002;
 			projectDirPath = "";
@@ -32,11 +33,12 @@
 		300000000000000000000001 = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 400000000000000000000002;
-			buildPhases = (500000000000000000000001, 500000000000000000000002);
+			buildPhases = (500000000000000000000001, 500000000000000000000002, 500000000000000000000007);
 			buildRules = ();
 			dependencies = ();
 			fileSystemSynchronizedGroups = (200000000000000000000003);
 			name = Studio;
+			packageProductDependencies = (710000000000000000000001, 710000000000000000000002);
 			productReference = 200000000000000000000007;
 			productType = "com.apple.product-type.application";
 		};
@@ -62,6 +64,9 @@
 		500000000000000000000004 = {isa = PBXResourcesBuildPhase; files = (500000000000000000000006); };
 		500000000000000000000005 = {isa = PBXBuildFile; fileRef = 200000000000000000000005; };
 		500000000000000000000006 = {isa = PBXBuildFile; fileRef = 200000000000000000000006; };
+		500000000000000000000007 = {isa = PBXFrameworksBuildPhase; files = (500000000000000000000008, 500000000000000000000009); };
+		500000000000000000000008 = {isa = PBXBuildFile; productRef = 710000000000000000000001; };
+		500000000000000000000009 = {isa = PBXBuildFile; productRef = 710000000000000000000002; };
 		600000000000000000000001 = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -99,6 +104,18 @@
 		600000000000000000000004 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = dev.fliwright.studio; PRODUCT_MODULE_NAME = StudioApp; INFOPLIST_KEY_CFBundleDisplayName = "Fliwright Studio"; }; name = Release; };
 		600000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = dev.fliwright.studio.tests; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Studio.app/Contents/MacOS/Studio"; BUNDLE_LOADER = "$(TEST_HOST)"; }; name = Debug; };
 		600000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { PRODUCT_BUNDLE_IDENTIFIER = dev.fliwright.studio.tests; TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Studio.app/Contents/MacOS/Studio"; BUNDLE_LOADER = "$(TEST_HOST)"; }; name = Release; };
+		700000000000000000000001 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/CodeEditApp/CodeEditSourceEditor.git";
+			requirement = { kind = exactVersion; version = 0.15.2; };
+		};
+		700000000000000000000002 = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/CodeEditApp/CodeEditLanguages.git";
+			requirement = { kind = exactVersion; version = 0.1.20; };
+		};
+		710000000000000000000001 = {isa = XCSwiftPackageProductDependency; package = 700000000000000000000001; productName = CodeEditSourceEditor; };
+		710000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = 700000000000000000000002; productName = CodeEditLanguages; };
 	};
 	rootObject = 100000000000000000000001;
 }

@@ -3,5 +3,7 @@
 @import "sonner/dist/styles.css";
 @import "./theme.css";
 @import "./workspace.css";
+@import "./inventory.css";
 @import "./plan-list.css";
+@import "./report.css";
 @source "./**/*.{ts,tsx,html}";

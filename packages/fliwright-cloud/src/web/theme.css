@@ -144,8 +144,6 @@
     --done-ink: var(--secondary-foreground);
     --workspace-running: oklch(0.52 0.16 254);
     --workspace-project: oklch(0.46 0.10 300);
-    --workspace-action: var(--primary);
-    --workspace-action-ink: var(--primary-foreground);
   }
   .dark {
     color-scheme: dark;
@@ -184,7 +182,7 @@
     --workspace-running: oklch(0.73 0.13 252);
     --workspace-project: oklch(0.81 0.09 300);
   }
-  .dark:has(.cloud-workspace, [data-ui='report-list']) {
+  .dark:has(.cloud-workspace, [data-workspace-page='overview'], [data-ui='report-list']) {
     --background: oklch(0.178 0.002 144);
     --card: oklch(0.218 0.002 144);
     --popover: oklch(0.241 0.003 144);
@@ -195,8 +193,6 @@
     --accent: oklch(0.296 0.004 144);
     --border: oklch(0.302 0.003 144);
     --input: oklch(0.38 0.004 144);
-    --workspace-action: var(--brand-lime);
-    --workspace-action-ink: oklch(0.25 0.045 132);
   }
   * {
     @apply border-border outline-ring/50;

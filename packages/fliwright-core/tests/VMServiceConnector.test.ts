@@ -21,6 +21,7 @@ async function resolveMainIsolate(mockWS: ReturnType<typeof createMockWS>) {
     jsonrpc: '2.0',
     id: sent.id,
     result: {
+      operatingSystem: 'Android',
       isolates: [{ id: 'isolates/main', name: 'main', isSystemIsolate: false }],
     },
   }));
@@ -44,6 +45,9 @@ describe('VMServiceConnector', () => {
     mockWS.emit('message', JSON.stringify({ jsonrpc: '2.0', id: sent.id, result: { greeting: 'Hello, test!' } }));
     const result = await responsePromise;
     expect(result).toEqual({ greeting: 'Hello, test!' });
+    expect(connector.operatingSystem).toBe('android');
+    connector.disconnect();
+    expect(connector.operatingSystem).toBeUndefined();
   });
 
   it('rejects when error response arrives', async () => {

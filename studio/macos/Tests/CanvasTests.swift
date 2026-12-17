@@ -73,7 +73,7 @@ final class CanvasTests: XCTestCase {
 
     func testNativeMenuUsesHitPreservesSelectionAndRejectsStaleActions() async throws {
         let canvas = try MetalCanvas(assets: .offline())
-        let shell = ProjectShell(project: ProjectInfo(name: "Demo", branch: "main", group: { _ in "Map" }),
+        let shell = ProjectShell(project: ProjectInfo(name: "Demo", branch: "main"),
                                  source: try OfflineMap.load(), canvas: canvas, actions: MapAction.offline)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1358, height: 946),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -189,7 +189,7 @@ final class CanvasTests: XCTestCase {
 
     func testShellWithMetalAndRealWindowEvents() async throws {
         let canvas = try MetalCanvas(assets: .offline())
-        let shell = ProjectShell(project: ProjectInfo(name: "Demo", branch: "main", group: { _ in "Example" }),
+        let shell = ProjectShell(project: ProjectInfo(name: "Demo", branch: "main"),
                                  source: try OfflineMap.load(), canvas: canvas, actions: MapAction.offline)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1358, height: 946),
                               styleMask: [.borderless], backing: .buffered, defer: false)
@@ -227,7 +227,7 @@ final class CanvasTests: XCTestCase {
         shell.canvasResized()
         let anchor = try XCTUnwrap(shell.anchor)
         XCTAssertTrue(canvas.bounds.contains(anchor.rect))
-        XCTAssertNotNil(SelectionTools.position(around: anchor.rect, toolbar: CGSize(width: 144, height: 36), within: canvas.bounds.size))
+        XCTAssertNotNil(FloatingInspector.frame(around: anchor.rect, within: canvas.bounds.size))
         XCTAssertNotEqual(shell.viewport, before)
         shell.escape()
         XCTAssertEqual(shell.viewport, before)
@@ -265,7 +265,7 @@ final class CanvasTests: XCTestCase {
         let end = try XCTUnwrap(layout.edges["product-cart"]).points.last!.applying(canvas.camera.transform)
         try click(CGPoint(x: end.x - 12, y: end.y), shift: true)
         XCTAssertEqual(shell.selection.kind, .path)
-        XCTAssertNil(shell.anchor)
+        XCTAssertEqual(shell.anchor?.id, shell.selection.ids.first)
         canvas.perform(.restore(Viewport(center: CGPoint(x: -1900, y: 0), zoom: 1)))
         shell.locateTransition("product-cart")
         XCTAssertEqual(shell.selection.kind, .path)

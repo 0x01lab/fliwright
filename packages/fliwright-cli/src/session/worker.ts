@@ -3,6 +3,7 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ConnectionHost } from './ConnectionHost.js';
+import { RobotHost } from './RobotHost.js';
 import { SESSION_VERSION, SESSION_PACKAGE_VERSION, sessionDirectory, sessionSocket } from './client.js';
 import { classifyError } from '../CommandRegistry.js';
 
@@ -12,11 +13,12 @@ async function main(startup: string) {
   const socketPath = sessionSocket(options.cwd, options.id);
   const generation = randomUUID();
   const host = new ConnectionHost(options);
+  const robots = new RobotHost(options.cwd, options.id, host);
   const active = new Map<string, AbortController>();
   const claimed = new Set<string>();
   let closing = false;
   let idleTimer: NodeJS.Timeout;
-  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!active.size) void close(); else touch(); }, 30 * 60 * 1000); };
+  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!active.size && !robots.busy) void close(); else touch(); }, 30 * 60 * 1000); };
   async function persist(id: string, value: unknown) {
     const path = join(directory, 'operations', `${id}.json`);
     await mkdir(join(directory, 'operations'), { recursive: true, mode: 0o700 });
@@ -28,7 +30,7 @@ async function main(startup: string) {
     closing = true;
     clearTimeout(idleTimer);
     for (const controller of active.values()) controller.abort(new DOMException('Session closing.', 'AbortError'));
-    try { await host.close(keepAppAlive); }
+    try { await robots.close(); await host.close(keepAppAlive); }
     finally { if (server.listening) server.close(); if (process.platform !== 'win32') await rm(socketPath, { force: true }); await rm(join(directory, 'control.json'), { force: true }); }
   }
   const server = createServer((socket) => {
@@ -47,7 +49,8 @@ async function main(startup: string) {
           if (request.generation !== generation || request.version !== SESSION_VERSION || request.packageVersion !== SESSION_PACKAGE_VERSION) throw new Error('Session generation/version mismatch.');
           touch();
           let data: unknown;
-          if (request.type === 'status') {
+          if (request.type === 'robot' && !closing) data = await robots.request(request);
+          else if (request.type === 'status') {
             if (request.operationId) {
               if (!/^[a-zA-Z0-9-]{1,64}$/.test(request.operationId)) throw new Error('Invalid operationId.');
               data = JSON.parse(await readFile(join(directory, 'operations', `${request.operationId}.json`), 'utf8'));

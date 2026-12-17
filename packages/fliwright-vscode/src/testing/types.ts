@@ -23,6 +23,7 @@ export interface TestGroupNode {
 
 export interface TestCaseNode {
   kind: 'testCase';
+  platform?: 'ios' | 'android';
   id: string;                 // "<relPath>::<ancestor titles joined by '/'>/<title>"
   label: string;
   /** Anchored Vitest full-name pattern; titles may themselves contain '/' or regexp syntax. */

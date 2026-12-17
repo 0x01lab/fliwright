@@ -4,13 +4,14 @@ purpose: Progressive CLI command routing for Skills
 
 # Fliwright CLI command index
 
-70 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
+98 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
 
 ## Choose a workflow
 
 | Task | Start with | Next |
 | --- | --- | --- |
 | Set up a project | [init](./command-init.md) | [doctor](./command-doctor.md) |
+| Select Android or iOS and verify simulator reuse | [catalog](./command-catalog.md), [devices list](./command-devices.list.md) | [platform selection](../run-lifecycle.md#platform-selection), [run](./command-run.md) |
 | Run CI and collect evidence | [run](./command-run.md) | [failures](./command-artifacts.failures.md), [export](./command-artifacts.export.md) |
 | Inspect and operate the app | [session open](./command-session.open.md), [snapshot](./command-app.snapshot.md) | [find](./command-app.find.md), [interact](./command-app.interact.md) |
 | Prepare repeatable state | [scenario list](./command-scenario.list.md) | [resolve](./command-scenario.resolve.md), [apply](./command-scenario.apply.md) |
@@ -45,6 +46,12 @@ purpose: Progressive CLI command routing for Skills
 | --- | --- |
 | [catalog](./command-catalog.md) | Collect configured suite files, named scenarios and dynamically registered Vitest cases without starting Flutter or running test/hook bodies. |
 
+## Analyze a trusted Flutter project
+
+| Command | Purpose |
+| --- | --- |
+| [discover index](./command-discover.index.md) | Index project Dart callback bindings and branch candidates. |
+
 ## Inspect and interact with a running app
 
 | Command | Purpose |
@@ -60,6 +67,43 @@ purpose: Progressive CLI command routing for Skills
 | [app screenshot](./command-app.screenshot.md) | Save a viewport screenshot or a stitched vertical long PNG. |
 | [app debug-snapshot](./command-app.debug-snapshot.md) | Collect a structural snapshot plus independent debug evidence channels. |
 | [app interact](./command-app.interact.md) | Perform one tap, text entry, navigation, wait, drag or extended action. |
+
+## Build and review the local Living App Map
+
+| Command | Purpose |
+| --- | --- |
+| [map impact](./command-map.impact.md) | Trace changed Dart declarations into the reviewed map. |
+| [map refresh](./command-map.refresh.md) | Observe the current surface without navigating. |
+| [map status](./command-map.status.md) | Inspect the current map and local evidence. |
+| [map coverage](./command-map.coverage.md) | Inspect versioned local coverage. |
+| [map evidence](./command-map.evidence.md) | Read local evidence by ID. |
+| [map summary](./command-map.summary.md) | Count projected definitions and local evidence. |
+| [map surfaces](./command-map.surfaces.md) | List surfaces by stable ID. |
+| [map changes](./command-map.changes.md) | Inspect proposals in the local Discovery Overlay. |
+| [map rebuild](./command-map.rebuild.md) | Rebuild the local projection and optionally import a Trace. |
+| [map path](./command-map.path.md) | Find a shortest locally observed route. |
+| [map history](./command-map.history.md) | Trace a surface through local Git commits. |
+| [map diff](./command-map.diff.md) | Compare Git map definitions by stable ID. |
+| [map discard](./command-map.discard.md) | Discard selected pending proposals. |
+| [map apply](./command-map.apply.md) | Preview selected definitions or approve a saved preview. |
+| [map plan](./command-map.plan.md) | Compare a reviewed source plan with actual Robot observations. |
+
+## Run and control local Robot exploration
+
+| Command | Purpose |
+| --- | --- |
+| [explore check-agent](./command-explore.check-agent.md) | Check a specified Agent with one synthetic task. |
+| [explore plan](./command-explore.plan.md) | Build a page and entry inventory from trusted Dart sources. |
+| [explore handoff](./command-explore.handoff.md) | Prepare a local source exploration prompt. |
+| [explore path](./command-explore.path.md) | Verify one ordered sequence of source entry IDs. |
+| [explore delegate](./command-explore.delegate.md) | Give one Codex invocation the exploration goal, Skill and source map. |
+| [explore review](./command-explore.review.md) | Ask the configured Agent to review one batch and save a new source plan. |
+| [explore start](./command-explore.start.md) | Start local Robot, Hybrid or Agent exploration in a named scenario. |
+| [explore replay](./command-explore.replay.md) | Replay a locally observed route to a surface. |
+| [explore status](./command-explore.status.md) | Read a Robot task snapshot. |
+| [explore pause](./command-explore.pause.md) | Pause a Robot task. |
+| [explore resume](./command-explore.resume.md) | Resume a paused Robot task. |
+| [explore stop](./command-explore.stop.md) | Cancel a Robot task. |
 
 ## Inspect native UI and prepare the XCTest Runner
 
@@ -128,7 +172,7 @@ Start with [native workflows](../native.md) for platform configuration, managed/
 
 | Command | Purpose |
 | --- | --- |
-| [generate-test](./command-generate-test.md) | Generate an editable test draft from Flutter source or snapshot candidates. |
+| [generate-test](./command-generate-test.md) | Generate a test draft from Flutter source, a snapshot or an observed path. |
 
 ## Iterate on a focused test
 

@@ -1,10 +1,9 @@
-import { collectTestCases } from '@fliwright/cli/run';
+import { collectRunSelection, collectTestCases } from '@fliwright/cli/run';
 import { catalogTree } from './TestCatalogTree.js';
 
 export const catalogResultMarker = 'FLIWRIGHT_EDITOR_CATALOG=';
 
-try {
-  const { cwd, files } = JSON.parse(process.argv[2]) as { cwd: string; files: string[] };
+async function collectFiles(cwd: string, files: string[]) {
   const patterns = files.map(file => file.replace(/([*?\[\]{}()!+@])/g, '\\$1'));
   const catalog = await collectTestCases({ cwd, patterns });
   const byFile = new Map(catalog.map(file => [file.file, file]));
@@ -13,7 +12,14 @@ try {
     return [file, collected?.errors.length ? { nodes: [], error: collected.errors.join('\n') }
       : catalogTree(collected?.cases ?? [])];
   }));
-  process.stdout.write(`\n${catalogResultMarker}${JSON.stringify({ files: results })}\n`);
+  return { files: results };
+}
+
+try {
+  const { cwd, files, selection } = JSON.parse(process.argv[2]);
+  const plan = selection && await collectRunSelection({ cwd, ...selection });
+  const result = plan ? { files: {}, platform: plan.platform, runnable: plan.runnable } : await collectFiles(cwd, files);
+  process.stdout.write(`\n${catalogResultMarker}${JSON.stringify(result)}\n`);
   // Vitest marks module errors on process.exitCode; per-file errors are in the response.
   process.exitCode = 0;
 } catch (error) {

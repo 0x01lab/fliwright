@@ -5,7 +5,6 @@ cd "$(dirname "$0")/../.."
 root="$PWD"
 runtime="${STUDIO_NODE:-$(node -p 'process.execPath')}"
 license="${STUDIO_NODE_LICENSE:-$(dirname "$runtime")/../LICENSE}"
-host="$root/packages/fliwright-studio-host"
 build="$root/studio/build"
 expected=$(node -p "require('./harness/stack/framework.json').nativeProjects['studio/macos'].validatedToolchain.bundledNode")
 codesign --verify --strict "$runtime"
@@ -17,22 +16,24 @@ if otool -L "$runtime" | tail -n +2 | grep -Ev '^[[:space:]]+(/System/Library/|/
   echo "Node requires non-system libraries" >&2
   exit 1
 fi
-node -e 'const manifest = require("./packages/fliwright-studio-host/package.json");
-  if (Object.keys({...manifest.dependencies, ...manifest.peerDependencies, ...manifest.optionalDependencies}).length)
-    throw Error("Add the approved production dependencies to Studio packaging first");'
-
+pnpm --filter @fliwright/studio-host... build
 xcodebuild -quiet -project studio/macos/Studio.xcodeproj -scheme Studio -configuration Release \
+  -onlyUsePackageVersionsFromResolvedFile -skipPackagePluginValidation \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath "$build/DerivedData" ARCHS=arm64 build
 stage=$(mktemp -d /tmp/studio-build.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 app="$stage/Studio.app"
 ditto "$build/DerivedData/Build/Products/Release/Studio.app" "$app"
 resources="$app/Contents/Resources"
-mkdir -p "$app/Contents/Helpers" "$resources/host"
+mkdir -p "$app/Contents/Helpers"
 cp "$runtime" "$app/Contents/Helpers/node"
 cp "$license" "$resources/Node-LICENSE"
-cp "$host/package.json" "$resources/host/"
-pnpm --filter @fliwright/studio-host exec tsc --outDir "$resources/host/dist" --declaration false
+pnpm --filter @fliwright/studio-host deploy --prod --legacy "$resources/host"
+# Legacy deploy updates the workspace dependency status to production-only.
+pnpm install --offline --frozen-lockfile
+# pnpm hoists a dangling link back to the workspace package.
+rm -f "$resources/host/node_modules/.pnpm/node_modules/@fliwright/studio-host"
+rm -f "$resources/host/node_modules/.modules.yaml" "$resources/host/node_modules/.pnpm/lock.yaml"
 codesign --force --sign - "$app"
 codesign --verify --strict --deep "$app"
 env -i PATH='' "$app/Contents/Helpers/node" "$root/studio/scripts/smoke-host.mjs" "$app"

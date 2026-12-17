@@ -1,6 +1,8 @@
 import Foundation
 
 struct CanvasCamera {
+    // Keep revealed pages and their actions below the floating window controls.
+    static let toolbarClearance: CGFloat = 56
     var size: CGSize
     var viewport = Viewport(center: .zero, zoom: 1)
     var bounds: CGRect { CGRect(origin: .zero, size: size) }
@@ -39,7 +41,7 @@ struct CanvasCamera {
         }
         let horizontal = adjustment(target.minX, target.maxX, 16, size.width - 16)
         let bottom = target.maxX + horizontal > size.width - 194 ? 164.0 : 64.0
-        let vertical = adjustment(target.minY, target.maxY, 44, size.height - bottom)
+        let vertical = adjustment(target.minY, target.maxY, Self.toolbarClearance, size.height - bottom)
         if horizontal != 0 || vertical != 0 { pan(CGPoint(x: horizontal, y: vertical)) }
     }
 
@@ -58,8 +60,10 @@ struct CanvasCamera {
 struct CanvasNode: Sendable {
     let page: MapSurface
     let frame: CGRect
-    var bounds: CGRect { frame.union(title) }
-    var title: CGRect { CGRect(x: frame.minX, y: frame.minY - 43, width: frame.width, height: 35) }
+    var outgoing = 0
+    var bounds: CGRect { frame.union(caption) }
+    var caption: CGRect { CGRect(x: frame.minX, y: title.maxY, width: frame.width, height: 27) }
+    var title: CGRect { CGRect(x: frame.minX, y: frame.maxY + 6, width: frame.width, height: 35) }
 }
 
 struct CanvasEdge: Sendable {
@@ -73,8 +77,8 @@ struct CanvasEdge: Sendable {
         self.transition = transition
         let source = from.frame
         let destination = to.frame
-        if bypass == nil && source.midX == destination.midX && source.maxY < to.title.minY {
-            points = [CGPoint(x: source.midX, y: source.maxY), CGPoint(x: source.midX, y: to.title.minY - 3)]
+        if bypass == nil && source.midX == destination.midX && from.bounds.maxY < destination.minY {
+            points = [CGPoint(x: source.midX, y: from.bounds.maxY + 2), CGPoint(x: source.midX, y: destination.minY - 3)]
         } else if bypass == nil && source.maxX < destination.minX {
             let middle = (source.maxX + destination.minX) / 2
             let level = abs(source.midY - destination.midY) < 30
@@ -83,7 +87,7 @@ struct CanvasEdge: Sendable {
             points = level ? [start, end] :
                 [start, CGPoint(x: middle, y: start.y), CGPoint(x: middle, y: end.y), end]
         } else {
-            let lane = bypass ?? min(from.title.minY, to.title.minY) - 24
+            let lane = bypass ?? min(from.bounds.minY, to.bounds.minY) - 24
             points = [CGPoint(x: source.maxX, y: source.midY), CGPoint(x: source.maxX + 24, y: source.midY),
                       CGPoint(x: source.maxX + 24, y: lane), CGPoint(x: destination.minX - 24, y: lane),
                       CGPoint(x: destination.minX - 24, y: destination.midY),
@@ -161,6 +165,12 @@ private struct QuadTree: Sendable {
 }
 
 struct CanvasLayout: Sendable {
+    func bounds(for selection: SelectionIntent) -> CGRect {
+        selection.ids.reduce(CGRect.null) { result, id in
+            result.union(nodes[id]?.bounds ?? edges[id]?.bounds ?? .null)
+        }
+    }
+
     let snapshot: MapSnapshot
     let nodes: [String: CanvasNode]
     let edges: [String: CanvasEdge]
@@ -181,7 +191,7 @@ struct CanvasLayout: Sendable {
             var updated = retained.nodes
             for page in snapshot.surfaces {
                 if let node = updated[page.id], node.page != page {
-                    updated[page.id] = CanvasNode(page: page, frame: node.frame)
+                    updated[page.id] = CanvasNode(page: page, frame: node.frame, outgoing: node.outgoing)
                 }
             }
             nodes = updated
@@ -203,6 +213,9 @@ struct CanvasLayout: Sendable {
             guard let frame = fixed[page.id] ?? layout.frames[page.id] else { continue }
             pages[page.id] = CanvasNode(page: page, frame: frame)
         }
+        for edge in snapshot.transitions where pages[edge.toId] != nil {
+            pages[edge.fromId]?.outgoing += 1
+        }
         nodes = pages
 
         // A bypass runs through the nearest clear horizontal gap above the lower endpoint.
@@ -210,10 +223,10 @@ struct CanvasLayout: Sendable {
         var lanes: [String: CGFloat] = [:]
         var bottom = -CGFloat.infinity
         var lane: CGFloat = 0
-        for node in pages.values.sorted(by: { $0.title.minY < $1.title.minY }) {
-            if node.title.minY - bottom >= 48 { lane = node.title.minY - 24 }
+        for node in pages.values.sorted(by: { $0.bounds.minY < $1.bounds.minY }) {
+            if node.bounds.minY - bottom >= 48 { lane = node.bounds.minY - 24 }
             lanes[node.page.id] = lane
-            bottom = max(bottom, node.frame.maxY)
+            bottom = max(bottom, node.bounds.maxY)
         }
         var routes: [String: CanvasEdge] = [:]
         for edge in snapshot.transitions {

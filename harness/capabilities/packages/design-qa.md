@@ -1,7 +1,7 @@
 ---
 package: "fliwright_design_qa"
 path: "packages/fliwright-design-qa"
-source_fingerprint: "e8a09ba4474c5caeb5642dae5972a00e43f82d4d2a5517642327323937cff0cc"
+source_fingerprint: "e2b0b9a54b771a2a9e8f2412eedb059159df8c3a85d0485c324a9111f2dc677b"
 generated: true
 ---
 

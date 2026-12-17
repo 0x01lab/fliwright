@@ -9,4 +9,6 @@ fliwright artifacts timeline example --test-id example --attempt-id example --js
 fliwright record --duration 15 --json
 ```
 
-Use the process exit code and JSON `ok` together. Run artifacts are canonical files and remain readable offline. Upload run directories and JUnit XML with `if: always()` in CI. `run` selects a named scenario before every fixture attempt, including retries. Managed launches use `--device-id`; existing apps use `--vm-url` or project/env discovery. `--deadline` requests whole-command cancellation and waits for cleanup.
+Use `catalog --json` to check the selected cases' platform requirements. Omit `--vm-url` and `--device-id` for [automatic app and simulator selection](../../fliwright-cli-workflows/references/run-lifecycle.md#platform-selection). Pin an existing app with `--vm-url` or a managed launch with `--device-id`.
+
+Use the process exit code and JSON `ok` together. Run artifacts are canonical files and remain readable offline. Upload run directories and JUnit XML with `if: always()` in CI. `run` selects a named scenario before every fixture attempt, including retries. `--deadline` requests whole-command cancellation and waits for cleanup.

@@ -16,7 +16,7 @@ describe('one-command Codex setup', () => {
     await mkdir(join(project, 'lib'));
     await writeFile(join(project, 'pubspec.yaml'), 'name: sample_app\n');
     await writeFile(join(project, 'lib/main.dart'), 'void main() {}\n');
-    for (const name of ['fliwright-cli-workflows', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
+    for (const name of ['fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
       await mkdir(join(skillsRoot, name, 'references'), { recursive: true });
       const skillBody = name === 'fliwright-agent-memory' ? 'Memory belongs to the Flutter project at `.fliwright/memory/`.\n' : '';
       await writeFile(join(skillsRoot, name, 'SKILL.md'), `---\nname: ${name}\ndescription: Test\n---\n${skillBody}`);
@@ -39,7 +39,8 @@ describe('one-command Codex setup', () => {
     expect(agents).toContain('# Team rules\n\nKeep these instructions.');
     expect(agents).toContain('<!-- fliwright:start -->');
     expect(agents).toContain('auth.seedLoggedIn');
-    expect(result.agent?.skills).toHaveLength(4);
+    expect(result.agent?.skills).toContain('fliwright-exploration');
+    expect(await readFile(join(project, '.agents/skills/fliwright-exploration/SKILL.md'), 'utf8')).toContain('name: fliwright-exploration');
     expect(agents).toContain('fliwright-agent-memory');
     expect(result.status).toBe('needs-attention');
     expect(result.runtimeVerified).toBe(false);
@@ -163,6 +164,7 @@ describe('one-command Codex setup', () => {
     expect(envelope.ok).toBe(true);
     expect(envelope.data.agent.skills).toContain('fliwright-cli-workflows');
     expect(envelope.data.agent.skills).toContain('fliwright-agent-memory');
+    expect(envelope.data.agent.skills).toContain('fliwright-exploration');
     expect(envelope.data.runtimeVerified).toBe(false);
   });
 });

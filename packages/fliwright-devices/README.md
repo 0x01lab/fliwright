@@ -17,6 +17,9 @@ const inventory = await new DeviceDiscovery().scan();
   including offline and unauthorized devices. `emulator -list-avds` adds stopped AVDs.
   Running AVD names merge into the connected emulator entry. An unidentified/offline
   emulator makes unmatched AVD state `unknown`, because shutdown cannot be proven.
+  An unmatched AVD is `unavailable` when its `.ini` points to an absolute path
+  missing `config.ini` and `path.rel` also fails to locate a valid configuration.
+  A valid relative fallback keeps a relocated AVD eligible for discovery.
 - `osVersion`, `model`, `avdName` and device diagnostic `detail` are optional.
   iOS unavailable devices report Xcode's detail rather than guessing authorization state.
 - Android executables resolve through `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the standard
@@ -27,8 +30,10 @@ const inventory = await new DeviceDiscovery().scan();
   An empty list with diagnostics is incomplete detection, not proof of an empty host.
 - Detection does not launch apps or boot, erase, unlock or pair devices. ADB may start
   its normal host daemon while enumerating. Android OS metadata uses read-only getprop.
-- A stopped AVD uses `avd:<name>` as its inventory ID; that ID cannot launch a Flutter app.
-  Once running, use its native `emulator-<port>` ID. Device IDs are scoped to the host/platform.
+- A stopped AVD uses `avd:<name>` as its inventory ID. For a case requiring
+  Android, `fliwright run` can boot a `shutdown` AVD, wait for that AVD's ADB
+  serial and `sys.boot_completed=1`, then pass `emulator-<port>` to Flutter.
+  Device IDs are scoped to the host/platform.
 
 The package owns device information, native tool execution and normalization.
 Cloud inventory freshness, registration, slot leases, scheduling and reset policies

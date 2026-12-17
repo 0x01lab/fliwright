@@ -17,7 +17,7 @@ Use to inventory the current Flutter view before reviewing app map changes.
 
 - A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
 - No persistent session required. See usage for finite/session variants.
-- Select blackbox mode explicitly and attach by VM URL, environment endpoint or session. Whitebox exits 2. An unavailable or incompatible discovery bridge exits 3.
+- Select blackbox or whitebox and attach by VM URL, environment endpoint or session. Whitebox requires trustProject and returns source candidates and associations. An unavailable or incompatible discovery bridge exits 3.
 - Discovery observes the current frame. The command saves evidence and pending proposals in machine-local runtime storage.
 - Set includeScreenshot to request a saved single-view PNG. The result includes a frame-bound reference when available.
 - Provide buildId, scenarioId and stateId when recording the layout baseline and subsequent observations. Layout comparisons require matching labels and view environment. These labels describe the running app.
@@ -27,7 +27,8 @@ Use to inventory the current Flutter view before reviewing app map changes.
 | JSON field | CLI syntax | Type / values | Required | Schema default | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `vmUrl` | `--vm-url` | string | no | — | Dart VM Service websocket URL. Omit to use project/environment endpoint resolution where supported. (minLength=1) |
-| `mode` | `--mode` | "blackbox" \| "whitebox" | yes | — | Explicit discovery access mode. The current command supports blackbox observations. |
+| `mode` | `--mode` | "blackbox" \| "whitebox" | yes | — | Explicit discovery access mode. Whitebox requires trustProject. |
+| `trustProject` | `--trust-project` | boolean | no | — | Explicitly trust this project for this whitebox request. Repeat with mode whitebox for task controls and map reads. |
 | `includeScreenshot` | `--include-screenshot` | boolean | no | — | Save a PNG reference if the same single-view frame is still available. |
 | `buildId` | `--build-id` | string | no | — | Identifier of the running app build for layout comparison. (minLength=1) |
 | `scenarioId` | `--scenario-id` | string | no | — | Name of the active scenario for layout comparison. (minLength=1) |
@@ -45,6 +46,12 @@ Examples assume a project with Fliwright installed. Replace app-specific keys, s
 fliwright app discover --vm-url "$VM_URL" --mode 'blackbox' --json
 ```
 
+### Associate Dart branches
+
+```sh
+fliwright app discover --vm-url "$VM_URL" --mode 'whitebox' --trust-project 'true' --build-id "$BUILD_DIGEST" --json
+```
+
 ## Result
 
 With --json, read the versioned envelope’s ok and data fields. The following describes data, not the outer envelope. “(data)” means a value returned directly, not a wrapper property.
@@ -56,7 +63,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 ## Effects and failure handling
 
-Registry effects: `local-discovery-evidence`, `local-discovery-overlay`. These are coarse declarations; the behavior section explains actual reads/writes.
+Registry effects: `whitebox-source-analysis`, `local-discovery-evidence`, `local-discovery-overlay`. These are coarse declarations; the behavior section explains actual reads/writes.
 
 Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data on nonzero exit because it can contain failure evidence or partial results. Correct input errors before retrying; for session mutations query the operation journal before retrying an uncertain response.
 
@@ -76,6 +83,9 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
         "blackbox",
         "whitebox"
       ]
+    },
+    "trustProject": {
+      "type": "boolean"
     },
     "includeScreenshot": {
       "type": "boolean"

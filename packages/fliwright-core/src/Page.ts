@@ -24,6 +24,8 @@ import type { RunSession } from './RunSession.js';
 
 export type NavigationWaitUntil = 'none' | 'settled';
 
+export class PageSettleTimeoutError extends Error {}
+
 export interface PageNavigationOptions {
   extra?: Record<string, unknown>;
   waitUntil?: NavigationWaitUntil;
@@ -381,7 +383,7 @@ export class Page {
       throw new Error(`settle failed: ${result.error ?? 'timeout'}`);
     }
     if (options?.throwOnTimeout && result.timedOut) {
-      throw new Error(`settle timed out after ${result.settledAfterMs ?? options.timeout ?? 2000}ms`);
+      throw new PageSettleTimeoutError(`settle timed out after ${result.settledAfterMs ?? options.timeout ?? 2000}ms`);
     }
   }
 

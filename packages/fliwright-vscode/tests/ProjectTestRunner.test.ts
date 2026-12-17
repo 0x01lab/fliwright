@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { __setConfiguration, Uri } from 'vscode';
-import { loadTestRunStrategy } from '../src/config.js';
+import { loadTestRunStrategy, platformRunStrategy } from '../src/config.js';
 import { ProjectTestRunner } from '../src/runner/ProjectTestRunner.js';
 
-const mocks = vi.hoisted(() => ({ cli: vi.fn(), managed: vi.fn() }));
-vi.mock('@fliwright/cli/run', () => ({ runCommand: mocks.cli, runWithManagedApp: mocks.managed }));
+const mocks = vi.hoisted(() => ({ cli: vi.fn(), managed: vi.fn(), select: vi.fn() }));
+vi.mock('@fliwright/cli/run', () => ({ runCommand: mocks.cli, runWithManagedApp: mocks.managed, selectRunDevice: mocks.select }));
 
 beforeEach(() => { vi.clearAllMocks(); __setConfiguration({}); });
 
@@ -88,4 +88,29 @@ it('keeps CLI runner errors visible even when the only reported cases were skipp
   const result = await new ProjectTestRunner().run({ workspaceRoot: Uri.file('/project'),
     failureContextDir: Uri.file('/project/failures') });
   expect(result.results).toContainEqual(expect.objectContaining({ name: 'Fliwright run', error: 'scenario missing' }));
+});
+
+it('uses an online simulator for a portable test only when the editor has no app', async () => {
+  const root = Uri.file('/project');
+  const signal = new AbortController().signal;
+  await expect(platformRunStrategy(root, undefined, 'ws://attached/ws', signal)).resolves.toMatchObject({ start: 'attach' });
+  expect(mocks.select).not.toHaveBeenCalled();
+  mocks.select.mockResolvedValueOnce('ios-sim');
+  await expect(platformRunStrategy(root, undefined, undefined, signal)).resolves.toMatchObject({
+    start: 'build-install', deviceId: 'ios-sim', finish: 'stop-app',
+  });
+  expect(mocks.select).toHaveBeenCalledWith(undefined, undefined, signal);
+});
+
+it('routes a platform-specific editor run to an available device and honors explicit attach', async () => {
+  const root = Uri.file('/project');
+  const signal = new AbortController().signal;
+  mocks.select.mockResolvedValueOnce('emulator-5554');
+  await expect(platformRunStrategy(root, 'android', undefined, signal)).resolves.toMatchObject({
+    start: 'build-install', deviceId: 'emulator-5554', finish: 'stop-app',
+  });
+  expect(mocks.select).toHaveBeenCalledWith('android', undefined, signal);
+  __setConfiguration({ testAppStart: 'attach' });
+  await expect(platformRunStrategy(root, 'ios', 'ws://attached/ws', signal)).resolves.toMatchObject({ start: 'attach' });
+  expect(mocks.select).toHaveBeenCalledTimes(1);
 });

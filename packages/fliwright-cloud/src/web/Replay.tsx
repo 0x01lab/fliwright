@@ -17,9 +17,9 @@ import {
   ResizablePanelGroup,
 } from './components/ui/resizable.js';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Maximize, Minimize } from 'lucide-react';
 import type { ReportView } from './api-contracts.js';
 import { Icon, ResultIcon } from './ui.js';
+import { Screenshot } from './Screenshot.js';
 import { TimeTimeline } from './TimeTimeline.js';
 import {
   artifactPath,
@@ -33,7 +33,8 @@ import {
   orderedSteps,
   parseLog,
   replayScreenshots,
-  type ReplayScreenshot,
+  attemptTimeline,
+  reportFileUrl,
   type ReplayNode,
   type StepFilter,
 } from './replay-model.js';
@@ -121,97 +122,20 @@ function Source({ url, line }: { url?: string; line?: number }) {
   );
 }
 
-function Screenshot({ url, title, overlay }: { url: string; title: string; overlay?: ReplayScreenshot['overlay'] }) {
-  const [failed, setFailed] = useState(false);
-  const imageRef = useRef<HTMLImageElement>(null);
-  const [frame, setFrame] = useState<{ width: number; height: number; scale: number; left: number; top: number }>();
-  const pixelRatio = overlay?.pixelRatio;
-  useLayoutEffect(() => {
-    const image = imageRef.current;
-    if (!image || !pixelRatio) return;
-    const measure = () => {
-      const { width, height } = image.getBoundingClientRect();
-      if (!image.naturalWidth || !image.naturalHeight || !width || !height) return;
-      const fit = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-      const imageWidth = image.naturalWidth * fit;
-      const imageHeight = image.naturalHeight * fit;
-      setFrame({ width: imageWidth, height: imageHeight, scale: fit * pixelRatio,
-        left: (width - imageWidth) / 2, top: (height - imageHeight) / 2 });
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(image);
-    image.addEventListener('load', measure);
-    measure();
-    return () => {
-      observer.disconnect();
-      image.removeEventListener('load', measure);
-    };
-  }, [pixelRatio, failed]);
-  const target = frame && overlay?.interaction;
-  const marker = frame && target && {
-    left: target.x * frame.scale,
-    top: target.y * frame.scale,
-    ...(target.kind === 'input' ? { width: target.width * frame.scale, height: target.height * frame.scale } : {}),
-  };
-  return failed ? (
-    <div role="alert" className="grid justify-items-center gap-2 px-4 py-7 text-center text-muted-foreground [&_svg]:size-6 [&_h3]:text-sm [&_p]:max-w-[44ch] [&_p]:text-xs" data-ui="empty">
-      截图无法读取。
-      <a href={url} target="_blank" rel="noreferrer">
-        打开原始产物
-      </a>
-    </div>
-  ) : (
-    <a
-      className="relative block h-full min-h-0 max-w-full"
-      href={url}
-      target="_blank"
-      rel="noreferrer"
-      title="打开原始截图" data-ui="screenshot-link"
-    >
-      <img
-        ref={imageRef}
-        className="block h-auto max-h-full w-auto max-w-full rounded-lg object-contain shadow-xl"
-        src={url}
-        alt={`${title} · 原始测试截图`}
-        onError={() => setFailed(true)} data-ui="replay-screenshot"
-      />
-      {frame && target && marker && (
-        <span
-          className="pointer-events-none absolute overflow-hidden rounded-lg"
-          style={{ left: frame.left, top: frame.top, width: frame.width, height: frame.height }}
-          data-ui="screenshot-overlay"
-        >
-          <span
-            role="img"
-            aria-label={target.kind === 'click' ? '点击位置' : '输入框范围'}
-            className={target.kind === 'click'
-              ? 'absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#c93214] shadow-[0_0_0_5px_rgb(201_50_20_/_30%),0_0_0_10px_rgb(201_50_20_/_15%)]'
-              : 'absolute rounded-sm border-[3px] border-[#c93214] bg-[#ff5b32]/15 shadow-[0_0_0_1px_white]'}
-            style={marker}
-          />
-        </span>
-      )}
-    </a>
-  );
-}
-
 export function Replay({
   report,
   attempt,
   shared = false,
-  reportTabs = [],
   active = true,
+  fileUrl = path => reportFileUrl(report.id, shared, path),
+  onExitFullscreen,
 }: {
   report: ReportView;
   attempt: ReportView['tests'][number] | undefined;
   shared?: boolean;
   active?: boolean;
-  reportTabs?: Array<{
-    id: string;
-    label: string;
-    icon: string;
-    content: React.ReactNode;
-  }>;
+  fileUrl?: (path: string) => string;
+  onExitFullscreen?: () => void;
 }) {
   const [selection, setSelection] = useState<string>();
   const [filter, setFilter] = useState<StepFilter>('all');
@@ -224,7 +148,11 @@ export function Replay({
   const [logPath, setLogPath] = useState('');
   const [allLogs, setAllLogs] = useState(false);
   const [logSearch, setLogSearch] = useState('');
-  const [focused, setFocused] = useState(false);
+  const focused = !!onExitFullscreen;
+  const replayRef = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (focused) replayRef.current?.focus({ preventScroll: true });
+  }, [focused]);
   const contentRef = useRef<HTMLDivElement>(null);
   const [contentHeight, setContentHeight] = useState(960);
   const [timelineContentHeight, setTimelineContentHeight] = useState<number>();
@@ -244,7 +172,8 @@ export function Replay({
     const content = contentRef.current;
     if (!content) return;
     const measure = () => {
-      const height = content.getBoundingClientRect().height;
+      // The resize handle takes one pixel between the timeline and evidence panels.
+      const height = content.getBoundingClientRect().height - 1;
       if (height > 0) setContentHeight(height);
     };
     measure();
@@ -255,20 +184,7 @@ export function Replay({
   // Convert the measured content height to a panel percentage while reserving space for evidence.
   const timelineMaxSize = Math.min(60, (timelineContentHeight ?? contentHeight) / contentHeight * 100);
   const timelineMinSize = Math.min(timelineMaxSize * 0.8, timelineMinHeight / contentHeight * 100);
-  const resultPath =
-    report.manifest.tests
-      .find((t) => t.testId === attempt?.testId)
-      ?.attempts.find((a) => a.attemptId === attempt?.attemptId)?.resultPath ??
-    '';
-  const base = resultPath.split('/').slice(0, -1).join('/');
-  const recordedNodes = Array.isArray(attempt?.timeline.nodes)
-    ? attempt.timeline.nodes.filter(
-        (n: unknown): n is ReplayNode =>
-          !!n &&
-          typeof n === 'object' &&
-          typeof (n as ReplayNode).id === 'string',
-      )
-    : [];
+  const { base, nodes: recordedNodes } = attemptTimeline(report, attempt);
   const { steps: nodes, caseScreenshots } = groupReplayEvidence(recordedNodes, base, report.files);
   const rows = orderedSteps(nodes);
   const steps = rows.map((r) => r.node);
@@ -293,9 +209,6 @@ export function Replay({
   const playbackAxis = buildTimeAxis(nodes, attempt?.timeline ?? {});
   const canPlay = playbackAxis.entries.length > 0 && playbackAxis.durationMs > 0;
   const selectedRow = useRef<HTMLDivElement>(null);
-  const prefix = shared ? '/api/shared/run-reports' : '/api/run-reports';
-  const fileUrl = (path: string) =>
-    `${prefix}/${report.id}/file?path=${encodeURIComponent(path)}`;
   const resolve = (path: unknown) => artifactPath(base, path, report.files);
   const artifacts = node?.artifacts ?? [];
   const images = selectedEvents.flatMap((event) => (screenshotsByEvent.get(event.id) ?? [])
@@ -333,7 +246,7 @@ export function Replay({
         .includes(logSearch.toLowerCase()),
   );
   const error = node?.error as Record<string, any> | undefined;
-  const failureCount = steps.filter((n) => n.status === 'failed').length;
+  const hasFailures = steps.some(step => step.status === 'failed');
   const choose = (id: string, screenshotIndex?: number) => {
     setSelection(id);
     setSelectedScreenshot(screenshotIndex === undefined ? undefined : { nodeId: id, index: screenshotIndex });
@@ -398,12 +311,13 @@ export function Replay({
     return false;
   };
   return (
-    <Card asChild>
+    <Card asChild className="rounded-none border-0">
       <section
-        className={`overflow-hidden [&>[data-ui~=panel-head]]:flex-wrap ${focused ? "fixed inset-4 z-50 grid grid-rows-[auto_minmax(0,1fr)] shadow-2xl outline-32 outline-background/90 max-[1240px]:overflow-auto max-sm:inset-1.5 [&_[data-ui~=replay-canvas]]:p-6" : ''}`}
+        ref={replayRef}
+        className={`flex min-w-0 flex-1 flex-col ${focused ? 'fixed inset-0 z-50 overflow-y-auto' : ''}`}
         aria-label="步骤回放"
         onKeyDown={(e) => {
-          if (e.key === 'Escape') setFocused(false);
+          if (e.key === 'Escape') onExitFullscreen?.();
           const target = e.target as HTMLElement;
           if (
             /INPUT|SELECT|TEXTAREA/.test(target.tagName) ||
@@ -427,32 +341,13 @@ export function Replay({
             togglePlayback();
           }
         }}
-        tabIndex={0} data-ui={`overflow-hidden replay-panel ${focused ? 'replay-focused' : ''}`}
+        tabIndex={0} data-ui={`replay-panel ${focused ? 'replay-focused' : ''}`}
       >
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2.5 [&_h2]:text-xs max-[900px]:flex-wrap" data-ui="panel-head">
-          <h2>步骤回放</h2>
-          <span className="text-xs text-muted-foreground" data-ui="sub">
-            {listRows.length} 步 ·{' '}
-            {rowsWithScreenshots.length} 步有截图
-            · {failureCount} 处失败
-          </span>
-          <Button
-            className="ml-auto"
-            variant="ghost"
-            size="icon"
-            aria-label={focused ? '退出全屏' : '全屏回放'}
-            title={focused ? '退出全屏' : '全屏回放'}
-            aria-pressed={focused}
-            onClick={() => setFocused((f) => !f)} data-ui="focus-button"
-          >
-            {focused ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
-          </Button>
-        </div>
         <ResizablePanelGroup
           key={stacked ? 'stacked' : 'columns'}
           direction={stacked ? 'vertical' : 'horizontal'}
-          style={{ height: stacked ? 1500 : focused ? '100%' : 960 }}
-          className="min-h-0 rounded-none bg-card shadow-none [&_[data-panel]]:min-h-0 [&_[data-panel]]:min-w-0 [&_[data-panel]]:overflow-hidden" data-ui="workspace-replay"
+          style={{ minHeight: stacked ? 1500 : 360 }}
+          className="min-w-0 flex-1 bg-card [contain:size] [&_[data-panel]]:min-h-0 [&_[data-panel]]:min-w-0 [&_[data-panel]]:overflow-hidden" data-ui="workspace-replay"
         >
           <ResizablePanel
             id="replay-steps"
@@ -463,20 +358,14 @@ export function Replay({
             minSize={stacked ? 15 : 12}
             maxSize={stacked ? 35 : 30} data-ui="rp-steps"
           >
-            <div className="border-b border-border px-1.5 pb-1.5">
-              <div className="flex h-7 items-center justify-between gap-2 px-1.5 text-[11px] text-muted-foreground" data-ui="rp-head">
-                <span className="font-medium">步骤</span>
-                <span className="font-mono tabular-nums" data-ui="pos">
-                  {listIndex + 1} / {listRows.length} 步
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-0.5" data-ui="chiprow">
+            <div className="flex min-h-10 items-center border-b border-border px-1.5 py-2" data-ui="rp-head">
+              <div className="flex min-w-0 gap-0.5 overflow-x-auto [scrollbar-width:none]" data-ui="chiprow">
                 {filters.map(([id, label]) => (
                   <Button
                     variant="ghost"
                     size="sm"
                     key={id}
-                    className="gap-1 rounded-md px-1.5 text-[11px] aria-pressed:bg-accent aria-pressed:text-accent-foreground @max-[9rem]:gap-0.5 @max-[9rem]:px-0.5 @max-[9rem]:text-[10px] pointer-coarse:h-9"
+                    className="shrink-0 gap-1 rounded-md px-1.5 text-[11px] aria-pressed:bg-accent aria-pressed:text-accent-foreground @max-[16rem]:gap-0.5 @max-[16rem]:px-0.5 @max-[16rem]:text-[10px] pointer-coarse:h-9"
                     aria-pressed={filter === id}
                     onClick={() => changeFilter(id)}
                     title={id === 'slow' ? '耗时不少于 10 秒' : undefined} data-ui="chip"
@@ -498,8 +387,8 @@ export function Replay({
                 </div>
               )}
               {listRows
-                .filter(({ nodes: grouped }) => grouped.some((n) => matchesReplayStep(n, filter)) && !hidden(grouped[0]!))
                 .map(({ nodes: grouped, depth }, rowIndex) => {
+                  if (hidden(grouped[0]!) || !grouped.some(event => matchesReplayStep(event, filter))) return null;
                   const n = grouped[0]!;
                   const result = grouped[1];
                   const primary = result ?? n;
@@ -616,11 +505,12 @@ export function Replay({
               <ResizablePanelGroup direction="vertical" className="min-h-0">
                 <ResizablePanel
                   id="replay-timeline"
-                  defaultSize={Math.max(timelineMinSize, Math.min(stacked ? 18 : 22, timelineMaxSize))}
+                  defaultSize={timelineMaxSize}
                   minSize={timelineMinSize}
                   maxSize={timelineMaxSize}
                 >
                   <TimeTimeline
+                    onExitFullscreen={onExitFullscreen}
                     onContentHeightChange={setTimelineContentHeight}
                     nodes={nodes}
                     bounds={attempt?.timeline ?? {}}
@@ -640,7 +530,7 @@ export function Replay({
                         <Button
                           variant="secondary"
                           size="icon-sm"
-                          aria-label="上一步"
+                          aria-label="上一步" title="上一步（←）"
                           disabled={!visible.length || visible.indexOf(node) <= 0}
                           onClick={() => move(-1)}
                         >
@@ -650,6 +540,7 @@ export function Replay({
                           variant="default"
                           size="sm"
                           disabled={!canPlay}
+                          title={playing ? '暂停（空格）' : '播放（空格）'}
                           onClick={togglePlayback}
                         >
                           <Icon name={playing ? 'pause' : 'play'} />
@@ -658,7 +549,7 @@ export function Replay({
                         <Button
                           variant="secondary"
                           size="icon-sm"
-                          aria-label="下一步"
+                          aria-label="下一步" title="下一步（→）"
                           disabled={
                             !visible.length || visible.indexOf(node) >= visible.length - 1
                           }
@@ -677,15 +568,12 @@ export function Replay({
                           <option value={1}>1×</option>
                           <option value={2}>2×</option>
                         </NativeSelect>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={!failureCount}
-                          onClick={jumpFailure}
-                        >
-                          <Icon name="alert" />
-                          跳到失败步骤
-                        </Button>
+                        {hasFailures && (
+                          <Button variant="secondary" size="sm" onClick={jumpFailure}>
+                            <Icon name="alert" />
+                            跳到失败步骤
+                          </Button>
+                        )}
                       </div>
                     }
                     onSelect={(id, screenshotIndex) => {
@@ -711,7 +599,7 @@ export function Replay({
                       minSize={stacked ? 30 : 24} data-ui="rp-stage"
                     >
                       <div className="flex items-center justify-between gap-2.5 border-b border-border px-2.5 py-2 text-xs [&_b]:truncate [&>span]:shrink-0 [&>span]:font-mono [&>span]:text-[10px] [&>span]:text-muted-foreground max-sm:[&>span]:hidden" data-ui="replay-current">
-                        <b>{node ? `${index + 1}. ${node.title}` : '选择步骤查看证据'}</b>
+                        <b title={node?.title}>{node ? `${listIndex + 1}. ${node.title}` : '选择步骤查看证据'}</b>
                         <span>
                           {node && durationLabel(durationMs(node))}
                           {images.length ? ` · ${images.length} 张截图` : ''}
@@ -751,19 +639,6 @@ export function Replay({
                           ))}
                         </div>
                       )}
-                      <div className="border-t border-border px-2.5 pt-1.5 pb-2" data-ui="replay-position">
-                        <div className="mt-2 flex flex-wrap justify-between gap-2 text-[10px] text-muted-foreground" data-ui="scrubber-caption">
-                          <span>
-                            {index + 1} / {steps.length} 步 ·{' '}
-                            {node && statusLabels[node.status]} ·{' '}
-                            {durationLabel(node && durationMs(node))}
-                          </span>
-                          <span className={failureCount ? "text-destructive" : ''} data-ui={failureCount ? 'failure-text' : ''}>
-                            {failureCount ? `失败 ${failureCount} 处` : '无失败步骤'}
-                          </span>
-                          <span>← → 切换 · 空格播放</span>
-                        </div>
-                      </div>
                     </ResizablePanel>
                     <ResizableHandle aria-label="调整回放画面与信息面板大小" />
                     <ResizablePanel
@@ -774,14 +649,14 @@ export function Replay({
                       <Tabs asChild value={tab} onValueChange={setTab}>
                         <section className="grid h-full min-h-0 grid-rows-[auto_minmax(0,1fr)] [&_[data-ui~=rp-body]]:grid [&_[data-ui~=rp-body]]:content-start [&_[data-ui~=rp-body]]:gap-3 [&_[data-ui~=rp-body]]:p-3" aria-label="信息面板" data-ui="rp-inspector">
                           <TabsList
-                            className="mx-3 mt-3 flex h-auto flex-wrap justify-start"
-                            aria-label="回放与报告信息"
+                            className="flex h-auto flex-wrap justify-start gap-0.5 rounded-none border-b bg-background px-2 [&_button]:rounded-sm [&_button]:data-[state=active]:bg-primary/10 [&_button]:data-[state=active]:text-primary"
+                            aria-label="回放信息"
                           >
                             {[
                               [
                                 'details',
                                 node?.status === 'failed' ? '失败详情' : '步骤详情',
-                                'alert',
+                                node?.status === 'failed' ? 'alert' : 'doc',
                               ],
                               ...(caseScreenshots.length ? [['case-screenshots', '用例截图', 'camera']] : []),
                               ...(!shared
@@ -792,7 +667,6 @@ export function Replay({
                                   ]
                                 : []),
                               ['artifacts', '产物', 'box'],
-                              ...reportTabs.map(({ id, label, icon }) => [id, label, icon]),
                             ].map(([id, label, icon]) => (
                               <TabsTrigger key={id} value={id} className="h-7">
                                 <Icon name={icon} />
@@ -801,41 +675,30 @@ export function Replay({
                             ))}
                           </TabsList>
                           <TabsContent
-                            value={reportTabs.some(({ id }) => id === tab) ? 'details' : tab}
+                            value={tab}
                             className="relative min-h-0 overflow-auto [&_[data-ui~=kv]]:grid-cols-[auto_minmax(0,1fr)] [&_[data-ui~=kv]]:gap-x-3 [&_[data-ui~=kv]]:gap-y-1.5 [&_[data-ui~=kv]]:text-[11px] [&_[data-ui~=kv]_dd]:break-words [&_[data-ui~=codeblk]]:max-h-[420px] [&_[data-ui~=codeblk]]:text-[11px] [&_summary]:text-xs [&_[data-ui~=codesnap]]:max-h-[310px] [&_[data-ui~=codesnap]_code]:text-inherit [&_[data-ui~=note]_p]:mt-1 [&_[data-ui~=note]_p]:text-xs [&_[data-ui~=note]_p]:leading-relaxed [&_[data-ui~=note]_p]:text-inherit mt-0" data-ui="rp-body inspector-pane"
                           >
                             {tab === 'details' &&
                               (node ? (
                                 <>
-                                  <div className={`grid gap-2 rounded-md bg-muted px-3 py-2.5 ${error ? "bg-destructive/10 text-destructive" : ''}`} data-ui={`assert ${error ? 'bad' : ''}`}>
-                                    <div className="flex items-center gap-2 text-xs font-semibold [&_svg]:size-3.5" data-ui="hd">
-                                      <Icon name={error ? 'x' : 'check'} />
-                                      {node.title}
+                                  {error && (
+                                    <div className="grid gap-2 rounded-md bg-destructive/10 px-3 py-2.5 text-destructive" data-ui="assert bad">
+                                      <pre className="text-xs text-destructive" data-ui="error-message">
+                                        {display(error.message ?? error)}
+                                      </pre>
+                                      {(error.expected !== undefined ||
+                                        error.actual !== undefined) && (
+                                        <dl className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 font-mono text-xs [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words" data-ui="cmp">
+                                          <dt>期望</dt>
+                                          <dd className="font-semibold text-pass-ink" data-ui="want">
+                                            {display(error.expected)}
+                                          </dd>
+                                          <dt>实际</dt>
+                                          <dd className="font-semibold text-destructive" data-ui="got">{display(error.actual)}</dd>
+                                        </dl>
+                                      )}
                                     </div>
-                                    <div className="flex gap-2.5 text-[11px] text-muted-foreground" data-ui="step-facts">
-                                      <span>{statusLabels[node.status]}</span>
-                                      <span>{durationLabel(durationMs(node))}</span>
-                                      <code>{node.kind}</code>
-                                    </div>
-                                    {error && (
-                                      <>
-                                        <pre className="text-xs text-destructive" data-ui="error-message">
-                                          {display(error.message ?? error)}
-                                        </pre>
-                                        {(error.expected !== undefined ||
-                                          error.actual !== undefined) && (
-                                          <dl className="grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-1 font-mono text-xs [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words" data-ui="cmp">
-                                            <dt>期望</dt>
-                                            <dd className="font-semibold text-pass-ink" data-ui="want">
-                                              {display(error.expected)}
-                                            </dd>
-                                            <dt>实际</dt>
-                                            <dd className="font-semibold text-destructive" data-ui="got">{display(error.actual)}</dd>
-                                          </dl>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
+                                  )}
                                   {relatedEvent && (
                                     <Button
                                       variant="ghost"
@@ -893,8 +756,9 @@ export function Replay({
                                       </div>
                                     )}
                                   <div className="grid gap-2 [&>h4]:flex [&>h4]:items-center [&>h4]:gap-2 [&>h4]:text-xs [&>h4]:uppercase [&>h4]:tracking-wide [&>h4]:text-muted-foreground" data-ui="sect">
-                                    <h4>步骤信息</h4>
                                     <dl className="grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-2 text-xs [&_dt]:whitespace-nowrap [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:min-w-0 [&_dd]:text-foreground" data-ui="kv">
+                                      <dt>状态</dt>
+                                      <dd>{statusLabels[node.status]} · <code>{node.kind}</code></dd>
                                       <dt>步骤 ID</dt>
                                       <dd>
                                         <code>{node.id}</code>
@@ -1122,16 +986,6 @@ export function Replay({
                               </>
                             )}
                           </TabsContent>
-                          {reportTabs.map(({ id, content }) => (
-                            <TabsContent
-                              key={id}
-                              value={id}
-                              forceMount
-                              className={`mt-0 min-h-0 min-w-0 content-start gap-3 overflow-auto p-3 ${tab === id ? 'grid' : 'hidden'}`}
-                            >
-                              {content}
-                            </TabsContent>
-                          ))}
                         </section>
                       </Tabs>
                     </ResizablePanel>

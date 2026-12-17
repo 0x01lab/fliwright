@@ -159,7 +159,7 @@ function typeScriptRecord(name, rule) {
 
 function dartRecord(name, rule) {
   const manifestPath = `${rule.path}/pubspec.yaml`;
-  const sourceFiles = listFiles(`${rule.path}/lib`, ['.dart']);
+  const sourceFiles = [...listFiles(`${rule.path}/lib`, ['.dart']), ...listFiles(`${rule.path}/tool`, ['.dart'])];
   const record = {
     name,
     path: rule.path,

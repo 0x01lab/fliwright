@@ -3,10 +3,206 @@ import 'dart:developer';
 import 'dart:io';
 
 import 'package:fliwright_bridge/fliwright_bridge.dart';
+import 'package:fliwright_bridge/src/extensions/discovery.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+class _MenuPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+      body: ListView(children: const [_MenuItem(key: Key('menu.help'))]));
+}
+
+class _MenuItem extends StatelessWidget {
+  const _MenuItem({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      InkWell(onTap: () {}, child: const Text('Help'));
+}
+
 void main() {
+  testWidgets('reports nested raw tap factories once and never dispatches them',
+      (tester) async {
+    final registry = ExtensionRegistry();
+    DiscoveryExtension.register(registry);
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+        home: GestureDetector(
+      onTap: () => taps++,
+      child: Center(
+          child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          TapGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                  TapGestureRecognizer.new,
+                  (recognizer) => recognizer.onTap = () => taps++),
+        },
+        child: const SizedBox(width: 100, height: 50),
+      )),
+    )));
+    final result = await registry.invoke(
+        'ext.fliwright.discover', {'mode': 'blackbox', 'protocolVersion': '1'});
+    final targets = result['views'].single['targets'] as List;
+    expect(targets.map((item) => item['widgetType']),
+        ['GestureDetector', 'RawGestureDetector']);
+    expect(targets.last['hitPoint'], isNotNull);
+    final action = targets.last['actions'].single;
+    expect(action['kind'], 'tap');
+    expect(action['availability'], 'unknown');
+    expect(action['reason'], 'raw-gesture-only');
+    expect(taps, 0);
+  });
+
+  testWidgets('identifies an embedded page and its keyed menu wrapper',
+      (tester) async {
+    final registry = ExtensionRegistry();
+    DiscoveryExtension.register(registry);
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+              builder: (_) => PageView(children: [_MenuPage()]))),
+    ));
+    await tester.pumpAndSettle();
+    final result = await registry.invoke(
+        'ext.fliwright.discover', {'mode': 'blackbox', 'protocolVersion': '1'});
+    final targets = result['views'].single['targets'] as List;
+    final item = targets.singleWhere((item) => item['key'] == 'menu.help');
+    expect(item['identity'], ['menu.help']);
+    expect(item['identityKind'], 'key');
+    expect(item['surface'], 'widget:_MenuPage');
+  });
+
+  testWidgets('pins a requested screenshot to its discovery frame',
+      (tester) async {
+    final registry = ExtensionRegistry();
+    DiscoveryExtension.register(registry);
+    var image = 'first';
+    registry.register('ext.fliwright.screenshot', (params) async {
+      expect(params['waitForFrame'], 'false');
+      return {'success': true, 'screenshot': image};
+    });
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    const input = {
+      'mode': 'blackbox',
+      'protocolVersion': '1',
+      'captureScreenshot': 'true',
+    };
+    final result = await registry.invoke('ext.fliwright.discover', input);
+    image = 'second';
+    await tester.pump(const Duration(milliseconds: 20));
+    final request = {'frameId': result['frameId'] as String};
+    Future<Map<String, dynamic>> capture() =>
+        registry.invoke('ext.fliwright.discoveryScreenshot', request);
+    expect((await capture())['png'], 'first');
+    await registry.invoke('ext.fliwright.discover', input);
+    expect((await capture())['error'], 'frame-unavailable');
+  });
+
+  testWidgets('inherits the named sheet route inside an anonymous navigator',
+      (tester) async {
+    await tester.runAsync(FliwrightBridge.init);
+    addTearDown(FliwrightBridge.reset);
+    await tester.pumpWidget(MaterialApp(
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'sheet'),
+        builder: (_) => Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              body: TextButton(
+                key: const Key('close'),
+                onPressed: () {},
+                child: const Text('Close'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final result = await FliwrightBridge.registry.invoke(
+        'ext.fliwright.discover', {'mode': 'blackbox', 'protocolVersion': '1'});
+    final targets = (result['views'] as List).single['targets'] as List;
+    expect(targets.single['surface'], 'sheet');
+  });
+
+  testWidgets(
+      'links keyed destinations to the active nested page without tapping',
+      (tester) async {
+    await tester.runAsync(FliwrightBridge.init);
+    addTearDown(FliwrightBridge.reset);
+    var taps = 0;
+    await tester.pumpWidget(MaterialApp(
+      onGenerateRoute: (_) => MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: Navigator(
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    settings: const RouteSettings(name: '/home'),
+                    builder: (_) => TextButton(
+                        key: const Key('open'),
+                        onPressed: () {},
+                        child: const Text('Open')),
+                  )),
+          bottomNavigationBar: NavigationBar(
+            onDestinationSelected: (_) => taps++,
+            destinations: const [
+              NavigationDestination(
+                  key: Key('home'), icon: Icon(Icons.home), label: 'Home'),
+              NavigationDestination(
+                  key: Key('other'),
+                  enabled: false,
+                  icon: Icon(Icons.more),
+                  label: 'Other'),
+            ],
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final result = await FliwrightBridge.registry.invoke(
+        'ext.fliwright.discover', {'mode': 'blackbox', 'protocolVersion': '1'});
+    const buildId = String.fromEnvironment('FLIWRIGHT_BUILD_ID');
+    expect(result['buildId'], buildId.isEmpty ? isNull : equals(buildId));
+    final targets = (result['views'] as List).single['targets'] as List;
+    expect(targets.map((target) => target['key']), ['open', 'home', 'other']);
+    expect(targets.map((target) => target['surface']).toSet(), {'/home'});
+    expect(targets[1]['actions'].single['availability'], 'available');
+    expect(targets[1]['actions'].single['details']['selected'], isTrue);
+    expect(targets[2]['actions'].single['details']['selected'], isFalse);
+    expect(targets[2]['actions'].single['reason'], 'disabled');
+    expect(taps, 0);
+  });
+
+  testWidgets('Dio bridge discovery separates popup controls from the page',
+      (tester) async {
+    await tester.runAsync(FliwrightBridge.initForDioMock);
+    addTearDown(FliwrightBridge.reset);
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: TextButton(
+                key: const ValueKey('page'),
+                onPressed: () {},
+                child: const Text('Page')))));
+    showDialog<void>(
+        context: tester.element(find.byKey(const ValueKey('page'))),
+        builder: (context) => AlertDialog(actions: [
+              TextButton(
+                  key: const ValueKey('close'),
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'))
+            ]));
+    await tester.pumpAndSettle();
+    final result = await FliwrightBridge.registry.invoke(
+        'ext.fliwright.discover', {'mode': 'blackbox', 'protocolVersion': '1'});
+    final targets = result['views'].single['targets'] as List;
+    expect(
+        targets.singleWhere((item) => item['key'] == 'close')['popup'], true);
+    expect(
+        targets.singleWhere((item) => item['key'] == 'page')['popup'], isNull);
+    expect(find.text('Close'), findsOneWidget);
+  });
+
   testWidgets(
       'observes interactions without changing the running Flutter scene',
       (tester) async {

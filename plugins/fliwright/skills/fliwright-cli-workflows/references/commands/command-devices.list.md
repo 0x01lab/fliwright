@@ -20,7 +20,7 @@ Use before choosing a device ID for a managed launch. Detection runs on the CLI 
 - By default scans Android and, on macOS, iOS. Explicit iOS scans on other hosts return an unsupported-host diagnostic.
 - Requires Android platform-tools/emulator or Xcode. ANDROID_HOME, ANDROID_SDK_ROOT and standard SDK locations resolve Android executables.
 - Exit 0 means the scan completed; inspect diagnostics for partial detection. It does not boot, erase, pair or unlock devices.
-- An AVD is marked unknown if an offline or unidentified running emulator prevents proving it is stopped. Physical iOS devices unavailable to Xcode include a diagnostic detail.
+- An orphaned AVD is unavailable if its absolute path lacks config.ini and path.rel provides no valid fallback. An offline or unidentified emulator can leave other AVDs unknown. Only shutdown entries qualify for automatic boot. Physical iOS devices unavailable to Xcode include a diagnostic detail.
 
 ## Input
 
@@ -52,7 +52,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| devices[] | Native id, name, platform, kind, state and available OS/model information. Stopped Android AVD ids use avd:<name>; these cannot be passed to app launch. |
+| devices[] | Native id, name, platform, kind, state and available OS/model information. Stopped Android AVDs use avd:<name>. For Android-required cases, run resolves that identity to the ADB serial before launching Flutter. |
 | diagnostics[] | Missing tools, failed commands, invalid output or unsupported host; other sources still return results. |
 | scannedAt | ISO timestamp when the scan completed. |
 

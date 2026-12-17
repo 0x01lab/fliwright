@@ -5,6 +5,23 @@ export type { TimelineTimeEntry as TimeEntry } from '@fliwright/core/timeline';
 import type { TimelineTimeAxis } from '@fliwright/core/timeline';
 import type { TimelineNode } from '@fliwright/core';
 import { scaleLinear } from 'd3-scale';
+import type { ReportView } from './api-contracts.js';
+
+export function reportFileUrl(reportId: string, shared: boolean, path: string) {
+  const prefix = shared ? '/api/shared/run-reports' : '/api/run-reports';
+  return `${prefix}/${reportId}/file?path=${encodeURIComponent(path)}`;
+}
+
+export function attemptTimeline(report: ReportView, attempt?: ReportView['tests'][number]) {
+  const resultPath = report.manifest.tests.find(test => test.testId === attempt?.testId)
+    ?.attempts.find(item => item.attemptId === attempt?.attemptId)?.resultPath ?? '';
+  const base = resultPath.split('/').slice(0, -1).join('/');
+  const nodes: ReplayNode[] = Array.isArray(attempt?.timeline.nodes)
+    ? attempt.timeline.nodes.filter((node: unknown): node is ReplayNode =>
+      !!node && typeof node === 'object' && typeof (node as ReplayNode).id === 'string')
+    : [];
+  return { base, nodes };
+}
 
 export type ReplayNode = TimelineNode & { durationMs?: number };
 export type TimeAxis = TimelineTimeAxis & { ticks: number[] };

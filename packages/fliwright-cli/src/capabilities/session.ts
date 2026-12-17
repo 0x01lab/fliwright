@@ -1,4 +1,4 @@
-import { EndpointLeaseManager, FliwrightDriver } from '@fliwright/core';
+import { EndpointLeaseManager, FliwrightDriver, type EndpointLease } from '@fliwright/core';
 import { resolveProjectConfig } from '../config.js';
 import { resolveVmUrl } from '../vm-discovery.js';
 
@@ -46,7 +46,7 @@ export async function connectAppSession(
 
 export async function withAppSession<T>(
   options: AppSessionOptions,
-  operation: (session: AppSession) => Promise<T>,
+  operation: (session: AppSession, lease: Pick<EndpointLease, 'isOwned'>) => Promise<T>,
   deps: AppSessionDeps = {},
 ): Promise<T> {
   const session = deps.sessionProvider ? await deps.sessionProvider() : await connectAppSession(options, deps);
@@ -56,7 +56,7 @@ export async function withAppSession<T>(
     options.signal?.addEventListener('abort', abort, { once: true });
     try {
       options.signal?.throwIfAborted();
-      const result = await lease.run(() => operation(session));
+      const result = await lease.run(() => operation(session, lease));
       options.signal?.throwIfAborted();
       return result;
     } finally { options.signal?.removeEventListener('abort', abort); await lease.release(); }

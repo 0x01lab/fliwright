@@ -30,6 +30,7 @@ export interface VmServiceAcquisitionRequest {
   deviceId?: string;
   scope?: VmServiceEndpointScope;
   requiredCapabilities?: string[];
+  platform?: 'ios' | 'android';
 }
 
 export interface VmServiceEndpointSource {
@@ -41,6 +42,7 @@ export interface VmServiceEndpointHealth {
   status: 'ok' | 'invalid';
   checkedAt: string;
   reason?: string;
+  operatingSystem?: string;
   clientProtocolVersion?: number;
   bridgeProtocolVersion?: number;
   dartSdkVersion?: string;
@@ -146,6 +148,7 @@ export async function verifyVmServiceEndpoint(endpoint: VmServiceEndpoint, optio
     return {
       status: 'ok',
       checkedAt,
+      ...(connector.operatingSystem ? { operatingSystem: connector.operatingSystem } : {}),
       dartSdkVersion: handshake.dartSdkVersion,
       bridgeCapabilities: handshake.bridgeCapabilities,
     };
@@ -226,6 +229,11 @@ export class VmServiceEndpointResolver {
               source: 'verification-failed',
             }));
           }
+          continue;
+        }
+        // A healthy app on the other OS remains a valid workspace endpoint.
+        if (request.platform && health.operatingSystem !== request.platform) {
+          failures.push({ source: endpoint.source || providerName, reason: `requires-${request.platform}` });
           continue;
         }
         const missingCapabilities = (request.requiredCapabilities ?? []).filter(

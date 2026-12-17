@@ -1,6 +1,6 @@
 # Fliwright Living App Map 与 Git 集成设计
 
-**日期**：2026-12-14 · **状态**：平台架构决策，待实现 · **交付方式**：CLI First
+**日期**：2026-12-14 · **修订**：2026-12-15 · **状态**：已交付至 P7 白盒影响分析 · **交付方式**：CLI First
 
 [交互发现与探索](./2026-12-13-studio-interaction-discovery-engine.md) · [Studio PRD §11](./2026-12-13-fliwright-studio-prd.md) · [开发与验收 LM01–LM14](../plans/2026-12-13-studio-interaction-discovery-engine-todos.md)
 
@@ -130,16 +130,25 @@ Git Baseline（选定提交中的地图） ── 对比 ── Project Map（�
 
 ## 6. CLI 与 Studio 体验
 
-下列是**拟议接口**，非现有命令。沿用版本化 `--json`、错误和退出码；CLI 与 Studio IPC 共享选择、授权与写入校验。
+P4 已交付无头查询、重建、审核和本地 Git 命令，沿用版本化 `--json`、错误和退出码。P5 已支持黑盒定向复查，P6 已通过 Studio IPC 接入项目投影、任务控制、跨端审核和页面历史。P7 的 `map impact` 比较指定基线与 HEAD 的合并基点至 HEAD 之间已提交的 `lib/**/*.dart`，沿两版引用关系查询 HEAD 地图。无法归因的变化列入 `unknown`，建议扩大复查，保留全部必跑测试。
 
 | 意图 | 拟议命令（省略 `fliwright`） | 副作用 |
 | --- | --- | --- |
 | 查看健康度、待审明细 | `map status`、`map changes` | 只读，分别列出工作树和 Overlay 变化 |
+| 查询投影与路径 | `map summary`、`map surfaces`、`map path --from assets --to history` | 只读。路径可用 `--build-id` 和 `--scenario-id` 限定证据 |
+| 导入离线证据 | `map rebuild --trace trace.json` | 只写本机。重复导入保留已裁决结果 |
 | 比较与追溯 | `map diff --base main --head HEAD`、`map history --surface assets` | 只读；分支比较默认取共同祖先，明确两端比较另用 `--from` / `--to` |
 | 定向复查 | `map refresh --surface assets`、`explore start --scope impacted` | 当前页只读刷新；到达其他页面需另行授权重放，结果只进本地 |
-| 白盒影响 | `map impact --base main --mode whitebox` | 输出影响依据和复查建议，不自行执行测试 |
+| 白盒影响 | `map impact --base main --mode whitebox --trust-project` | 输出影响依据和复查建议，不自行执行测试 |
 | 预览与应用 | `map apply --change <id> --dry-run` → `map apply --preview <id> --approve` | 前者只预览；后者经授权校验后写工作树，不操作 Git |
 | 放弃或重建 | `map discard --change <id>`、`map rebuild` | 只变更本机审核记录或派生索引 |
+
+### P4 无头工作流
+
+1. `app discover --mode blackbox` 的观察可直接用于 `map summary`。离线 Trace 文件采用 `schemaVersion` 为 `1` 的 JSON 对象，包含 `catalog.targets`、`catalog.actions`、`observations` 数组和一个 `trace`。所有观察来自相同 `runId`，格式见 [CLI 固定样例](../../../packages/fliwright-cli/tests/map.test.ts)。单次观察、未知结果、候选目的地均不能证明跳转。`map path` 仅沿本机有证据的边查询，缺路径时返回 `reason`。
+2. `map changes` 返回提案、依赖与是否已进入投影。预览可重复传入 `--change` 逐项选择依赖。首次建图的预览含 `manifest.json`。下线须单独预览并显式提供 `--confirm-retirement`。审核阻塞时退出码为 4，`stale-preview` 需重新预览。
+3. 用匹配的 `--preview` 与 `--approve` 写入。若进程中断，在原工作树和分支重试原批准，Runtime 核对本机日志与回执。检测到用户在中断后编辑了同一文件时保留该内容并报告冲突。先保留自己的编辑，再将冲突文件恢复到预览中的写前状态，然后重试。
+4. `map diff` 默认比较 HEAD 和工作树，文件状态使用 Git 的两列状态码。`--base` 默认配合 `HEAD` 取共同祖先，`--from` 与 `--to` 直接比较两个版本。历史只包含已提交定义。缺少基线时返回 `no-git`、`unborn-head`、`shallow-history`、`unknown-revision` 或 `no-common-ancestor`。
 
 Studio 默认展示当前投影，区分已审定义、待审发现和待复验历史，不把候选绘成实际边。按需打开 Changes、History 和 Coverage；Inspector 提供来源、证据、版本、影响、逐项选择、预览、批准、放弃和冲突恢复。切换历史不改变工作树；仅在两侧有可比截图时提供视觉对比。布局、缩放、选择留在本机。
 

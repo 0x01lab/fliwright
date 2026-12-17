@@ -14,6 +14,35 @@ test('increments the counter', async ({ page }) => {
 Use `fliwright init` to create compatible configuration and a test-only Flutter
 entrypoint. The current supported Vitest version is 5.0.5.
 
+## Require a mobile platform
+
+Use `test(...)` for portable cases. Add `platform` when a case relies on a specific OS.
+The second example uses a named `guest` scenario defined in the project.
+
+```ts
+import { expect, test } from '@fliwright/vitest';
+
+test.platform('android')('Android back navigation', async ({ page }) => {
+  await page.goBack();
+  await expect(page.getByText('Home')).toBeVisible();
+});
+
+test.scenario('guest').platform('ios')('iOS sign-in options', async ({ page }) => {
+  await expect(page.getByText('Sign in with Apple')).toBeVisible();
+});
+```
+
+Chain `scenario` before `platform`, then any Vitest modifiers such as `.for(rows)`
+or `.skipIf(condition)`. Each row inherits the platform. `fliwright catalog --json`
+reports `platform` on each platform-specific case in `data.suites[].cases[]`.
+The driver checks the connected VM's OS before applying the scenario or running the body.
+
+Run the examples separately with `--test-name 'Android back navigation'` and
+`--test-name 'iOS sign-in options'`. Portable cases can join either run. The CLI
+prefers a compatible app, then a free online simulator. Only a selected, runnable
+platform-specific case can trigger simulator startup. Use `--device-id` for a
+physical device. [CLI device selection](../fliwright-cli/README.md#test-app-lifecycle)
+
 ## Assert an HTTP response
 
 Use the `assert` fixture to wait for an app request and check its response with

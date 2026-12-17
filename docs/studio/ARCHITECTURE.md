@@ -1,6 +1,6 @@
 # Studio 技术架构
 
-[PRD §16、§20](../superpowers/specs/2026-12-13-fliwright-studio-prd.md) 已确定原生 macOS 界面、Metal 和独立 Node Host。B01 已建立 Xcode 工程、Host 和共享样例。进程粒度与生命周期由 B03 验证。
+[PRD §16、§20](../superpowers/specs/2026-12-13-fliwright-studio-prd.md) 已确定原生 macOS 界面、Metal 和独立 Node Host。B01 已建立 Xcode 工程、Host 和共享样例。B03 已在 P6 验证项目窗口、常驻 Host 和独立会话 worker 的生命周期。
 
 ## 代码归属
 
@@ -32,7 +32,7 @@ CLI / CI / Agent ─────────────────────
                                                   └── 本地执行、探索、设备调度
 ```
 
-建议每个已打开的项目按需启动一个 Host。窗口在 Host 未连接时仍可浏览离线样例。进程由 Coordinator 监督，窗口关闭时区分后台任务、停止任务和只关闭预览。多窗口争用同一设备时以共享的实际设备租约为准，Host 内存中的空闲状态只能用于展示。
+P6 的本地项目窗口由 `ProjectRuntime` 管理一个常驻 Host。`HostConnection` 通过私有 Unix socket 协商能力。Host 调用共享会话 worker，窗口关闭时结束 Host 并保留后台任务，再次连接用任务 ID 拉取快照。设备占用以 worker 持有的租约为准。离线样例与独立观察窗口无需启动 Host。
 
 ### 画布链路
 
@@ -54,21 +54,22 @@ CLI / CI / Agent ─────────────────────
 从仓库根目录执行。`Studio` 是 App target，模块名为 `StudioApp`。`StudioTests` 用 `@testable import StudioApp`。Xcode 同步 `Sources/` 和 `Tests/`，无需逐个添加 Swift 文件到工程。DerivedData 放在原生目录外，避免构建产物进入 Harness 源文件清单。
 
 ```sh
+pnpm --filter @fliwright/studio-host... build
+TEST_RUNNER_STUDIO_NODE="$(node -p 'process.execPath')" \
 xcodebuild -project studio/macos/Studio.xcodeproj -scheme Studio -configuration Debug \
   -derivedDataPath studio/build/DerivedData -destination 'platform=macOS,arch=arm64' build test
 open studio/build/DerivedData/Build/Products/Debug/Studio.app
 ```
 
-离线入口只读应用包内的 `offline-map.json`，提供节点列表和属性供接线。02 替换 `OfflinePreview`，03 提供 Metal 视图。真实项目空图应使用独立的数据源。Host 开发和打包分开执行。
+离线入口读取应用包内的 `offline-map.json`。**File → Open Project…** 打开真实项目窗口，初始只读。Debug 可设置 `STUDIO_NODE` 与 `STUDIO_HOST` 指向 Node 可执行文件和已构建的 Host 入口。Release 固定使用包内运行时。[P6 验收记录](../superpowers/plans/2026-12-13-studio-interaction-discovery-engine-todos.md#p6--studio-任务控制独立集成) 提供打包后联调命令。
 
 ```sh
-pnpm --filter @fliwright/studio-host build
 pnpm --filter @fliwright/studio-host test
 pnpm --filter @fliwright/studio-host lint
 bash studio/scripts/package.sh
 open studio/build/Studio.app
 ```
 
-本地分发样包为 arm64 `studio/build/Studio.app`。脚本从开发机 `node` 的 `process.execPath` 或 `STUDIO_NODE` 取已签名的 macOS Node 26.3.0，附带发行版 `LICENSE`（可用 `STUDIO_NODE_LICENSE` 指定）。校验版本、架构和动态链接后在独立临时目录编译 Host，做 ad hoc 签名、深度校验和空 PATH 握手。发布前仍需 Developer ID 签名、公证及目标系统实测。项目 Flutter、Vitest 和业务依赖解析由后续任务验证。
+本地分发样包为 arm64 `studio/build/Studio.app`。脚本从开发机 `node` 的 `process.execPath` 或 `STUDIO_NODE` 取已签名的 macOS Node 26.3.0，附带发行版 `LICENSE`（可用 `STUDIO_NODE_LICENSE` 指定）。校验版本、架构和动态链接后构建 Host 及其依赖，在独立临时目录部署生产依赖，做 ad hoc 签名、深度校验和空 PATH 握手。发布前仍需 Developer ID 签名、公证及目标系统实测。
 
-新增 Swift 文件或框架先更新 [framework.json](../../harness/stack/framework.json) 的 `nativeProjects["studio/macos"]`，包括测试。Host 仅有工作区既有的 TypeScript、Node 类型和 Vitest 开发依赖。[dependency-rules.json](../../harness/architecture/dependency-rules.json) 中 `mayDependOn` 为空。新增运行依赖时同时核对跨包权限、清单、锁文件与生产依赖打包。修改 Host 源码或架构规则后运行 `node scripts/generate-harness-capabilities.mjs`，再运行 `node scripts/verify-harness.mjs`。
+新增 Swift 文件或框架先更新 [framework.json](../../harness/stack/framework.json) 的 `nativeProjects["studio/macos"]`，包括测试。[dependency-rules.json](../../harness/architecture/dependency-rules.json) 允许 Host 调用 `@fliwright/core` 和 `@fliwright/cli`。P6 通过 `runAppMap` 与 `@fliwright/cli/capabilities/robot` 复用审批、发现和任务控制。新增运行依赖时同时核对跨包权限、清单、锁文件与生产依赖打包。修改 Host 源码或架构规则后运行 `node scripts/generate-harness-capabilities.mjs`，再运行 `node scripts/verify-harness.mjs`。

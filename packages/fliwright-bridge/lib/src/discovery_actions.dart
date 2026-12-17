@@ -28,7 +28,18 @@ List<_Action> _actions(Element element, {required bool semanticFallback}) {
           : readOnly
               ? 'read-only'
               : null);
-  if (widget is ButtonStyleButton) {
+  if (widget is NavigationDestination) {
+    final bar = element.findAncestorWidgetOfExactType<NavigationBar>();
+    if (bar != null && bar.destinations.contains(widget)) {
+      add('tap',
+          reason: widget.enabled && bar.onDestinationSelected != null
+              ? null
+              : 'disabled',
+          details: {
+            'selected': identical(bar.destinations[bar.selectedIndex], widget)
+          });
+    }
+  } else if (widget is ButtonStyleButton) {
     tap(widget.onPressed != null);
     if (widget.onLongPress != null) add('long-press');
   } else if (widget is IconButton) {
@@ -75,6 +86,15 @@ List<_Action> _actions(Element element, {required bool semanticFallback}) {
     if (widget.onTap != null) add('tap');
     if (widget.onDoubleTap != null) add('double-tap');
     if (widget.onLongPress != null) add('long-press');
+  } else if (widget is RawGestureDetector) {
+    // Factories can install secondary-only callbacks. Never instantiate
+    // recognizers or infer permission to dispatch from their type alone.
+    if (widget.gestures.containsKey(TapGestureRecognizer)) {
+      add('tap', reason: 'raw-gesture-only');
+    }
+    if (widget.gestures.containsKey(LongPressGestureRecognizer)) {
+      add('long-press', reason: 'raw-gesture-only');
+    }
   } else if (widget is GestureDetector) {
     if (widget.onTap != null ||
         widget.onTapDown != null ||
@@ -184,6 +204,7 @@ Map<String, dynamic> _actionJson(_Action action, Rect? visible, Offset? point) {
     'kind': action.kind,
     'evidence': action.evidence,
     'availability': action.kind == 'unknown' ||
+            action.reason == 'raw-gesture-only' ||
             (action.evidence == 'semantics' && action.reason == null)
         ? 'unknown'
         : reason == null

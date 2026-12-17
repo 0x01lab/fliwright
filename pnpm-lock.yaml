@@ -342,6 +342,13 @@ importers:
         version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
 
   packages/fliwright-studio-host:
+    dependencies:
+      '@fliwright/cli':
+        specifier: workspace:*
+        version: link:../fliwright-cli
+      '@fliwright/core':
+        specifier: workspace:*
+        version: link:../fliwright-core
     devDependencies:
       '@types/node':
         specifier: ^26.0.1

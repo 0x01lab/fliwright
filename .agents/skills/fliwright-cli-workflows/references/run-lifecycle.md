@@ -4,6 +4,56 @@ Choose who starts the app and what should happen to it after the run. Use a
 named `TestScenario` for the app state each attempt and retry needs. The editor
 applies the selected finish action after the run.
 
+## Platform selection
+
+Inspect `data.suites[].cases[]` in [catalog](commands/command-catalog.md). A case
+declared with `test.platform('android')` has `platform: "android"`. A portable
+case omits the field. `--test-name` matches Vitest titles. The declaration
+determines the OS, even when the title contains no platform name.
+
+| Runnable cases after filtering | Automatic selection for a regular Flutter run |
+| --- | --- |
+| Portable only | Prefer a verified app, then a free online simulator. Simulator startup requires an OS declaration. |
+| One required OS, optionally with portable cases | Prefer a verified app on that OS, then a free online simulator of that OS, then boot an available `shutdown` simulator of that OS. |
+| Both Android and iOS required | Split the selection into two runs with `--test` or `--test-name`. |
+| All selected cases marked `disabled` | Report skipped cases without launching an app. |
+
+For example, with only iOS online, the following Android case can start an
+existing Android Virtual Device (AVD). Leave the simulator lifecycle to `run`.
+
+```sh
+fliwright catalog --json
+fliwright devices list --platform android --json
+fliwright run --test .fliwright/tests/navigation.test.ts --test-name 'Android back navigation' --target lib/main_fliwright.dart --json
+```
+
+`--platform` filters [devices list](commands/command-devices.list.md). Use
+`--device-id` on `run` for a specific device, including a physical phone. For
+an Android-required case you can pin `avd:<name>` across boots. The CLI waits
+for the selected AVD's own ADB serial and boot completion. `--vm-url` pins an
+existing app. An incompatible pin fails the run. With native automation enabled,
+check the configured platform and device ID too. The driver checks the VM's OS.
+
+`--target` and `--flutter-args` apply to managed launches. If the build flavor
+matters, verify the running package or pin a managed device for a fresh launch.
+`--self-managed-app` gives launch and cleanup to the fixture. The resolved device
+ID is available to the worker as `FLIWRIGHT_RUN_DEVICE_ID` when selected.
+
+### Verify startup and reuse
+
+1. Capture `devices list --json` before the run. To exercise automatic startup,
+   use a host with a matching `shutdown` simulator and no compatible app or free
+   online simulator. Omit both pins. Check `data.device` when present, the
+   actual case outcomes in `data.results`, and `data.artifacts.runId`.
+2. Repeat while the simulator is online and free. On Android, compare the host
+   emulator PID and start time plus the `transport_id` from `adb devices -l`
+   across both runs. The same `emulator-<port>` may be assigned after a reboot.
+3. If no simulator qualifies, inspect `data.diagnostics` and device states.
+   An orphaned AVD registration can appear in `emulator -list-avds` as well as
+   the inventory. A missing absolute target with no valid relative fallback is
+   `unavailable`. An unidentified running emulator can leave other AVDs `unknown`.
+   Check the configured AVD paths and ADB visibility before retrying.
+
 ## VS Code test actions
 
 The Tests view, CodeLens, and workspace test actions read these VS Code
@@ -17,6 +67,10 @@ workspace settings.
 | `build-install` | `reset-home` or `keep-alive` | You want the editor to connect to the new app and retain its launcher. `reset-home` also navigates to the configured home route. |
 | `fixture` | Controlled by the fixture | The test fixture prepares, launches, and cleans up its own app and supplies its VM Service endpoint when needed. |
 
+- With the start setting unset, the editor can launch the app on an online simulator
+  when it has no matching connection and stops that launch after the run. Only a
+  selected platform-specific case can boot a simulator. Explicit `attach` keeps
+  the editor connection pinned.
 - Set `fliwright.testAppHomeRoute` if the app's home route differs from `/`.
   Use a route supported by the app's Flutter bridge.
 - Build and install requires a device. Use `fliwright.testAppDeviceId` or the

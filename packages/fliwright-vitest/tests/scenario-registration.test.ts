@@ -20,7 +20,7 @@ it('retains Vitest for/each, options and modifiers after scenario selection on e
       let preparations = 0;
       const seen = new Map();
       const driver = { app: { invoke: async () => { preparations++; } },
-        sendRequest: async () => ({ success: true }), getDiagnostics: () => [],
+        sendRequest: async () => ({ success: true, operatingSystem: 'Android' }), getDiagnostics: () => [],
         healing: { getReports: () => [] }, mock: {}, dispose: async () => {} };
       const base = createFliwrightTest({ vmServiceUrl: 'ws://unused', recording: { mode: 'off' },
         requireAssertions: false, log: { format: 'silent' }, scenarios: {
@@ -29,9 +29,9 @@ it('retains Vitest for/each, options and modifiers after scenario selection on e
       const test = extendFliwrightTest(base, {
         project: async ({}, use) => { await use('injected'); },
       });
-      test.scenario('ready').for(['home', 'assets'])('refresh %s',
+      test.scenario('ready').platform('android').for(['home', 'assets'])('refresh %s',
         { retry: 1, meta: { ticket: '464' } }, async (target, { project, task }) => {
-          expect(project).toBe('injected'); expect(task.meta.ticket).toBe('464');
+          expect(task.meta.fliwrightPlatform).toBe('android'); expect(project).toBe('injected'); expect(task.meta.ticket).toBe('464');
           const count = (seen.get(target) ?? 0) + 1; seen.set(target, count);
           expect(preparations).toBe(target === 'home' ? count : count + 2);
           expect(count).toBe(2);
@@ -42,7 +42,7 @@ it('retains Vitest for/each, options and modifiers after scenario selection on e
       test.scenario('ready').skip.for([1, 2])('skip %i', () => { throw Error('must not run'); });
       test.scenario('ready').todo('later');
       test.scenario('ready')('standard options', { timeout: 1000, meta: { ticket: 'options' } }, ({ task }) => {
-        expect(task.meta.ticket).toBe('options'); expect(preparations).toBe(7);
+        expect(task.meta.fliwrightPlatform).toBeUndefined(); expect(task.meta.ticket).toBe('options'); expect(preparations).toBe(7);
       });
       const selected = createFliwrightTest({ vmServiceUrl: 'ws://unused', recording: { mode: 'off' },
         requireAssertions: false, log: { format: 'silent' }, defaultScenario: 'ready', scenarios: {

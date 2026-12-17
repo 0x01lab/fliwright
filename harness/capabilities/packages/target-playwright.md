@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/target-playwright"
 path: "packages/fliwright-target-playwright"
-source_fingerprint: "fe50a5192a61f155260efc149dc1f9e26f2268bfed6f3790b21e8e304ad1383b"
+source_fingerprint: "e3190fbc1e9401678f78cd612f0af6d15e19a8f08d9492f4297583815c4f49f0"
 generated: true
 ---
 

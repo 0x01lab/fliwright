@@ -5,34 +5,57 @@ struct Inspector: View {
     @State private var connections = true
 
     var body: some View {
-        ScrollViewReader { scroll in
-            form.onChange(of: shell.selectedTargetID) {
-                if let id = shell.selectedTargetID { scroll.scrollTo(id, anchor: .center) }
-            }
-        }
-        .onChange(of: shell.selection) {
-            connections = true
-            evidenceExpanded = false
-            testsExpanded = false
-        }
-        .toolbar {
-            ToolbarItemGroup {
-                Menu("Actions", systemImage: "ellipsis") {
-                    ActionItems(shell: shell, items: shell.availableActions, context: shell.context)
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                let title = shell.selectedPage?.title ?? shell.selection.kind.rawValue.capitalized
+                Text(title).font(.headline).lineLimit(1).help(title)
+                Spacer(minLength: 0)
                 if shell.interactionActive && shell.notice == nil {
                     Button("Exit interaction layer", systemImage: "hand.tap.fill") { shell.escape() }
                         .keyboardShortcut(.cancelAction).help("Exit interaction layer")
                 }
-                Button("Close inspector", systemImage: "sidebar.right") { shell.select(shell.snapshot.selection(.none)) }
+                Menu("Actions", systemImage: "ellipsis") {
+                    ActionItems(shell: shell, items: shell.availableActions, context: shell.context)
+                }.menuIndicator(.hidden).fixedSize().help("Actions")
+                Button("Close inspector", systemImage: "xmark") { shell.select(shell.snapshot.selection(.none)) }
                     .help("Close inspector (Esc)")
                     .keyboardShortcut(shell.notice == nil && !shell.interactionActive ? .cancelAction : nil)
             }
+            .labelStyle(.iconOnly)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            Divider()
+            ScrollViewReader { scroll in
+                ScrollView {
+                    details.padding(14)
+                }
+                .onChange(of: shell.selectedTargetID) {
+                    if let id = shell.selectedTargetID { scroll.scrollTo(id, anchor: .center) }
+                }
+            }
+            let nearby = Array(shell.availableActions.filter { $0.placement == .nearby }.prefix(3))
+            if !nearby.isEmpty {
+                Divider()
+                HStack {
+                    ForEach(nearby) { item in
+                        let context = shell.context
+                        Button(item.title, systemImage: item.icon) { shell.dispatch(item.id, in: context) }
+                            .disabled(item.availability != .enabled).help(item.hint)
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .padding(.vertical, 9)
+            }
         }
+        .controlSize(.small)
+        .background(.regularMaterial, in: .rect(cornerRadius: 18))
+        .clipShape(.rect(cornerRadius: 18))
+        .shadow(color: .black.opacity(0.16), radius: 14, y: 4)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Inspector")
     }
 
-    private var form: some View {
-        Form {
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 10) {
             Section {
                 summary
                 if let notice = shell.notice {
@@ -65,7 +88,7 @@ struct Inspector: View {
                 Button("Retry") { shell.resetInspection() }
             }
         }
-        .formStyle(.grouped)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func targetRow(_ target: InteractionLayer.Target) -> some View {
@@ -81,7 +104,7 @@ struct Inspector: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .studioGlass()
             .accessibilityAddTraits(selected ? .isSelected : [])
             ForEach(target.actions) { action in
                 VStack(alignment: .leading, spacing: 2) {
@@ -99,10 +122,7 @@ struct Inspector: View {
     }
 
     @ViewBuilder private var summary: some View {
-        if let page = shell.selectedPage {
-            Label(page.title, systemImage: "rectangle.portrait").font(.headline).textSelection(.enabled)
-        } else {
-            Text(shell.selection.kind.rawValue.capitalized).font(.headline)
+        if shell.selectedPage == nil {
             ForEach(Array(shell.selection.ids.enumerated()), id: \.offset) { _, id in
                 if let edge = shell.snapshot.transitions.first(where: { $0.id == id }) {
                     HStack {
@@ -112,21 +132,16 @@ struct Inspector: View {
                         if shell.selection.kind == .path || shell.selection.kind == .transition {
                             Spacer()
                             Button("Locate destination", systemImage: "scope") { shell.locateTransition(id) }
-                                .labelStyle(.iconOnly).buttonStyle(.plain).help("Locate destination on map")
+                                .labelStyle(.iconOnly).studioGlass().help("Locate destination on map")
                         }
                     }
                 } else { endpoint(id) }
-            }
-            ForEach(shell.availableActions.filter { $0.placement == .nearby }.prefix(3)) { item in
-                let context = shell.context
-                Button(item.hint, systemImage: item.icon) { shell.dispatch(item.id, in: context) }
-                    .disabled(item.availability != .enabled).help(item.hint)
             }
         }
     }
 
     private func endpoint(_ id: String) -> some View {
-        Button(shell.title(for: id)) { shell.selectPage(id) }.buttonStyle(.link).help("Show \(shell.title(for: id))")
+        Button(shell.title(for: id)) { shell.selectPage(id) }.studioGlass().help("Show \(shell.title(for: id))")
     }
 
     @State private var evidenceExpanded = false
@@ -144,7 +159,7 @@ struct Inspector: View {
             }
             DisclosureGroup("Evidence", isExpanded: $evidenceExpanded) {
                 if let page = shell.selectedPage {
-                    Text(page.thumbnailRef ?? "Screenshot unavailable").foregroundStyle(.secondary)
+                    Text(page.thumbnailRef.map { ($0 as NSString).lastPathComponent } ?? "Screenshot unavailable").foregroundStyle(.secondary)
                 }
                 records(shell.details?.evidenceRefs ?? [])
             }

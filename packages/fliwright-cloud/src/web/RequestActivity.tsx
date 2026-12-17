@@ -37,13 +37,12 @@ function ActivityEntry({ row, onInspect }: { row: ActivityRow; onInspect: () => 
   </li>;
 }
 
-export function RequestActivity({ rows, connection, retryHistory, now, finished, embedded, active = true }: {
+export function RequestActivity({ rows, connection, retryHistory, now, finished, active = true }: {
   rows: ActivityRow[];
   connection: ReturnType<typeof useRequestEvents>['connection'];
   retryHistory: () => void;
   now: number;
   finished: boolean;
-  embedded?: boolean;
   active?: boolean;
 }) {
   const [mode, setMode] = useState<typeof modes[number][0]>('all');
@@ -76,7 +75,7 @@ export function RequestActivity({ rows, connection, retryHistory, now, finished,
     previousRows.current = new Set(visibleRows.map(row => row.id));
   }, [visibleRows, following, active]);
 
-  return <section className={cn('flex min-h-0 min-w-0 flex-col bg-card', embedded ? 'h-full' : 'h-[60dvh]')} aria-label="运行动态" data-ui="runtime-events">
+  return <section className="flex h-full min-h-0 min-w-0 flex-col bg-card" aria-label="运行动态" data-ui="runtime-events">
     <header className="flex shrink-0 flex-wrap items-center gap-2 border-b px-2 py-1">
       <label className="relative min-w-28 flex-1">
         <Funnel aria-hidden="true" className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />

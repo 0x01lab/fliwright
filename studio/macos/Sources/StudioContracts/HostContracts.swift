@@ -29,7 +29,7 @@ enum HostProtocol {
 
     struct TaskEvent: Codable, Sendable {
         enum State: String, Codable, Sendable {
-            case preparing, running, waiting, paused, takeover, completed, failed, cancelled
+            case preparing, running, waiting, paused, takeover, stopping, completed, failed, cancelled, lost
             case findingReview = "finding-review"
         }
 

@@ -49,6 +49,7 @@ Use `schema` to discover commands and `schema <command.path>` to inspect input, 
 
 - `run` and `script <file>` execute finite Vitest runs. Attach with `--vm-url` or launch with `--device-id`; managed apps stop afterward unless `--keep-app-alive`. `--junit-output` is independent of JSON output. Test-attempt fixtures own endpoint leases and named scenario preparation, including retries. With native automation enabled, the supervisor creates its control channel before any app launch; the first selected attempt prepares the device and receives its fresh verified endpoint. Statically skipped tests do not launch an app or require an initial VM URL. Attach and ordinary Flutter managed runs retain initial endpoint acquisition.
 - `record --duration <seconds>` captures bounded recordings. Test readiness still requires deterministic scenario/assertion/replay evidence.
+- For generated path tests, build or launch the app with `--dart-define=FLIWRIGHT_BUILD_ID=<id>` using the same build identifier as `generate-test --build-id <id>` and `run --build-id <id>`. Replay checks the running Bridge before each action and after it settles. Regenerate and approve older path tests to bind their individual trace attempts.
 - `app` provides status, snapshot, find, observe, interact, screenshot, source-map, diagnostics, reload and debug-snapshot. Screenshots are files. Snapshot refs are opaque handles tied to the running app/isolate; reacquire them after restart.
 - `scenario` lists, resolves, applies or resets named project scenarios. Business authentication uses app-owned auth seeding.
 - `mock` lists the file catalog, reads Flutter routes/calls, applies one named rule, clears calls or resets routes/history/passthrough.
@@ -58,6 +59,23 @@ Use `schema` to discover commands and `schema <command.path>` to inspect input, 
 - `generate-test` and `tdd validate-spec` work offline. `tdd cycle --file ...` runs one finite CI cycle.
 
 ### Test app lifecycle
+
+For automatic selection, leave out `--vm-url` and `--device-id`. The following
+example selects a case declared with `test.platform('android')` by its title.
+
+```sh
+fliwright catalog --json
+fliwright devices list --platform android --json
+fliwright run --test .fliwright/tests/navigation.test.ts --test-name 'Android back navigation' --target lib/main_fliwright.dart --json
+```
+
+`run` reads the platform from the selected runnable cases. It prefers a verified
+matching app, then a free online simulator. Only an explicit case requirement
+allows it to boot an existing simulator of that OS. Portable cases may join
+either platform. Split Android and iOS requirements into separate runs with
+`--test` or `--test-name`. Use `--device-id` to select a physical device.
+`--target` and `--flutter-args` apply when launching Flutter. A compatible
+running VM can still be reused. [Platform declarations](../fliwright-vitest/README.md#require-a-mobile-platform)
 
 Use `run --vm-url "$VM_URL"` to borrow an existing app. A finite attach run
 releases its own connection and leaves the app on its final screen unless test

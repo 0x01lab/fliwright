@@ -231,3 +231,45 @@ it('rejects result identity/path/size violations, cancellation and obsolete poli
   store.finishCatalogScan('worker', old.scan.scanId, old.token, catalog(old), sha('b'));
   expect(store.queue()).toHaveLength(0);
 });
+
+it('publishes a push catalog and queues compatible suites when another selection mixes platforms', () => {
+  const { store } = setup();
+  store.updateProject('app', { ...store.project('app'), suites: { smoke: '*.test.ts', other: 'example.test.ts' },
+    autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke' }, { suite: 'other' }], revision: 1 } });
+  const commit = sha('a');
+  store.createCatalogScan('app', commit, { branch: 'main', deliveryId: 'mixed', policyRevision: store.project('app').autoRun.revision });
+  const lease = store.claimCatalogScan('worker')!;
+  const value = catalog(lease);
+  const smoke = value.suites[0]!;
+  smoke.cases[0]!.platform = 'android';
+  smoke.cases[1]!.platform = 'ios';
+  value.suites.push({ ...smoke, id: 'other', pattern: 'example.test.ts', cases: [smoke.cases[1]!] });
+  store.finishCatalogScan('worker', value.catalogId, lease.token, value, commit);
+  expect(store.catalogScan('app', value.catalogId)).toMatchObject({ status: 'ready', errorSummary: expect.stringContaining('smoke') });
+  expect(store.queue().map(request => request.input.suite)).toEqual(['other']);
+  const input = { projectId: 'app', commit, catalogId: value.catalogId, suite: 'smoke', mode: 'case', caseId: smoke.cases[0]!.caseId };
+  expect(store.submitProject(input, 'member', 'single').selection?.platform).toBe('android');
+});
+
+it('freezes the catalog platform, rejects mixed suites and leases only a matching slot', () => {
+  const { store } = setup();
+  store.createCatalogScan('app', sha('a'));
+  const lease = store.claimCatalogScan('worker')!;
+  const value = catalog(lease);
+  const [first, second] = value.suites[0]!.cases;
+  first!.platform = 'android';
+  second!.platform = 'ios';
+  store.finishCatalogScan('worker', lease.scan.scanId, lease.token, value);
+  const selection = { projectId: 'app', commit: sha('a'), catalogId: value.catalogId, suite: 'smoke' };
+  expect(() => store.submitProject({ ...selection, mode: 'suite' }, 'member', 'mixed')).toThrow(/both iOS and Android/);
+  const input = { ...selection, mode: 'case', caseId: first!.caseId };
+  expect(() => store.submitProject(input, 'member', 'conflict', { platform: 'ios', cycleId: 'cycle' })).toThrow(/requires android/);
+  expect(store.submitProject(input, 'member', 'single').selection?.platform).toBe('android');
+  store.db.prepare(`INSERT INTO slots(worker_id,id,device_id,targets) VALUES('worker','second','phone2','["app"]')`).run();
+  store.recordDeviceInventory('worker', { scannedAt: new Date().toISOString(), devices: [
+    { id: 'phone', name: 'iPhone', platform: 'ios', kind: 'physical', state: 'online' },
+    { id: 'phone2', name: 'Pixel', platform: 'android', kind: 'physical', state: 'online' },
+  ], diagnostics: [] });
+  expect(store.claim('worker', 'slot', 'phone')).toBeNull();
+  expect(store.claim('worker', 'second', 'phone2')?.request.selection?.platform).toBe('android');
+});

@@ -33,7 +33,7 @@ it('collects scenario, imported tables and generated tests from a portable worke
       ready: { name: 'ready', layers: [{ kind: 'app', capability: 'fixture', method: 'prepare' }] }
     }});
     describe('balance [USD]', () => {
-      test.scenario('ready').for(rows)('refresh / %s (REST)', () => mark('body'));
+      test.scenario('ready').platform('ios').for(rows)('refresh / %s (REST)', () => mark('body'));
       test.scenario('ready').skip('skipped', () => mark('body'));
       test.scenario('ready').todo('later');
       for (const row of rows) test.scenario('ready')('generated ' + row, () => mark('body'));
@@ -41,12 +41,14 @@ it('collects scenario, imported tables and generated tests from a portable worke
   `);
   const file = await collector.collect(root, 'refresh.test.ts');
   expect(file.nodes).toEqual([{ kind: 'group', title: 'balance [USD]', children: [
-    { kind: 'test', title: 'refresh / home (REST)' },
-    { kind: 'test', title: 'refresh / assets (REST)' },
+    { kind: 'test', platform: 'ios', title: 'refresh / home (REST)' },
+    { kind: 'test', platform: 'ios', title: 'refresh / assets (REST)' },
     { kind: 'test', title: 'skipped' }, { kind: 'test', title: 'later' },
     { kind: 'test', title: 'generated home' }, { kind: 'test', title: 'generated assets' },
   ] }]);
   expect(await readFile(join(root, 'executed'), 'utf8')).toBe('module\n');
+  const selection = { testPattern: 'refresh.test.ts', testName: 'refresh / home' };
+  expect(await collector.runSelection(root, selection, new AbortController().signal)).toEqual({ platform: 'ios', runnable: true });
   await writeFile(join(root, 'data.ts'), "export const rows = ['updated'];");
   const updated = await collector.collect(root, 'refresh.test.ts');
   expect(JSON.stringify(updated)).toContain('refresh / updated (REST)');

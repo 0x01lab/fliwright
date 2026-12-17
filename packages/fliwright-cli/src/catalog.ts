@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { createJiti } from 'jiti';
-import { loadConfig } from './config.js';
-import { MockRuleStore } from '@fliwright/core';
+import { loadConfig, resolveProjectConfig } from './config.js';
+import { MockRuleStore, writeFliwrightConfigSnapshot, mergeFliwrightConfig, type ResolvedFliwrightConfig } from '@fliwright/core';
 
 export interface CatalogCase {
   caseId: string;
@@ -11,8 +11,10 @@ export interface CatalogCase {
   titlePath: string[];
   duplicateIndex: number;
   description?: string;
+  platform?: 'ios' | 'android';
+  disabled?: boolean;
 }
-export type CatalogSelection = Omit<CatalogCase, 'description'>;
+export type CatalogSelection = Omit<CatalogCase, 'description' | 'platform' | 'disabled'>;
 export function catalogCaseId(file: string, titlePath: string[], duplicateIndex: number): string {
   return createHash('sha256').update(JSON.stringify([file, titlePath, duplicateIndex])).digest('hex');
 }
@@ -31,8 +33,12 @@ export function collectedCases(modules: Iterable<any>, root: string): Array<Cata
       const key = JSON.stringify([file, titlePath]);
       const duplicateIndex = counts.get(key) ?? 0;
       counts.set(key, duplicateIndex + 1);
-      const description = test.meta?.().fliwrightDescription;
+      const meta = test.meta?.();
+      const description = meta?.fliwrightDescription;
+      const platform = meta?.fliwrightPlatform;
       cases.push({ caseId: catalogCaseId(file, titlePath, duplicateIndex), file, titlePath, duplicateIndex, test,
+        ...(['skip', 'todo'].includes(test.options?.mode) ? { disabled: true } : {}),
+        ...(platform === 'android' || platform === 'ios' ? { platform } : {}),
         ...(typeof description === 'string' && description.trim() ? { description: description.trim().slice(0, 4000) } : {}),
       });
     }
@@ -46,8 +52,17 @@ export interface CollectedCatalogFile {
 }
 
 /** Collect only test declarations, sharing one Vitest context across the requested patterns. */
-export async function collectTestCases(options: { cwd: string; patterns: string[] }): Promise<CollectedCatalogFile[]> {
-  if (!options.patterns.length) return [];
+export async function collectTestCases(options: {
+  cwd: string;
+  patterns: string[];
+  testName?: string;
+  filters?: string[];
+  signal?: AbortSignal;
+  config?: ResolvedFliwrightConfig;
+  deviceId?: string;
+}): Promise<CollectedCatalogFile[]> {
+  options.signal?.throwIfAborted();
+  if (!options.patterns.length && !options.filters?.length) return [];
   for (const pattern of options.patterns) {
     if (isAbsolute(pattern) || pattern.split(/[\\/]/).includes('..')) throw new Error('Suite path escapes project');
   }
@@ -55,10 +70,29 @@ export async function collectTestCases(options: { cwd: string; patterns: string[
   const resolver = createJiti(resolve(root, 'package.json'));
   const url = resolver.esmResolve('vitest/node', { try: true }) ?? import.meta.resolve('vitest/node');
   const { createVitest } = await import(url);
-  const context = await createVitest({ root, watch: false, include: options.patterns, reporters: [], maxWorkers: 1,
+  const config = options.config ?? await resolveProjectConfig(root);
+  const env = {
+    FLIWRIGHT_PROJECT_ROOT: root,
+    FLIWRIGHT_CONFIG_PATH: writeFliwrightConfigSnapshot(mergeFliwrightConfig({ project: config }), {
+      projectRoot: root, cacheRoot: config.cacheRoot,
+    }),
+    ...(options.deviceId ? { FLIWRIGHT_RUN_DEVICE_ID: options.deviceId } : {}),
+  };
+  const context = await createVitest({ root, watch: false, env,
+    ...(options.patterns.length ? { include: options.patterns } : {}),
+    ...(options.testName ? { testNamePattern: options.testName } : {}), reporters: [], maxWorkers: 1,
     fileParallelism: false, configLoader: 'runner', cache: false, fsModuleCache: false });
+  const cancel = () => { void context.cancelCurrentRun('keyboard-input'); };
+  options.signal?.addEventListener('abort', cancel, { once: true });
   try {
-    const result = await context.collect([], { staticParse: false });
+    options.signal?.throwIfAborted();
+    // Vitest's dynamic collect initializes globalSetup on the root and each
+    // selected project. Only the execution context owns that lifecycle.
+    for (const project of [context.getRootProject(), ...context.projects]) {
+      project.config.globalSetup = [];
+    }
+    const result = await context.collect(options.filters ?? [], { staticParse: false });
+    options.signal?.throwIfAborted();
     if (result.unhandledErrors.length) throw new Error('Unhandled collection error', { cause: result.unhandledErrors[0] });
     const files: CollectedCatalogFile[] = [];
     let count = 0;
@@ -75,7 +109,10 @@ export async function collectTestCases(options: { cwd: string; patterns: string[
       files.push({ file, cases, errors });
     }
     return files.sort((a, b) => a.file.localeCompare(b.file));
-  } finally { await context.close(); }
+  } finally {
+    options.signal?.removeEventListener('abort', cancel);
+    await context.close();
+  }
 }
 
 /** Collection only: imports trusted project modules but never starts an app or runs hooks/tests. */

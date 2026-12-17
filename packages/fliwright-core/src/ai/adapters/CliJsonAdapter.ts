@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -18,12 +18,32 @@ export class CliJsonAdapter implements AiAdapter {
   }
 
   async invoke(request: AiRequest, context: AiInvocationContext): Promise<AiAdapterResponse> {
-    const normalized = normalizeRequest(request);
-    const { args, stdin } = await this.buildInput(normalized);
+    if (!context.isolated) return this.run(request, context, this.options.cwd);
+    const directory = await mkdtemp(join(tmpdir(), 'fliwright-advisor-'));
+    try {
+      const { PATH, HOME, LANG, SystemRoot, USERPROFILE } = process.env;
+      return await this.run(request, context, directory, { PATH, HOME, LANG, SystemRoot, USERPROFILE });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private async run(request: AiRequest, context: AiInvocationContext, cwd?: string, env?: NodeJS.ProcessEnv): Promise<AiAdapterResponse> {
+    const isolatedCodex = context.isolated && this.name === 'codex' && this.args[0] === 'exec';
+    const isolatedClaude = context.isolated && this.name === 'claude';
+    const nativeImages = (isolatedCodex || isolatedClaude) && request.images?.length && this.inputMode === 'stdin-json';
+    const { args, stdin } = nativeImages && cwd
+      ? await this.visualInput(request, cwd)
+      : await this.buildInput(normalizeRequest(request));
+    if (isolatedCodex && !this.args.includes('--skip-git-repo-check')) args.push('--skip-git-repo-check');
+    if (isolatedCodex && !this.args.includes('--sandbox') && !this.args.includes('-s')) args.push('--sandbox', 'read-only');
+    if (context.isolated && this.name === 'claude' && !this.args.length) args.push('--print', '--tools', '');
+
+    if (isolatedCodex && nativeImages && !this.args.includes('-')) args.push('-');
 
     return new Promise<AiAdapterResponse>((resolve, reject) => {
       const child = spawn(this.options.command, [...this.args, ...args], {
-        cwd: this.options.cwd,
+        cwd, env,
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       let stdout = '';
@@ -86,8 +106,31 @@ export class CliJsonAdapter implements AiAdapter {
           reject(error);
         }
       });
+      child.stdin.on('error', onAbort);
       child.stdin.end(stdin || undefined);
     });
+  }
+
+  private async visualInput(request: AiRequest, directory: string) {
+    const { images = [], ...payload } = request;
+    const text = JSON.stringify({ ...payload, attachments: images.map(image => image.name) });
+    if (this.name === 'claude') {
+      const content = images.map(image => ({ type: 'image', source: {
+        type: 'base64', media_type: image.mimeType,
+        data: Buffer.isBuffer(image.data) ? image.data.toString('base64') : image.data,
+      } }));
+      const message = { role: 'user', content: [...content, { type: 'text', text }] };
+      const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
+      if (this.args.length && !this.args.includes('--print') && !this.args.includes('-p')) args.push('--print');
+      return { args, stdin: JSON.stringify({ type: 'user', message }) + '\n' };
+    }
+    const args: string[] = [];
+    for (const [index, image] of images.entries()) {
+      const file = join(directory, `frame-${index}.${image.mimeType.split('/')[1]}`);
+      await writeFile(file, image.data, { encoding: 'base64', flag: 'wx', mode: 0o600 });
+      args.push('--image', file);
+    }
+    return { args, stdin: text };
   }
 
   private async buildInput(request: unknown): Promise<{ args: string[]; stdin: string }> {

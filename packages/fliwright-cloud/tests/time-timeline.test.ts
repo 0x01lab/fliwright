@@ -258,20 +258,21 @@ it.each([false, true])('shows lifecycle screenshots with the test attempt and co
     expect(stepRow.textContent).not.toContain('Tap home');
     expect(stepRow.title).toBe('Home is visible');
     expect(stepRow.querySelector('[aria-label="成功"]')).not.toBeNull();
-    expect(container.querySelector('[data-ui="sub"]')!.textContent).toContain('1 步 · 1 步有截图');
+    expect(container.querySelector('[data-ui="chiprow"]')!.textContent).toContain('全部1');
+    const currentStep = () => container.querySelector('[data-ui="replay-current"] b')!.textContent;
     expect(Array.from(container.querySelectorAll('[data-ui~=trace-action]'), (el) => el.getAttribute('data-step-id')))
       .toEqual(['action', 'assertion']);
     expect(container.querySelector('[data-ui~=trace-playhead]')!.getAttribute('aria-valuemax')).toBe('10000');
     expect(container.querySelector('[data-ui~=trace-frame]')!.getAttribute('data-step-id')).toBe('action');
     const relatedEvent = () => container.querySelector<HTMLButtonElement>('[data-ui="related-step-event"]')!;
     await act(async () => stepRow.click());
-    expect(container.querySelector('[data-ui="hd"]')!.textContent).toBe('Home is visible');
+    expect(currentStep()).toBe('1. Home is visible');
     expect(filesIn('[data-ui="replay-canvas"]')).toEqual([url('action.png')]);
     expect(container.querySelector('[data-ui~=trace-frame]')!.getAttribute('aria-pressed')).toBe('true');
     expect(stepRow.getAttribute('aria-current')).toBe('step');
     expect(relatedEvent().textContent).toContain('Tap home');
     await act(async () => relatedEvent().click());
-    expect(container.querySelector('[data-ui="hd"]')!.textContent).toBe('Tap home');
+    expect(currentStep()).toBe('1. Tap home');
     expect(stepRow.getAttribute('aria-current')).toBe('step');
     await act(async () => stepRow.click());
 
@@ -281,7 +282,7 @@ it.each([false, true])('shows lifecycle screenshots with the test attempt and co
     await act(async () => screenshotFilter.click());
     expect(stepNames()).toEqual(['Home is visible']);
     await act(async () => stepRow.click());
-    expect(container.querySelector('[data-ui="hd"]')!.textContent).toBe('Home is visible');
+    expect(currentStep()).toBe('1. Home is visible');
 
     await openTab('用例截图');
     expect(filesIn('[data-ui="case-screenshots"]')).toEqual([url('start.png'), url('finish.png')]);
@@ -298,13 +299,13 @@ it.each([false, true])('shows lifecycle screenshots with the test attempt and co
     await act(async () => root.render(React.createElement(Replay, { report, attempt: failedAttempt, shared })));
     expect(stepRow.querySelector('[aria-label="失败"]')).not.toBeNull();
     await act(async () => stepRow.click());
-    expect(container.querySelector('[data-ui="hd"]')!.textContent).toBe('Home is visible');
+    expect(currentStep()).toBe('1. Home is visible');
     expect(filesIn('[data-ui="replay-canvas"]')).toEqual([url('assertion-failure.png')]);
     const gallery = container.querySelectorAll<HTMLButtonElement>('[data-ui="image-selector"] button');
     expect(gallery).toHaveLength(2);
     await act(async () => gallery[0].click());
     expect(filesIn('[data-ui="replay-canvas"]')).toEqual([url('action.png')]);
-    expect(container.querySelector('[data-ui="hd"]')!.textContent).toBe('Home is visible');
+    expect(currentStep()).toBe('1. Home is visible');
     const failureFrame = container.querySelector<HTMLButtonElement>('[data-ui~=trace-frame][data-step-id="assertion"]')!;
     await act(async () => failureFrame.click());
     expect(filesIn('[data-ui="replay-canvas"]')).toEqual([url('assertion-failure.png')]);

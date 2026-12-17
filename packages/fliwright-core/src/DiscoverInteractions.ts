@@ -1,3 +1,5 @@
+import type { SourceAssociation, SourceIndex } from './SourceAnalysis.js';
+import type { DiscoveryMode } from './DiscoveryContracts.js';
 import { z } from 'zod';
 import { digest } from './LivingAppMap.js';
 import type { AppMapEvidenceContext } from './LivingAppMap.js';
@@ -8,18 +10,19 @@ const action = z.object({
   evidence: z.enum(['widget-binding', 'semantics', 'none']),
   availability: z.enum(['available', 'blocked', 'unknown']), reason: z.string().optional(),
   details: z.object({ axes: z.array(z.enum(['horizontal', 'vertical'])).optional(), axis: z.enum(['horizontal', 'vertical']).optional(),
-    directions: z.array(z.enum(['up', 'down', 'left', 'right'])).optional(), paging: z.boolean().optional(), risk: z.literal('dismiss').optional(),
+    directions: z.array(z.enum(['up', 'down', 'left', 'right'])).optional(), paging: z.boolean().optional(), selected: z.boolean().optional(),
+    risk: z.literal('dismiss').optional(),
     min: z.number().finite().optional(), max: z.number().finite().optional(), offset: z.number().finite().optional(),
     value: z.number().finite().optional(), divisions: z.number().int().optional() }).optional(),
 }).refine(value => value.availability === 'available' || value.reason !== undefined);
-const wire = z.object({ protocolVersion: z.literal(1), frameId: z.string().min(1), views: z.array(z.object({
+const wire = z.object({ protocolVersion: z.literal(1), frameId: z.string().min(1), buildId: z.string().min(1).optional(), views: z.array(z.object({
   viewId: z.string().min(1), viewport: rect,
   environment: z.object({ pixelRatio: z.number().positive().finite(), textScale: z.number().positive().finite(),
     locale: z.string(), brightness: z.string(), keyboardInset: z.number().finite() }).optional(),
   targets: z.array(z.object({ surface: z.string().min(1), identity: z.array(z.string()).min(1), identityKind: z.enum(['key', 'structure']),
     key: z.string().optional(), widgetType: z.string().min(1), bounds: rect.optional(), visibleRegion: rect.optional(),
     hitPoint: z.object({ x: z.number().finite(), y: z.number().finite() }).optional(), actions: z.array(action).min(1),
-    inScrollView: z.boolean().optional(),
+    inScrollView: z.boolean().optional(), popup: z.boolean().optional(),
   })),
 })).min(1) });
 
@@ -32,8 +35,11 @@ export type DiscoveredTarget = Omit<z.infer<typeof wire>['views'][number]['targe
 };
 export interface InteractionDiscovery {
   protocolVersion: 1;
-  mode: 'blackbox';
+  mode: DiscoveryMode;
+  source?: SourceIndex;
+  associations?: SourceAssociation[];
   frameId: string;
+  runtimeBuildId?: string;
   fingerprintVersion: 1;
   context?: Partial<Pick<AppMapEvidenceContext, 'buildId' | 'scenarioId' | 'stateId'>>;
   views: {
@@ -46,28 +52,37 @@ export interface InteractionDiscovery {
 }
 
 export class DiscoveryProtocolError extends Error {
-  constructor(readonly code: 'protocol-mismatch' | 'view-unavailable' | 'permission-denied') {
+  constructor(readonly code: 'protocol-mismatch' | 'view-unavailable' | 'permission-denied' | 'build-mismatch') {
     super(`Flutter discovery: ${code}`);
   }
 }
 
+export function discoverySurfaceId(surface: string) {
+  return `surface-${digest(surface).slice(0, 24)}`;
+}
+
 export async function discoverInteractions(send: (method: string, params: Record<string, unknown>) => Promise<unknown>,
-  context?: InteractionDiscovery['context']): Promise<InteractionDiscovery> {
-  const response = await send('ext.fliwright.discover', { protocolVersion: '1', mode: 'blackbox' });
+  context?: InteractionDiscovery['context'], captureScreenshot = false): Promise<InteractionDiscovery> {
+  const response = await send('ext.fliwright.discover', { protocolVersion: '1', mode: 'blackbox',
+    ...(captureScreenshot && { captureScreenshot: 'true' }) });
   if (typeof response === 'object' && response !== null && 'error' in response &&
     (response.error === 'permission-denied' || response.error === 'view-unavailable')) throw new DiscoveryProtocolError(response.error);
   const parsed = wire.safeParse(response);
   if (!parsed.success || new Set(parsed.data.views.map(view => view.viewId)).size !== parsed.data.views.length) {
     throw new DiscoveryProtocolError('protocol-mismatch');
   }
+  if (context?.buildId && parsed.data.buildId && context.buildId !== parsed.data.buildId) {
+    throw new DiscoveryProtocolError('build-mismatch');
+  }
   const candidates = parsed.data.views.map(view => view.targets.map(target => {
-    const surfaceId = `surface-${digest(target.surface).slice(0, 24)}`;
+    const surfaceId = discoverySurfaceId(target.surface);
     const id = `target-${digest([surfaceId, target.identity]).slice(0, 24)}`;
     return { ...target, surfaceId, id, actions: target.actions.map(action => ({ ...action, id: `${id}.${action.kind}` })) };
   }));
   const counts = new Map<string, number>();
   for (const target of candidates.flat()) counts.set(target.id, (counts.get(target.id) ?? 0) + 1);
   return { protocolVersion: 1, fingerprintVersion: 1, mode: 'blackbox', frameId: parsed.data.frameId,
+    ...(parsed.data.buildId && { runtimeBuildId: parsed.data.buildId }),
     ...(context && { context }),
     views: parsed.data.views.map(({ viewId, viewport, environment }, index) => {
       const targets = candidates[index].map((target, ordinal): DiscoveredTarget => {

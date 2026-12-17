@@ -51,7 +51,7 @@ try {
           else if (!entries.includes(packedPath)) throw new Error(`${packageJson.name}: tarball is missing ${packedPath}`);
         }
       }
-      for (const skill of ['fliwright-cli-workflows', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
+      for (const skill of ['fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
         await requireSkillTree(join(root, '.agents', 'skills', skill), `package/dist/skills/${skill}`);
       }
     }

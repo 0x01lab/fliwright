@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart'
+    show TapGestureRecognizer, LongPressGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -13,6 +15,7 @@ class DiscoveryExtension {
   static void register(ExtensionRegistry registry) {
     var sequence = 0;
     ({String id, Duration stamp, String viewId})? captured;
+    Future<Map<String, dynamic>>? pinnedImage;
     registry.register('ext.fliwright.discover', (params) async {
       if (params['protocolVersion'] != '1') {
         return {'error': 'protocol-mismatch', 'protocolVersion': 1};
@@ -61,8 +64,17 @@ class DiscoveryExtension {
               viewId: '${views.keys.single}'
             )
           : null;
+      // Build the scene during discovery. An animation may advance while the
+      // raster thread encodes this frame or before the host requests the PNG.
+      pinnedImage = captured != null && params['captureScreenshot'] == 'true'
+          ? registry.invoke('ext.fliwright.screenshot', {
+              'waitForFrame': 'false'
+            }).catchError((Object _) => <String, dynamic>{'success': false})
+          : null;
+      const buildId = String.fromEnvironment('FLIWRIGHT_BUILD_ID');
       return {
         'protocolVersion': 1,
+        if (buildId.isNotEmpty) 'buildId': buildId,
         'frameId': frameId,
         'views': views.values.toList(),
       };
@@ -76,12 +88,18 @@ class DiscoveryExtension {
           RendererBinding.instance.renderViews.length == 1 &&
           '${RendererBinding.instance.renderViews.single.flutterView.viewId}' ==
               frame.viewId;
-      if (frame == null || params['frameId'] != frame.id || !isCurrent()) {
+      final pending = pinnedImage;
+      if (frame == null ||
+          params['frameId'] != frame.id ||
+          (pending == null && !isCurrent())) {
         return {'error': 'frame-unavailable'};
       }
-      final image = await registry
-          .invoke('ext.fliwright.screenshot', {'waitForFrame': 'false'});
-      if (!isCurrent()) return {'error': 'frame-unavailable'};
+      final image = await (pending ??
+          registry
+              .invoke('ext.fliwright.screenshot', {'waitForFrame': 'false'}));
+      if (captured != frame || (pending == null && !isCurrent())) {
+        return {'error': 'frame-unavailable'};
+      }
       if (image['success'] != true) return {'error': 'capture-unavailable'};
       return {
         'frameId': frame.id,
@@ -98,6 +116,7 @@ class DiscoveryExtension {
     required String path,
     required String? route,
     String? inheritedSurface,
+    Widget? parent,
     Element? owner,
   }) {
     if (element.widget is Offstage && (element.widget as Offstage).offstage)
@@ -115,13 +134,19 @@ class DiscoveryExtension {
         ? null
         : widget is Scaffold
             ? (key == null
-                ? _routeName(element) ?? inheritedSurface ?? route
+                ? _routeName(element) ??
+                    inheritedSurface ??
+                    route ??
+                    _pageSurface(parent)
                 : 'scaffold:$key')
             : inheritedSurface;
     final activeOwner =
         owner != null && _isContent(owner.widget, widget) ? null : owner;
-    final suppressed =
-        activeOwner != null && _isImplementation(activeOwner.widget, widget);
+    // GestureDetector itself builds a RawGestureDetector, even when the
+    // former is already suppressed as part of a Material control.
+    final suppressed = (widget is RawGestureDetector &&
+            parent is GestureDetector) ||
+        (activeOwner != null && _isImplementation(activeOwner.widget, widget));
     final actions = suppressed
         ? const <_Action>[]
         : _actions(element,
@@ -138,21 +163,33 @@ class DiscoveryExtension {
           final ownerKey = activeOwner?.widget.key;
           final scrollKey =
               widget is Scrollable ? _nearestScrollViewKey(element) : null;
-          final stableKey = anchor ?? scrollKey;
+          // A keyed stateless menu item often builds its single InkWell
+          // directly. Never inherit an arbitrary container or list key.
+          final wrapperKey = parent is StatelessWidget &&
+                  (activeOwner == null || activeOwner.widget is Scrollable) &&
+                  (widget is InkResponse || widget is GestureDetector)
+              ? _stableKey(parent.key)
+              : null;
+          final inheritedKey = scrollKey ?? wrapperKey;
+          final stableKey = anchor ?? inheritedKey;
+          final popup = ModalRoute.of(element) is PopupRoute;
           final identity = stableKey != null
               ? [
-                  ...(scrollKey != null && scope.lastOrNull == scrollKey
+                  ...(anchor == null &&
+                          inheritedKey != null &&
+                          scope.lastOrNull == inheritedKey
                       ? scope.sublist(0, scope.length - 1)
                       : scope),
                   stableKey
                 ]
               : [...scope, if (ownerKey != null) 'nested', path];
           (info['targets'] as List<Map<String, dynamic>>).add({
+            if (popup) 'popup': true,
             'surface':
                 surface ?? _routeName(element) ?? route ?? 'current-view',
             'identity': identity,
             'identityKind': stableKey == null ? 'structure' : 'key',
-            if (key != null || scrollKey != null) 'key': key ?? scrollKey,
+            if (key != null || inheritedKey != null) 'key': key ?? inheritedKey,
             'widgetType': widget.runtimeType.toString(),
             if (activeOwner?.widget is Scrollable ||
                 _hasScrollAncestor(element))
@@ -168,6 +205,11 @@ class DiscoveryExtension {
         }
       }
     }
+    final shellTargets =
+        widget is Scaffold && surface == null && views.length == 1
+            ? views.values.single['targets'] as List<Map<String, dynamic>>
+            : null;
+    final start = shellTargets?.length;
     final siblings = <Type, int>{};
     element.debugVisitOnstageChildren((child) {
       final type = child.widget.runtimeType;
@@ -176,10 +218,39 @@ class DiscoveryExtension {
       _walk(child, views,
           scope: nextScope,
           path: '${anchor == null ? path : "key"}/$type:$ordinal',
-          route: route,
+          // A sheet may host its own anonymous Navigator. Retain the outer
+          // route as a fallback while letting named children take precedence.
+          route: widget is Navigator ? _routeName(element) ?? route : route,
           inheritedSurface: surface,
+          parent: widget,
           owner: actions.isNotEmpty ? element : activeOwner);
     });
+    // An unnamed shell can own the bar outside its nested Navigator. Scope
+    // the inference to that scaffold, and keep ambiguous bars unassigned.
+    if (shellTargets != null && start != null) {
+      final targets =
+          shellTargets.skip(start).where((target) => target['popup'] != true);
+      final surfaces = {
+        for (final target in targets)
+          if (target['hitPoint'] != null && target['surface'] != 'current-view')
+            target['surface']
+      };
+      if (surfaces.length != 1) return;
+      for (final target in targets) {
+        if (target['surface'] == 'current-view' &&
+            target['widgetType'] == 'NavigationDestination') {
+          target['surface'] = surfaces.single;
+        }
+      }
+    }
+  }
+
+  static String? _pageSurface(Widget? parent) {
+    if (parent == null) return null;
+    final type = parent.runtimeType.toString();
+    return type.endsWith('Page') || type.endsWith('Screen')
+        ? 'widget:$type'
+        : null;
   }
 
   static String? _routeName(Element element) {

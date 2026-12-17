@@ -1,16 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams, useSearch } from '@tanstack/react-router';
-import { Check, ChevronDown, Clock3, FolderGit2, Folders, Layers, ListChecks, Plus, ScanLine, Search, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, FolderGit2, Folders, Layers, ListChecks, Plus, ScanLine, Search } from 'lucide-react';
+import type { RunSearch } from '../request-board.js';
 import type { Project } from '@fliwright/cloud-protocol';
 import { Input } from './components/ui/input.js';
 import { repoPath } from './project-identity.js';
 
 export const projectViews = {
-  tests: '测试用例', scenarios: '运行场景', runs: '运行记录', scans: '扫描记录', settings: '项目设置',
+  tests: '测试用例', regression: '回归集', scenarios: '运行场景', scans: '扫描记录', settings: '项目设置',
 } as const;
 export type ProjectView = keyof typeof projectViews;
-export type WorkspacePage = 'board' | 'reports' | 'plans' | 'cases' | 'project' | 'directory' | 'other';
-const viewIcons = { tests: ListChecks, scenarios: Layers, runs: Clock3, scans: ScanLine, settings: Settings2 };
+export type WorkspacePage = 'board' | 'reports' | 'plans' | 'cases' | 'run-history' | 'run-reports' | 'overview' | 'project' | 'directory' | 'other';
+const assetNavigation = { tests: ListChecks, regression: Layers, scans: ScanLine };
 
 export function activeProjectView(view?: string): ProjectView {
   return view && Object.hasOwn(projectViews, view) ? view as ProjectView : 'tests';
@@ -22,10 +23,25 @@ export function useWorkspaceProjectId() {
   return projectId;
 }
 
-export function boardDestination(projectId?: string, search?: string) {
+export function boardDestination(projectId?: string, filters?: string | RunSearch) {
+  const search = typeof filters === 'string' ? { search: filters } : filters ?? {};
   return projectId
-    ? { to: '/projects/$projectId/kanban', params: { projectId }, search: { search } } as const
-    : { to: '/runs', search: { search } } as const;
+    ? { to: '/projects/$projectId/kanban', params: { projectId }, search } as const
+    : { to: '/runs', search } as const;
+}
+
+export function runHistoryDestination(projectId?: string, search: RunSearch = {}) {
+  return projectId
+    ? { to: '/projects/$projectId/runs', params: { projectId }, search } as const
+    : { to: '/run-history', search } as const;
+}
+
+export function evidenceDestination(projectId?: string) {
+  return projectId ? { to: '/projects/$projectId/run-reports', params: { projectId } } as const : { to: '/run-reports' } as const;
+}
+
+export function overviewDestination(projectId?: string) {
+  return projectId ? { to: '/projects/$projectId/overview', params: { projectId } } as const : { to: '/overview' } as const;
 }
 
 export function casesDestination(projectId?: string) {
@@ -49,7 +65,7 @@ export function reportsDestination(projectId?: string) {
 const projectViewPaths = {
   tests: '/projects/$projectId/testcases',
   scenarios: '/projects/$projectId/scenarios',
-  runs: '/projects/$projectId/runs',
+  regression: '/projects/$projectId/regression-sets',
   scans: '/projects/$projectId/scans',
   settings: '/projects/$projectId/settings',
 } as const;
@@ -73,19 +89,23 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, view
   const panel = useRef<HTMLDivElement>(null);
   const search = useSearch({ strict: false });
   const path = useLocation({ select: location => location.pathname });
-  const allOption = page === 'board' || page === 'reports' || page === 'plans' || page === 'cases';
+  const allOption = page !== 'directory' && (page !== 'project' || view !== 'settings');
   const includeAll = allOption && !filter.trim();
   const destination = (projectId?: string) => {
     if (page === 'plans') return plansDestination(projectId);
-    if (page === 'reports') return reportsDestination(projectId);
-    if (page === 'cases' && !projectId) return casesDestination();
-    if (page === 'board' || !projectId) return boardDestination(projectId, search.search);
+    if (page === 'reports') return { ...reportsDestination(projectId), search: { conclusion: search.conclusion, review: search.review, since: search.since, until: search.until } };
+    if (page === 'run-reports') return evidenceDestination(projectId);
+    const runSearch = { search: search.search, lane: search.lane, branch: search.branch, commit: search.commit, source: search.source, hidden: search.hidden };
+    if (page === 'run-history') return runHistoryDestination(projectId, runSearch);
+    if (page === 'overview') return overviewDestination(projectId);
+    if ((page === 'cases' || view === 'regression' || view === 'scenarios' || view === 'scans') && !projectId) return casesDestination();
+    if (page === 'board' || !projectId) return boardDestination(projectId, runSearch);
     const currentView = projectId === selectedId && (page === 'cases' || page === 'project');
     const targetView = page === 'project' ? view ?? 'settings' : 'tests';
     return projectViewDestination(projectId, targetView, currentView ? { v: search.v, q: search.q, state: search.state } : {});
   };
   const selected = projects?.find(project => project.id === selectedId);
-  const matches = projects?.filter(project => matchesProject(project, filter)) ?? [];
+  const matches = projects?.filter(project => project.archivedAt === undefined && matchesProject(project, filter)) ?? [];
   const count = matches.length + Number(includeAll);
   const active = Math.min(index, count - 1);
   const close = () => { setOpen(false); trigger.current?.focus(); };
@@ -106,10 +126,10 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, view
       aria-label={`切换项目，${selected ? `${selected.name}，${repoPath(selected.repository)}` : selectedId ?? '全部项目'}`}
       onClick={() => {
         setOpen(!open); setFilter('');
-        const selectedIndex = projects?.findIndex(project => project.id === selectedId) ?? -1;
+        const selectedIndex = matches.findIndex(project => project.id === selectedId) ?? -1;
         setIndex(selectedIndex < 0 ? 0 : selectedIndex + Number(allOption));
       }}>
-      <strong>{selected?.name ?? selectedId ?? '全部项目'}</strong><ChevronDown />
+      <strong>{selected?.name ?? selectedId ?? '全部项目'}{selected?.archivedAt !== undefined && '（已归档）'}</strong><ChevronDown />
     </button>
     {open && <div role="dialog" aria-label="切换项目" className="project-menu" data-ui="project-switcher-menu">
       <div className="workspace-search"><Search /><Input type="search" autoFocus role="combobox" aria-label="搜索项目" placeholder="搜索项目或仓库…"
@@ -148,13 +168,28 @@ export function ProjectSwitcher({ projects, error, retry, selectedId, page, view
   </div>;
 }
 
-export function ProjectNavigation({ selected, view, version }: { selected: Project; view: ProjectView; version?: string }) {
+export function ProjectSectionHeader({ project, view, version, count, children }: {
+  project: Project; view: ProjectView; version?: string; count?: number; children?: ReactNode;
+}) {
+  const listToolbar = view === 'scans' || view === 'regression';
+  return <header className={listToolbar ? 'project-page-heading project-list-heading' : 'project-page-heading'} data-ui="project-page-heading">
+    <h1 className="sr-only">{project.name} · {projectViews[view]}</h1>
+    <ProjectNavigation view={view} version={version} selected={project} count={count} />
+    {listToolbar ? <div className="project-list-actions">{children}</div> : children}
+  </header>;
+}
+
+function ProjectNavigation({ selected, view, version, count }: { selected: Project; view: ProjectView; version?: string; count?: number }) {
+  if (view === 'settings') return <h1 className="px-3 text-sm font-medium">项目设置</h1>;
   return <nav className="project-sections" aria-label="项目分区">
-    {(Object.keys(projectViews) as ProjectView[]).map(key => {
-      const Icon = viewIcons[key];
+    {(Object.keys(assetNavigation) as (keyof typeof assetNavigation)[]).map(key => {
+      const Icon = assetNavigation[key];
+      const showCount = key === view && count !== undefined;
       return <Link key={key} {...projectViewDestination(selected.id, key, { v: version })}
-        activeOptions={{ exact: true }} data-selected={key === view} aria-current={key === view ? 'page' : undefined}>
-        <Icon />{projectViews[key]}
+        activeOptions={{ exact: true }} data-selected={key === view} aria-current={key === view ? 'page' : undefined}
+        aria-label={projectViews[key]} aria-description={showCount ? `共 ${count} 条` : undefined}>
+        <Icon aria-hidden="true" />{projectViews[key]}
+        {showCount && <span className="text-[11px] text-muted-foreground tabular-nums" aria-hidden="true">{count}</span>}
       </Link>;
     })}
   </nav>;

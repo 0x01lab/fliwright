@@ -87,6 +87,12 @@ it('counts a shared regression case once and reports planned manual work with no
     sunset: '2027-06-30',
     link: `</api/plan-reports/${frozen.id}>; rel="successor-version", </docs/superpowers/specs/2026-12-09-cloud-admin-resource-contract.md>; rel="deprecation"`,
   });
+  expect(await call('GET', `${path}/reports`)).toMatchObject([{ id: frozen.id }]);
+  const cycleHealth = await call('GET', `${base}?health=true`);
+  expect(cycleHealth[0]).toMatchObject({ id: cycle.id, counts: { running: 1 }, reports: [{ id: frozen.id }] });
+  const filter = `/api/plan-reports?projectId=app&planId=${plan.id}&conclusion=passed`;
+  expect((await server.inject({ url: `${filter}&review=pending`, headers })).json().items).toMatchObject([{ id: frozen.id, review: 'pending' }]);
+  expect((await server.inject({ url: `${filter}&review=rejected`, headers })).json().items).toEqual([]);
   const listed = await server.inject({ url: '/api/plan-reports?projectId=app', headers });
   expect(listed.json().items.map((item: { id: string }) => item.id)).toContain(frozen.id);
   expect(listed.json().items[0]).toMatchObject({ projectId: 'app', projectName: 'App' });
@@ -417,6 +423,11 @@ it('freezes the full branch catalog per configuration and runs shared bindings o
   expect(detail.items.filter((item: { check: { binding?: { caseId?: string } } }) => item.check.binding?.caseId === extraId)).toHaveLength(2);
   const execution = await call('POST', `${path}/execute`, {}, 'execute-full');
   expect(new Set(execution.requests.map((request: { requestId: string }) => request.requestId)).size).toBe(4);
+  const sharedRun = execution.requests.find((item: { requestId: string }) =>
+    execution.requests.filter((other: { requestId: string }) => other.requestId === item.requestId).length > 1);
+  const runDetail = await server.inject({ url: `/api/requests/${sharedRun.requestId}`, headers });
+  expect(runDetail.json()).toMatchObject({ trigger: 'manual', planOrigin: { planId: plan.id, cycleId: cycle.id } });
+  expect(runDetail.json().planOrigin.checks.length).toBeGreaterThan(1);
   expect((await call('GET', path)).counts).toMatchObject({ total: 6, running: 5, pending: 1 });
   for (let index = 0; index < 2; index++) {
     const attempt = store.claim('mac', 'ios', 'phone')!;

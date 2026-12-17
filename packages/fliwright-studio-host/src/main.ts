@@ -9,6 +9,11 @@ if (option !== '--socket' || !socketPath || !isAbsolute(socketPath) || extra.len
 } else {
   process.umask(0o077);
   const host = createHost();
+  // The Swift window owns this process. Let socket cleanup cancel its local runs and release leases.
+  process.once('SIGTERM', () => {
+    host.close();
+    setTimeout(() => process.exit(0), 6000).unref();
+  });
   host.on('error', (error: NodeJS.ErrnoException) => {
     console.error(`Studio Host could not listen (${error.code ?? 'unknown'})`);
     process.exitCode = 1;

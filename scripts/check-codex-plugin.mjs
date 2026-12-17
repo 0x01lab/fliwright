@@ -11,6 +11,7 @@ const skillCreatorRoot = path.join(os.homedir(), '.codex/skills/.system/skill-cr
 const bundledSkillNames = [
   'gitlab-test-plan',
   'fliwright-cli-workflows',
+  'fliwright-exploration',
   'fliwright-agent-memory',
   'fliwright-tdd',
   'write-fliwright-mock-rules',

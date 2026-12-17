@@ -3,6 +3,7 @@ import {
   serializeAppMap, validateAppMap,
 } from './LivingAppMap.js';
 import type { AppMap, AppMapContext, AppMapEntity } from './LivingAppMap.js';
+import { fileRevision } from './AppMapFiles.js';
 
 export interface AppMapChange {
   id: string;
@@ -27,7 +28,7 @@ export interface AppMapFileDiff {
 export type OverlayBlockReason = 'approval-required' | 'stale-preview' | 'unknown-selection' | 'missing-dependency' |
   'retirement-review' | 'project-conflict' | 'mode-restricted-shard';
 
-interface Blocked {
+export interface Blocked {
   status: 'blocked';
   reason: OverlayBlockReason;
 }
@@ -37,6 +38,7 @@ export interface OverlayPreview {
   previewId: string;
   contextKey: string;
   projectRevision: string;
+  workingRevision?: string;
   overlayRevision: string;
   changes: readonly AppMapChange[];
   files: readonly AppMapFileDiff[];
@@ -51,6 +53,7 @@ export interface OverlayApplied {
 
 export interface DiscoveryOverlaySnapshot {
   schemaVersion: 1;
+  observationIds?: readonly string[];
   entries: readonly OverlayEntry[];
   receipts: readonly { contextKey: string; result: OverlayApplied }[];
 }
@@ -126,6 +129,7 @@ function visibleChanges(entries: readonly OverlayEntry[], project: AppMap, conte
 }
 
 export class DiscoveryOverlay {
+  private readonly observationIds: Set<string>;
   private readonly entries: OverlayEntry[];
   private readonly receipts: Array<{ contextKey: string; result: OverlayApplied }>;
   private readonly previews = new Map<string, OverlayPreview>();
@@ -133,11 +137,19 @@ export class DiscoveryOverlay {
   constructor(snapshot?: DiscoveryOverlaySnapshot) {
     if (snapshot && snapshot.schemaVersion !== 1) throw new Error('Unsupported Discovery Overlay schema version.');
     this.entries = structuredClone([...(snapshot?.entries ?? [])]);
+    this.observationIds = new Set(snapshot?.observationIds ?? this.entries.flatMap(entry => entry.change.evidenceIds));
     this.receipts = structuredClone([...(snapshot?.receipts ?? [])]);
   }
 
   snapshot(): DiscoveryOverlaySnapshot {
-    return structuredClone({ schemaVersion: 1, entries: this.entries, receipts: this.receipts });
+    return structuredClone({ schemaVersion: 1, entries: this.entries, receipts: this.receipts,
+      ...(this.observationIds.size && { observationIds: [...this.observationIds].sort() }) });
+  }
+
+  beginObservation(id: string): boolean {
+    if (this.observationIds.has(id)) return false;
+    this.observationIds.add(id);
+    return true;
   }
 
   record(context: AppMapContext, proposal: AppMapChange): void {
@@ -178,7 +190,9 @@ export class DiscoveryOverlay {
     });
   }
 
-  preview(context: AppMapContext, project: AppMap, selection: readonly string[], options?: { confirmRetirement: boolean }): OverlayPreview | Blocked {
+  preview(context: AppMapContext, project: AppMap, selection: readonly string[], options?: {
+    confirmRetirement?: boolean; workingFiles?: Record<string, string>;
+  }): OverlayPreview | Blocked {
     const contextKey = appMapContextKey(context);
     const entries = this.scopedEntries(contextKey);
     const byId = new Map(entries.map(entry => [entry.change.id, entry]));
@@ -203,11 +217,17 @@ export class DiscoveryOverlay {
     if (!next) return blocked('project-conflict');
     try {
       const files = fileDiff(serializeAppMap(project), serializeAppMap(next));
+      const working = options?.workingFiles;
+      if (working) {
+        for (const file of files) file.before = working[file.path];
+        if (!Object.hasOwn(working, 'manifest.json')) files.unshift({ path: 'manifest.json', after: serializeAppMap(next)['manifest.json'] });
+      }
       if (context.mode === 'blackbox') {
         const restricted = new Set(project.entities.filter(entity => entity.origin === 'whitebox').map(appMapEntityFile));
         if (files.some(file => restricted.has(file.path))) return blocked('mode-restricted-shard');
       }
-      const plan = { contextKey, projectRevision: appMapRevision(project), overlayRevision: digest(entries), changes, files };
+      const plan = { contextKey, projectRevision: appMapRevision(project), ...(working && { workingRevision: fileRevision(working) }),
+        overlayRevision: digest(entries), changes, files };
       const preview: OverlayPreview = { status: 'ready', ...plan, previewId: digest(plan) };
       this.previews.set(preview.previewId, preview);
       return structuredClone(preview);

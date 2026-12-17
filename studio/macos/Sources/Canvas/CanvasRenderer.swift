@@ -25,9 +25,12 @@ private struct Batch {
     }
 
     mutating func route(_ edge: CanvasEdge, transform: CGAffineTransform, active: Bool,
-                        small: Bool = false, muted: Bool = false) {
+                        small: Bool = false, muted: Bool = false, light: Bool = false) {
         let zoom = transform.a
-        let color: ColorVector = active ? [0.5, 0.77, 1, 1] : [0.83, 0.85, 0.91, small || muted ? 0.45 : 1]
+        let opacity: Float = small || muted ? 0.45 : 1
+        let color: ColorVector = light
+            ? (active ? [0.10, 0.36, 0.83, 1] : [0.52, 0.59, 0.68, opacity])
+            : (active ? [0.5, 0.77, 1, 1] : [0.83, 0.85, 0.91, opacity])
         let width: CGFloat = small ? 0.8 : active ? 2.5 : min(1.5, 1 + zoom * 2.5)
         let cornerRadius = small ? 0 : CanvasEdge.cornerRadius(zoom: zoom) * zoom
         if cornerRadius == 0 {
@@ -101,7 +104,7 @@ final class CanvasRenderer {
     private(set) var drawCalls = 0
     private(set) var visibleCount = 0
     private(set) var edgeTileCount = 0
-    private var overviewCache: (scene: UUID, rect: CGRect, tiles: [Tile])?
+    private var overviewCache: (scene: UUID, rect: CGRect, light: Bool, tiles: [Tile])?
     private(set) var regions: [(InteractionLayer.Target, CGRect)] = []
 
     init(assets: CanvasAssets) throws {
@@ -128,7 +131,7 @@ final class CanvasRenderer {
 
     func render(to target: MTLTexture, layout: CanvasLayout, camera: CanvasCamera, selection: SelectionIntent,
                 box: CGRect? = nil, layer: InteractionLayer? = nil, selectedTargetID: String? = nil,
-                drawable: CAMetalDrawable? = nil,
+                drawable: CAMetalDrawable? = nil, light: Bool = false,
                 onResourcesReady: (() -> Void)? = nil) -> MTLCommandBuffer? {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -159,17 +162,18 @@ final class CanvasRenderer {
             drawCalls += 1
             batch = Batch()
         }
-        batch.add(camera.bounds, [0.112, 0.112, 0.139, 1], radius: camera.viewport.zoom, mode: 1)
+        let ink: ColorVector = light ? [0.12, 0.17, 0.24, 1] : [1, 1, 1, 1]
+        batch.add(camera.bounds, light ? [0.995, 0.995, 0.995, 1] : [0.112, 0.112, 0.139, 1], radius: camera.viewport.zoom, mode: 1)
         let focus = selection.kind == .surface ? selection.ids.first : nil
         for id in visible {
             guard let edge = layout.edges[id] else { continue }
             let active = selected.contains(id) || edge.transition.fromId == focus || edge.transition.toId == focus
-            batch.route(edge, transform: transform, active: active, muted: !selected.isEmpty)
+            batch.route(edge, transform: transform, active: active, muted: !selected.isEmpty, light: light)
         }
         edgeTileCount = batch.tiles.count - 1 // Exclude the grid.
         for id in visible {
             guard let node = layout.nodes[id] else { continue }
-            if batch.images.count > 14 { flush() }
+            if batch.images.count > 29 { flush() }
             let frame = node.frame.applying(transform)
             let active = selected.contains(id)
             let radius = min(frame.width * 0.06, 12)
@@ -184,12 +188,19 @@ final class CanvasRenderer {
                 ]).width
                 var fill = title
                 fill.size.width = min(title.width, textWidth + title.height * 0.6)
-                batch.add(fill, [1, 1, 1, 0.17], radius: 6)
+                batch.add(fill, light ? [0.26, 0.47, 1, 0.14] : [1, 1, 1, 0.17], radius: 6)
             }
             if (title.height >= 10 || active), let label = textures.label(node.page.title) {
-                batch.add(title, [1, 1, 1, 1], mode: 4, image: label)
+                batch.add(title, ink, mode: 4, image: label)
             }
-            batch.add(frame.offsetBy(dx: 0, dy: 2).insetBy(dx: -2, dy: -2), [0, 0, 0, 0.34], radius: radius + 2)
+            if title.height >= 15, let count = textures.label(node.outgoing == 1 ? "1 transition" : "\(node.outgoing) transitions") {
+                var caption = node.caption.applying(transform)
+                caption.size.width *= 27.0 / 35.0
+                var secondary = ink
+                secondary.w = 0.65
+                batch.add(caption, secondary, mode: 4, image: count)
+            }
+            batch.add(frame.offsetBy(dx: 0, dy: 2).insetBy(dx: -2, dy: -2), [0, 0, 0, light ? 0.07 : 0.34], radius: radius + 2)
             if let entry = textures.screenshot(node.page.thumbnailRef, pixels: frame.width * pixelsPerPoint, selected: active) {
                 batch.add(frame, [1, 1, 1, 1], radius: entry.frame == nil ? radius : 0, image: entry.texture)
                 if active, let layer {
@@ -203,9 +214,9 @@ final class CanvasRenderer {
                     }
                 }
             } else {
-                batch.add(frame, [0.23, 0.23, 0.26, 1], radius: radius)
+                batch.add(frame, light ? [1, 1, 1, 1] : [0.23, 0.23, 0.26, 1], radius: radius)
                 if textures.isMissing(node.page.thumbnailRef), let label = textures.label("No image") {
-                    batch.add(title.offsetBy(dx: 0, dy: frame.midY - title.midY), [1, 1, 1, 0.72],
+                    batch.add(title.offsetBy(dx: 0, dy: frame.midY - title.midY), ink,
                               mode: 4, image: label)
                 }
             }
@@ -213,24 +224,28 @@ final class CanvasRenderer {
         if let box { batch.add(box, [0.78, 0.86, 1, 0.2], radius: 2) }
         if !camera.miniMap.isEmpty && !layout.bounds.isEmpty {
             let overview = camera.overview(layout.bounds)
-            if overviewCache?.scene != layout.identity || overviewCache?.rect != camera.miniMap {
+            if overviewCache?.scene != layout.identity || overviewCache?.rect != camera.miniMap || overviewCache?.light != light {
                 var base = Batch()
-                base.add(camera.miniMap, [0.16, 0.16, 0.19, 0.97], radius: 9)
+                base.add(camera.miniMap, light ? [0.96, 0.96, 0.97, 0.97] : [0.16, 0.16, 0.19, 0.97], radius: 9)
                 if layout.nodes.count <= 160 {
-                    for edge in layout.edges.values { base.route(edge, transform: overview, active: false, small: true) }
+                    for edge in layout.edges.values { base.route(edge, transform: overview, active: false, small: true, light: light) }
                 }
+                var thumbnail = ink
+                thumbnail.w = 0.38
                 for node in layout.nodes.values {
-                    base.add(node.frame.applying(overview), [1, 1, 1, 0.38], radius: 2)
+                    base.add(node.frame.applying(overview), thumbnail, radius: 2)
                 }
-                overviewCache = (layout.identity, camera.miniMap, base.tiles)
+                overviewCache = (layout.identity, camera.miniMap, light, base.tiles)
             }
             if let overviewCache { batch.tiles.append(contentsOf: overviewCache.tiles) }
             for id in selected {
                 guard let node = layout.nodes[id] else { continue }
-                batch.add(node.frame.applying(overview), [1, 1, 1, 1], radius: 2)
+                batch.add(node.frame.applying(overview), ink, radius: 2)
             }
             let window = camera.bounds.applying(transform.inverted()).applying(overview)
-            batch.add(window.intersection(camera.miniMap.insetBy(dx: 3, dy: 3)), [1, 1, 1, 0.09], radius: 4)
+            var viewport = ink
+            viewport.w = 0.09
+            batch.add(window.intersection(camera.miniMap.insetBy(dx: 3, dy: 3)), viewport, radius: 4)
         }
         flush()
         textures.finish(clear: visible.isEmpty)
@@ -257,7 +272,7 @@ final class CanvasRenderer {
         float2 clip = (point / view.xy * 2 - 1) * float2(1, -1);
         return {float4(clip, 0, 1), uv, tile.rect.zw, point - view.zw, tile.color, tile.style};
     }
-    fragment float4 paint(Raster input [[stage_in]], array<texture2d<float>, 16> images [[texture(0)]]) {
+    fragment float4 paint(Raster input [[stage_in]], array<texture2d<float>, 32> images [[texture(0)]]) {
         float4 color = input.color;
         float radius = input.style.x;
         int mode = int(input.style.y);
@@ -267,7 +282,7 @@ final class CanvasRenderer {
             float2 cell = round(input.offset / spacing);
             float dist = length(input.offset - cell * spacing);
             float intensity = any(fmod(abs(cell), 2.0) > 0.5) ? smoothstep(10.0, 20.0, spacing) : 1.0;
-            color.rgb += 0.13 * intensity * (1 - smoothstep(0.2, 0.95, dist));
+            color.rgb += (color.r > 0.5 ? -0.17 : 0.13) * intensity * (1 - smoothstep(0.2, 0.95, dist));
             return color;
         }
         if (mode >= 5) {

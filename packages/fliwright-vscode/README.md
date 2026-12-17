@@ -87,6 +87,12 @@ again. Refresh cancels pending work, and each batch has a 30-second deadline. Fa
 ### Test app lifecycle
 
 Tests view, CodeLens, and workspace test runs use the same workspace settings.
+With `fliwright.testAppStart` unset, the editor prefers a compatible connection.
+If it needs to launch the app, it looks for a free online simulator and stops
+the launched app after the run. Only a selected platform requirement such as
+`test.platform('android')` allows it to boot a simulator of that OS. Run Android
+and iOS cases separately. Setting `attach` explicitly pins the editor connection.
+
 Connect the extension to the running Flutter VM Service before running an app
 test with `attach`. After the test runner saves its evidence, the extension
 resets the app using that connection. If the connection has since changed,

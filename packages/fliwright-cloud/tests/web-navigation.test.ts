@@ -3,7 +3,7 @@ import { boardDestination, casesDestination, plansDestination, projectViewDestin
 
 describe('canonical Cloud URL builders', () => {
   it('sends the global board to /runs and a project board to its project path', () => {
-    expect(boardDestination()).toEqual({ to: '/runs', search: { search: undefined } });
+    expect(boardDestination()).toEqual({ to: '/runs', search: {} });
     expect(boardDestination('project-1', 'queued')).toEqual({
       to: '/projects/$projectId/kanban',
       params: { projectId: 'project-1' },
@@ -35,7 +35,7 @@ describe('canonical Cloud URL builders', () => {
   it.each([
     ['tests', '/projects/$projectId/testcases'],
     ['scenarios', '/projects/$projectId/scenarios'],
-    ['runs', '/projects/$projectId/runs'],
+    ['regression', '/projects/$projectId/regression-sets'],
     ['scans', '/projects/$projectId/scans'],
     ['settings', '/projects/$projectId/settings'],
   ] as const)('maps the %s section to a path segment', (view, to) => {

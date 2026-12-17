@@ -1,3 +1,5 @@
+import { runSourceLabel } from './run-source.js';
+import { useWorkspaceReturn } from './WorkspaceReturn.js';
 import React from 'react';
 import { Link } from '@tanstack/react-router';
 import type { TestRequest } from '@fliwright/cloud-protocol';
@@ -41,10 +43,11 @@ const cardDate = new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-di
 function ExecutionCard({ request, projectName, position, lane }: { request: BoardRequest; projectName: string; position?: number; lane: TestColumn }) {
   const title = request.selection?.titlePath?.join(' › ') || request.input.suite;
   const status = statuses[request.state === 'completed' ? request.verdict : request.state];
+  const returnState = useWorkspaceReturn();
   const branch = request.input.source?.branch ?? request.source?.branch;
   const showStage = request.state !== 'completed' || lane === 'other';
   const StageIcon = lane === 'pending' ? Clock3 : lane === 'running' ? LoaderCircle : CircleDashed;
-  return <Link className="execution-card" data-ui="test-card" to="/requests/$id" params={{ id: request.id }} aria-label={`查看测试 ${title}，${request.id}，${status}`}>
+  return <Link className="execution-card" data-ui="test-card" to="/requests/$id" params={{ id: request.id }} state={returnState} aria-label={`查看测试 ${title}，${request.id}，${status}`}>
     <div className="ticket-heading">
       <h4 title={title}>{title}</h4>
       {lane === 'passed' || lane === 'failed' ? (
@@ -57,6 +60,7 @@ function ExecutionCard({ request, projectName, position, lane }: { request: Boar
       <div className="ticket-tags">
         <span className="project-tag" title={request.repository ? `${projectName} · ${repoPath(request.repository)}` : projectName}>{projectName}</span>
         {title !== request.input.suite && <span title={request.input.suite}>{request.input.suite}</span>}
+        {(request.planExecution || request.source?.kind === 'push' || request.trigger === 'ci') && <span>{runSourceLabel(request)}</span>}
         {showStage && <span className="stage-tag">{lane === 'pending' && position ? `排队第 ${position} 位` : status}</span>}
       </div>
       <code className="ticket-id" title={request.id}>#{request.id.slice(0, 8)}</code>
@@ -113,7 +117,7 @@ export function TestBoard({ items, queue, targets, totals, loading = false, unav
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem variant="destructive" disabled={!count || loading || unavailable} onClick={() => {
                       onClear(column.id, column.title, document.getElementById(`column-menu-${column.id}`));
-                    }}><Trash2 aria-hidden="true" />清空列表</DropdownMenuItem>
+                    }}><Trash2 aria-hidden="true" />隐藏已完成任务</DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>}
               </div>

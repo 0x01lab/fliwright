@@ -10,6 +10,9 @@ import { sessionRequest } from './session/client.js';
 import { registerTdd } from './registry/tdd.js';
 import { registerFlow } from './registry/flow.js';
 import { registerFinite } from './registry/finite.js';
+import { registerMap } from './registry/map.js';
+import { registerExplore } from './registry/explore.js';
+export { controlRobot, startRobot, type RobotSnapshot } from './capabilities/robot.js';
 export { resolveLoadedProjectConfig } from './config.js';
 export { createVitestProgressReporter, type TestProgress } from './VitestProgress.js';
 import { registerDevices } from './registry/devices.js';
@@ -20,6 +23,8 @@ export { withFlutterAndroidApk, type FlutterAndroidBuildOptions, type FlutterAnd
 export function createRegistry(): CommandRegistry {
   const registry = new CommandRegistry();
   registerFinite(registry);
+  registerMap(registry);
+  registerExplore(registry);
   registerDevices(registry);
   registerNative(registry);
   registerFlow(registry);
@@ -68,7 +73,7 @@ export async function executeCli(argv: string[], registry = createRegistry()): P
     }
     if (json && input.reporter && input.reporter !== 'json') throw new CliError('INVALID_INPUT', '--json conflicts with an explicit non-JSON reporter.', 2);
     selectedReporter = input.reporter;
-    const session = common.session as string | undefined ?? process.env.FLIWRIGHT_SESSION;
+    const session = common.session as string | undefined ?? (process.env.FLIWRIGHT_SESSION || undefined);
     const routedToSession = Boolean(session && (definition.needsSession || (definition.needsApp && !['run', 'script', 'record'].includes(definition.path)) || ['tdd.cycle', 'tdd.sync', 'tdd.status'].includes(definition.path)));
     if (routedToSession && (input.vmUrl || input.deviceId)) throw new CliError('INVALID_INPUT', '--session cannot change its endpoint or device.', 2);
     if (routedToSession && session) {

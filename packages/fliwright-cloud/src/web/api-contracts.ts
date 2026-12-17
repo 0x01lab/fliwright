@@ -150,11 +150,21 @@ export interface TestCaseList {
   items: TestCaseListEntry[];
 }
 
+export interface RunPlanOrigin {
+  planId: string;
+  planName: string;
+  cycleId: string;
+  cycleName: string;
+  checks: Array<{ id: string; title: string; configuration?: string }>;
+}
+
 export interface PlanReportList {
   items: Array<{
     id: string;
     projectId: string;
     projectName: string;
+    planId?: string;
+    review?: 'pending' | 'accepted' | 'deferred' | 'rejected';
     planName: string;
     cycleName: string;
     conclusion: CycleSummary['conclusion'];

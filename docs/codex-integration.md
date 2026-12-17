@@ -218,6 +218,46 @@ npx --no-install fliwright session close --session "$SESSION_ID" --json
 
 ## 运行测试与保留证据
 
+### 指定测试平台与自动选择模拟器
+
+通用用例用 `test(...)`。依赖特定系统的用例在注册时声明平台。有具名场景时，先写 `scenario`，再写 `platform`。
+
+```ts
+import { expect, test } from '@fliwright/vitest';
+
+test.platform('android')('Android 返回首页', async ({ page }) => {
+  await page.goBack();
+  await expect(page.getByText('首页')).toBeVisible();
+});
+
+test.scenario('guest').platform('ios')('iOS 访客登录方式', async ({ page }) => {
+  await expect(page.getByText('使用 Apple 登录')).toBeVisible();
+});
+```
+
+假设项目已注册 `guest` 场景，上述用例位于 `.fliwright/tests/navigation.test.ts`。在项目根目录执行以下命令。
+
+```sh
+npx --no-install fliwright catalog --json
+npx --no-install fliwright devices list --platform android --json
+npx --no-install fliwright run --test .fliwright/tests/navigation.test.ts \
+  --test-name 'Android 返回首页' --target lib/main_fliwright.dart --json
+```
+
+`catalog` 的 `data.suites[].cases[]` 包含用例声明的 `platform` 和静态跳过标记 `disabled`。`devices list --platform` 只筛选设备清单。`run` 根据 `--test` 和 `--test-name` 选中的可运行用例确定平台，标题里的 Android 仅用于匹配名称。一次运行可以包含通用用例和一种平台的专属用例。同时选中 Android 和 iOS 专属用例时，需分两次运行。
+
+普通 Flutter 测试省略 `--vm-url` 和 `--device-id` 时，CLI 依次尝试以下目标。
+
+1. 已验证、Bridge 就绪且系统匹配的 Flutter App。
+2. 已开机、空闲且系统匹配的模拟器，在上面启动 App。
+3. 只有用例明确要求平台时，才启动该平台已有且可用的关机模拟器。Android 会等待目标 AVD 对应的 ADB 设备完成开机。
+
+因此，只有 iPhone 模拟器在线时，通用用例可复用它，Android 专属用例会按需启动 Android 模拟器。再次执行时，仍在线且空闲的 Android 模拟器可直接复用。只选中静态跳过的用例时无需启动 App。
+
+要固定真机或指定模拟器，使用 `--device-id`。要固定已运行的 App，使用 `--vm-url`。目标与用例平台冲突时运行失败。`--target` 和 `--flutter-args` 只影响托管启动，切换 flavor 时请核对实际运行的包。运行后查看 `data.device`（如有）、`data.results` 和 `data.artifacts.runId`。[设备选择与排查](../.agents/skills/fliwright-cli-workflows/references/run-lifecycle.md#platform-selection)
+
+### 运行场景与保存产物
+
 先将真实业务步骤和断言写入 `.fliwright/tests/*.test.ts`。场景用于提供可重复的初始状态：
 
 ```sh
@@ -236,7 +276,7 @@ npx --no-install fliwright run \
 
 `run --scenario` 会在每次测试 attempt（包括重试）前应用场景。手动 `scenario apply` 适合探索，不能代替测试 attempt 的初始化。
 
-从 VS Code 的 **Tests** 视图运行时，默认复用当前连接，测试结束后回到应用首页。用 `fliwright.testAppHomeRoute` 指定项目首页，用 `fliwright.testAppStart` 和 `fliwright.testAppFinish` 选择构建安装、保留现场或关闭本次启动的应用。需要自行安装和冷启动的用例可把生命周期交给 fixture。[VS Code 配置示例](../packages/fliwright-vscode/README.md#test-app-lifecycle)
+从 VS Code 的 **Tests** 视图运行时，默认复用匹配的编辑器连接，结束后回到应用首页。缺少匹配连接时，编辑器可以自动选择模拟器并启动 App，结束后停止本次启动的 App。显式设置 `fliwright.testAppStart` 为 `attach` 会固定使用编辑器连接。需要自行安装和冷启动的用例可把生命周期交给 fixture。[VS Code 配置示例](../packages/fliwright-vscode/README.md#test-app-lifecycle)
 
 终端中的 `fliwright run` 用 `--vm-url` 复用正在运行的 App，结束后保留当前页面。用 `--device-id` 和 `--target` 选择托管构建及启动，用 `--self-managed-app` 让 fixture 自行启动和清理。[Agent 运行策略参考](../.agents/skills/fliwright-cli-workflows/references/run-lifecycle.md)
 

@@ -93,7 +93,7 @@
       "capabilities": ["Studio local runtime IPC"],
       "responsibility": "Serve the Studio desktop coordinator over a local socket and own project-scoped runtime orchestration.",
       "doesNotOwn": ["macOS UI and rendering", "device drivers", "Flutter instrumentation", "Cloud scheduling"],
-      "mayDependOn": []
+      "mayDependOn": ["@fliwright/cli", "@fliwright/core"]
     },
     "fliwright-vscode": {
       "path": "packages/fliwright-vscode",
@@ -255,6 +255,13 @@
     }
   },
   "dartPackages": {
+    "fliwright_source_analysis": {
+      "path": "packages/fliwright-core",
+      "capabilities": ["whitebox Dart source analysis"],
+      "responsibility": "Parse project source snapshots for discovery candidates and dependency evidence in a standalone tool.",
+      "doesNotOwn": ["Flutter app instrumentation", "device input", "task authorization"],
+      "mayDependOn": []
+    },
     "fliwright_bridge": {
       "path": "packages/fliwright-bridge",
       "capabilities": [

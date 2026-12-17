@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/native"
 path: "packages/fliwright-native"
-source_fingerprint: "8579e930ab5abf2f5c770338f2b27bb10a952f895e7405f35e20cdc9ecd5d9dc"
+source_fingerprint: "ca6debea33b9adf78ecf735a6c18477d59e86ce7ee609684d645bf37d2b56ef9"
 generated: true
 ---
 
@@ -48,6 +48,7 @@ Own host platform adapters, native sessions and runners for UI automation and de
 - `collectIosSimulatorLogs`
 - `createNativeSession`
 - `CreateNativeSessionOptions`
+- `defaultAdbPath`
 - `DeviceLease`
 - `DeviceLeaseDelegation`
 - `DeviceLeaseInspection`

@@ -1,10 +1,10 @@
-export interface CollectedTest { kind: 'test'; title: string; }
+export interface CollectedTest { kind: 'test'; title: string; platform?: 'ios' | 'android'; }
 export interface CollectedGroup { kind: 'group'; title: string; children: CollectedNode[]; }
 export type CollectedNode = CollectedGroup | CollectedTest;
 export interface CollectedFile { nodes: CollectedNode[]; }
 
 /** Rebuild describe nesting from the authoritative Vitest title paths. */
-export function catalogTree(cases: ReadonlyArray<{ titlePath: string[] }>): CollectedFile {
+export function catalogTree(cases: ReadonlyArray<{ titlePath: string[]; platform?: 'ios' | 'android' }>): CollectedFile {
   const nodes: CollectedNode[] = [];
   for (const item of cases) {
     let children = nodes;
@@ -14,7 +14,7 @@ export function catalogTree(cases: ReadonlyArray<{ titlePath: string[] }>): Coll
       children = group.children;
     }
     const title = item.titlePath.at(-1);
-    if (title !== undefined) children.push({ kind: 'test', title });
+    if (title !== undefined) children.push({ kind: 'test', title, ...(item.platform ? { platform: item.platform } : {}) });
   }
   return { nodes };
 }

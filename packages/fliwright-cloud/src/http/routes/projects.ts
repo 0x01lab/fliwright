@@ -58,6 +58,15 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
     store.event(null, 'project-updated', { projectId: id, revision: updated.configRevision, actor: who.name });
     return safeProject(updated);
   });
+  app.get('/api/projects/:id/deletion-impact', req => {
+    ctx.admin(req);
+    return store.projectDeletionImpact(param(req, 'id'));
+  });
+  app.put('/api/projects/:id/archive', req => {
+    const who = ctx.admin(req);
+    const { archived } = z.object({ archived: z.boolean() }).strict().parse(req.body);
+    return safeProject(store.setProjectArchived(param(req, 'id'), archived, who.name));
+  });
   app.delete('/api/projects/:id', (req) => {
     const who = ctx.admin(req), id = param(req, 'id');
     store.deleteProject(id);

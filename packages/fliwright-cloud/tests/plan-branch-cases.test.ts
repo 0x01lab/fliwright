@@ -37,10 +37,10 @@ const mount = () => act(async () => root.render(React.createElement(CloudProvide
 const button = (text: string) => [...container.querySelectorAll('button')].find(el => el.textContent?.includes(text));
 const checkbox = (text: string) => [...container.querySelectorAll('label')].find(el => el.textContent?.includes(text))?.querySelector<HTMLInputElement>('input[type=checkbox]');
 const click = (el: HTMLElement | null | undefined) => act(async () => { expect(el).toBeTruthy(); el!.click(); });
-async function setBranch(branch: string) {
-  const input = container.querySelector<HTMLInputElement>('input[placeholder="例如 feature/sprint-24"]')!;
+const setBranch = (branch: string) => fill(container.querySelector<HTMLInputElement>('input[placeholder="例如 feature/sprint-24"]')!, branch);
+async function fill(input: HTMLInputElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, branch);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
@@ -80,4 +80,26 @@ it('allows retry after a failed scan and respects scan permissions', async () =>
   role = 'member'; await setBranch(''); await setBranch('other');
   expect(button('扫描此分支')).toBeUndefined();
   expect(container.textContent).toContain('扫描权限');
+});
+
+const selectTab = (name: string) => act(async () => {
+  button(name)!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
+});
+
+it('reveals an incomplete case on save and preserves the other draft fields across tabs', async () => {
+  await mount();
+  await setBranch('feature/draft');
+  await selectTab('用例范围');
+  await click(button('新增人工用例'));
+  const name = container.querySelector<HTMLInputElement>('.plan-entry-fields input[required]')!;
+  await selectTab('计划设置');
+  expect(container.querySelector('[aria-selected="true"]')?.textContent).toContain('计划设置');
+  await click(button('保存计划'));
+  expect(saved).toBeUndefined();
+  expect(container.querySelector('[aria-selected="true"]')?.textContent).toContain('用例范围');
+  expect(document.activeElement).toBe(name);
+  await fill(name, 'Check manual result');
+  await selectTab('需求与缺陷');
+  await click(button('保存计划'));
+  expect(saved).toMatchObject({ branch: 'feature/draft', cases: [existing, { title: 'Check manual result', method: 'manual' }] });
 });

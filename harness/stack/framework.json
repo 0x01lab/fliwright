@@ -119,6 +119,10 @@
       }
     },
     "packages/fliwright-studio-host/package.json": {
+      "dependencies": {
+        "@fliwright/cli": "workspace:*",
+        "@fliwright/core": "workspace:*"
+      },
       "engines": { "node": ">=22.12.0" },
       "devDependencies": {
         "@types/node": "^26.0.1",
@@ -308,6 +312,9 @@
     }
   },
   "dartDependencyManifests": {
+    "packages/fliwright-core/pubspec.yaml": {
+      "dependencies": { "analyzer": "10.1.0", "yaml": "3.1.4" }
+    },
     "packages/fliwright-bridge/pubspec.yaml": {
       "dependencies": {
         "dio": "^5.0.0",
@@ -386,6 +393,16 @@
     }
   },
   "nativeSourceFixtures": {
+    "packages/fliwright-cli/scripts/vision-explorer": {
+      "sources": ["Annotate.swift"],
+      "allowedImports": ["AppKit"]
+    },
+    "packages/fliwright-native/scripts/simulator-frames": {
+      "sources": ["main.m"],
+      "allowedImports": ["Foundation", "CoreGraphics", "IOSurface", "ImageIO"],
+      "runtimeFrameworks": ["CoreSimulator"],
+      "validatedToolchain": { "xcode": "26.6", "simulatorSDK": "26.5" }
+    },
     "examples/form_demo/native_fixtures/android": {
       "sources": [
         "MainActivity.java"
@@ -417,10 +434,21 @@
     "studio/macos": {
       "sources": [
         "Sources/StudioApp/StudioApp.swift",
+        "Sources/Runtime/HostConnection.swift",
+        "Sources/Runtime/ProjectRuntime.swift",
+        "Sources/Runtime/ResourceBrowser.swift",
+        "Sources/Explore/RobotPanel.swift",
+        "Sources/Explore/CoveragePanel.swift",
+        "Sources/AppMap/MapReview.swift",
+        "Tests/ProjectRuntimeTests.swift",
+        "Tests/ResourceBrowserTests.swift",
         "Sources/Shell/ProjectShell.swift",
         "Sources/Shell/MapActions.swift",
         "Sources/Shell/AppMapNavigator.swift",
         "Sources/Shell/ProjectWindow.swift",
+        "Sources/Shell/ProjectNavigator.swift",
+        "Sources/Shell/ResourceWorkspace.swift",
+        "Sources/Shell/SourcePreview.swift",
         "Sources/Shell/Inspector.swift",
         "Sources/Canvas/CanvasLayout.swift",
         "Sources/Canvas/CanvasAutoLayout.swift",
@@ -439,7 +467,11 @@
       ],
       "project": "Studio.xcodeproj/project.pbxproj",
       "schemes": ["Studio.xcodeproj/xcshareddata/xcschemes/Studio.xcscheme"],
-      "allowedImports": ["AppKit", "Foundation", "Metal", "MetalKit", "SwiftUI", "StudioApp", "XCTest"],
+      "allowedImports": ["AppKit", "CodeEditLanguages", "CodeEditSourceEditor", "Darwin", "Foundation", "Metal", "MetalKit", "SwiftUI", "StudioApp", "XCTest"],
+      "swiftPackages": [
+        { "url": "https://github.com/CodeEditApp/CodeEditSourceEditor.git", "version": "0.15.2", "products": ["CodeEditSourceEditor"] },
+        { "url": "https://github.com/CodeEditApp/CodeEditLanguages.git", "version": "0.1.20", "products": ["CodeEditLanguages"] }
+      ],
       "requiredBuildSettings": {
         "SWIFT_VERSION": "6.0",
         "MACOSX_DEPLOYMENT_TARGET": "14.0",

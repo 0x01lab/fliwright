@@ -11,7 +11,8 @@ interface CollectionRequest {
   abort(): void;
 }
 interface BatchFile extends CollectedFile { error?: string; }
-interface BatchResult { files: Record<string, BatchFile>; }
+interface BatchResult { files: Record<string, BatchFile>; runnable?: boolean; platform?: 'ios' | 'android'; }
+interface Selection { testPattern?: string; testName?: string; }
 
 /** Collect through the bundled CLI catalog worker, isolated from the extension host. */
 export class TestCatalogCollector {
@@ -78,12 +79,17 @@ export class TestCatalogCollector {
     }
   }
 
-  private runBatch(cwd: string, files: string[], signal: AbortSignal): Promise<BatchResult> {
+  async runSelection(cwd: string, selection: Selection, signal: AbortSignal) {
+    const { runnable, platform } = await this.runBatch(cwd, [], signal, selection);
+    return { runnable, platform };
+  }
+
+  private runBatch(cwd: string, files: string[], signal: AbortSignal, selection?: Selection): Promise<BatchResult> {
     return new Promise((resolve, reject) => {
       if (signal.aborted) { reject(new Error('Test collection aborted')); return; }
       const grouped = process.platform !== 'win32';
       // VS Code may supply an Electron executable as process.execPath.
-      const child = spawn(process.execPath, [fileURLToPath(this.worker), JSON.stringify({ cwd, files })], {
+      const child = spawn(process.execPath, [fileURLToPath(this.worker), JSON.stringify({ cwd, files, selection })], {
         cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
         stdio: ['ignore', 'pipe', 'pipe'], detached: grouped,
       });

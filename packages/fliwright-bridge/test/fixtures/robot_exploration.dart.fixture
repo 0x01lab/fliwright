@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:fliwright_bridge/fliwright_bridge.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FliwrightBridge.init();
+  runApp(
+    MaterialApp(
+      routes: {
+        '/': (context) => Scaffold(
+          key: const ValueKey('home'),
+          body: Column(
+            children: [
+              for (final name in ['assets', 'news', 'pay-now', 'unknown'])
+                TextButton(
+                  key: ValueKey(name),
+                  onPressed: () {
+                    debugPrint('robot-tap $name');
+                    if (name == 'assets' || name == 'news')
+                      Navigator.pushNamed(context, '/$name');
+                  },
+                  child: Text(name),
+                ),
+              Expanded(
+                child: ListView.builder(
+                  key: const ValueKey('feed'),
+                  itemCount: 100,
+                  itemBuilder: (context, index) => SizedBox(
+                    height: 75,
+                    child: TextButton(
+                      key: ValueKey('row-$index'),
+                      onPressed: () {},
+                      child: Text('Item $index'),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        for (final name in ['assets', 'news'])
+          '/$name': (context) => Scaffold(
+            key: ValueKey(name),
+            body: Center(
+              child: TextButton(
+                key: const ValueKey('back'),
+                onPressed: () {
+                  debugPrint('robot-tap back');
+                  Navigator.pop(context);
+                },
+                child: Text('Back from $name'),
+              ),
+            ),
+          ),
+      },
+    ),
+  );
+  await WidgetsBinding.instance.endOfFrame;
+  debugPrint('robot-ready');
+}

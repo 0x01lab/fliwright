@@ -286,6 +286,10 @@ export async function executeJob(
     });
     let source = createSource();
     let acquisitionSignal = signal;
+    const endpointRequest: VmServiceAcquisitionRequest = {
+      scope: 'execution-worker', deviceId: lease.deviceId, requiredCapabilities: target.requiredCapabilities,
+      platform: lease.request.selection?.platform,
+    };
     const resolver = new VmServiceEndpointResolver([{
       name: source.name,
       acquire: (request: VmServiceAcquisitionRequest) => phase('app.launch', spanId => {
@@ -337,16 +341,12 @@ export async function executeJob(
         acquisitionSignal = attemptSignal;
         daemon = createDaemon();
         source = createSource();
-        endpoint = await resolver.acquire({ scope: 'execution-worker', deviceId: lease.deviceId, requiredCapabilities: target.requiredCapabilities });
+        endpoint = await resolver.acquire(endpointRequest);
         attemptSignal.throwIfAborted();
         return { url: endpoint.url };
       },
     });
-    else if (!installedControl) endpoint = await resolver.acquire({
-      scope: 'execution-worker',
-      deviceId: lease.deviceId,
-      requiredCapabilities: target.requiredCapabilities,
-    });
+    else if (!installedControl) endpoint = await resolver.acquire(endpointRequest);
     stage('running');
     const testsSpan = await timeline.startSpan('tests.run');
     const testPattern = lease.request.selection?.mode === 'case'

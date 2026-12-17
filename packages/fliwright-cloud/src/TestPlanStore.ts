@@ -1,4 +1,4 @@
-import { CloudError, type TestCatalog } from '@fliwright/cloud-protocol';
+import { CloudError, type TestCatalog, type TestRequest } from '@fliwright/cloud-protocol';
 import type { SQLOutputValue } from 'node:sqlite';
 import { CloudStore, digest, identifier, terminalStates } from './CloudStore.js';
 import type { ReportStore } from './ReportStore.js';
@@ -150,17 +150,41 @@ export class TestPlanStore {
     });
   }
 
-  cycles(projectId: string, planId: string) {
+  requestOrigin(request: TestRequest) {
+    const cycleId = request.planExecution?.cycleId;
+    if (!cycleId) return undefined;
+    const projectId = request.input.projectId;
+    const row = this.store.db.prepare(`SELECT c.plan_id AS planId, c.data FROM test_cycles c
+      JOIN test_plans p ON p.id=c.plan_id WHERE c.id=? AND p.project_id=?`).get(cycleId, projectId);
+    if (!row) return undefined;
+    const planId = String(row.planId), cycle = read<TestCycle>(row);
+    const plan = this.plan(projectId, planId, cycle.revision);
+    const matches = this.store.db.prepare(`SELECT DISTINCT check_id FROM test_cycle_results
+      WHERE cycle_id=? AND json_extract(data,'$.kind')='request' AND json_extract(data,'$.requestId')=?`).all(cycleId, request.id);
+    const ids = new Set(matches.map(item => String(item.check_id)));
+    const checks = (cycle.checks ?? plan.checks).filter(check => ids.has(check.id)).map(check => ({
+      id: check.id, title: check.title,
+      configuration: plan.configurations.find(config => config.id === check.configurationId)?.name,
+    }));
+    return { planId, planName: plan.name, cycleId, cycleName: cycle.name, checks };
+  }
+
+  cycles(projectId: string, planId: string, health = false) {
     this.plan(projectId, planId);
-    return this.store.db.prepare("SELECT json_remove(data,'$.resolution','$.checks') AS data FROM test_cycles WHERE plan_id=? ORDER BY rowid DESC").all(planId)
+    const cycles = this.store.db.prepare("SELECT json_remove(data,'$.resolution','$.checks') AS data FROM test_cycles WHERE plan_id=? ORDER BY rowid DESC").all(planId)
       .map(row => read<Omit<TestCycle, 'resolution' | 'checks'>>(row));
+    if (!health) return cycles;
+    return cycles.map(cycle => {
+      const { counts, conclusion } = this.summary(projectId, planId, cycle.id);
+      return { ...cycle, counts, conclusion, reports: this.cycleReports(cycle.id) };
+    });
   }
 
   scanRegressionCandidate(projectId: string, planId: string, commit: string) {
     return this.store.transaction(() => {
       const plan = this.plan(projectId, planId);
       if (plan.kind !== 'regression') throw new CloudError(403, 'Candidate scans are available for regression plans');
-      const project = this.store.project(projectId);
+      const project = this.store.activeProject(projectId);
       const ready = this.store.catalogs(projectId).find(catalog => catalog.status === 'ready'
         && catalog.commit === commit && catalog.configRevision === project.configRevision
         && (!plan.branch || catalog.branch === plan.branch));
@@ -178,6 +202,7 @@ export class TestPlanStore {
   createCycle(projectId: string, planId: string, input: unknown, actor: string, key: string, ci = false) {
     const value = cycleInputSchema.parse(input);
     return this.command(actor, `${projectId}:plan:${planId}:cycle`, key, value, () => {
+      this.store.activeProject(projectId);
       const plan = this.plan(projectId, planId, value.revision);
       if (ci && plan.kind !== 'regression') throw new CloudError(403, 'CI can trigger regression plans');
       if (value.scope === 'catalog' && !plan.branch) throw new CloudError(400, 'Bind a plan branch to run its full catalog');
@@ -241,7 +266,7 @@ export class TestPlanStore {
       const carried = value.carryFrom ? this.carry(projectId, plan, cycle, value.carryFrom, actor) : new Set<string>();
       if (value.execute) {
         const ids = resolution.filter(item => item.selection && !carried.has(item.id)).map(item => item.id);
-        this.queueChecks(projectId, plan, cycle, actor, ids);
+        this.queueChecks(projectId, plan, cycle, actor, ids, ci);
       }
       return cycle;
     });
@@ -250,9 +275,10 @@ export class TestPlanStore {
   execute(projectId: string, planId: string, cycleId: string, input: unknown, actor: string, key: string, ci = false) {
     const value = planExecutionSchema.parse(input);
     return this.command(actor, `${projectId}:${planId}:${cycleId}:execute`, key, value, () => {
+      this.store.activeProject(projectId);
       const cycle = this.cycle(projectId, planId, cycleId);
       if (ci && cycle.author !== actor) throw new CloudError(403, 'Cycle outside CI scope');
-      return this.queueChecks(projectId, this.plan(projectId, planId, cycle.revision), cycle, actor, value.checkIds);
+      return this.queueChecks(projectId, this.plan(projectId, planId, cycle.revision), cycle, actor, value.checkIds, ci);
     });
   }
 
@@ -357,26 +383,40 @@ export class TestPlanStore {
     return report;
   }
 
-  listReports(projectId?: string, offset = 0, planId?: string) {
-    const rows = this.store.db.prepare(`SELECT r.id,p.project_id AS projectId,
+  cycleReports(cycleId: string) {
+    return this.store.db.prepare(`SELECT id, json_extract(data,'$.createdAt') AS createdAt
+      FROM test_plan_reports WHERE cycle_id=? ORDER BY rowid DESC`).all(cycleId)
+      .map(row => ({ id: String(row.id), createdAt: Number(row.createdAt) }));
+  }
+
+  listReports(projectId?: string, offset = 0, planId?: string, filter: {
+    conclusion?: CycleSummary['conclusion']; review?: PlanReview['decision'] | 'pending'; since?: number; until?: number;
+  } = {}) {
+    const rows = this.store.db.prepare(`WITH published AS (SELECT r.id,p.project_id AS projectId, p.id AS planId, r.rowid AS position,
       json_extract(projects.data,'$.name') AS projectName,
       json_extract(r.data,'$.summary.plan.name') AS planName,json_extract(r.data,'$.summary.cycle.name') AS cycleName,
       json_extract(r.data,'$.summary.conclusion') AS conclusion,json_extract(r.data,'$.summary.counts') AS counts,
       json_extract(r.data,'$.summary.cycle.candidates') AS candidates,
-      json_extract(r.data,'$.createdAt') AS createdAt
+      json_extract(r.data,'$.createdAt') AS createdAt,
+      coalesce((SELECT json_extract(v.data,'$.decision') FROM test_plan_reviews v WHERE v.report_id=r.id ORDER BY v.seq DESC LIMIT 1),'pending') AS review
       FROM test_plan_reports r JOIN test_cycles c ON r.cycle_id=c.id JOIN test_plans p ON p.id=c.plan_id
       JOIN projects ON projects.id=p.project_id
-      WHERE (? IS NULL OR p.project_id=?) AND (? IS NULL OR p.id=?) ORDER BY r.rowid DESC LIMIT 26 OFFSET ?`)
-      .all(projectId ?? null, projectId ?? null, planId ?? null, planId ?? null, offset);
+      WHERE (:projectId IS NULL OR p.project_id=:projectId) AND (:planId IS NULL OR p.id=:planId))
+      SELECT * FROM published WHERE (:conclusion IS NULL OR conclusion=:conclusion)
+        AND (:review IS NULL OR review=:review) AND (:since IS NULL OR createdAt>=:since)
+        AND (:until IS NULL OR createdAt<:until) ORDER BY position DESC LIMIT 26 OFFSET :offset`)
+      .all({ projectId: projectId ?? null, planId: planId ?? null, offset, conclusion: filter.conclusion ?? null,
+        review: filter.review ?? null, since: filter.since ?? null, until: filter.until ?? null });
     return { items: rows.slice(0, 25).map(row => ({ id: String(row.id), projectId: String(row.projectId),
       projectName: String(row.projectName),
+      planId: String(row.planId), review: row.review as PlanReview['decision'] | 'pending',
       planName: String(row.planName), cycleName: String(row.cycleName), conclusion: row.conclusion as CycleSummary['conclusion'],
       counts: JSON.parse(String(row.counts)) as CycleSummary['counts'],
       builds: (JSON.parse(String(row.candidates)) as Candidate[]).map(candidate => candidate.build),
       createdAt: Number(row.createdAt) })), hasMore: rows.length > 25 };
   }
 
-  private queueChecks(projectId: string, plan: PlanRevision, cycle: TestCycle, actor: string, ids?: string[]) {
+  private queueChecks(projectId: string, plan: PlanRevision, cycle: TestCycle, actor: string, ids?: string[], ci = false) {
     if (ids) unique(ids, 'check ID');
     const resolved = new Map(cycle.resolution.map(entry => [entry.id, entry.selection]));
     const checks = cycle.checks ?? plan.checks;
@@ -402,7 +442,7 @@ export class TestPlanStore {
         catalogs.set(catalogId, catalog);
         requestId = this.store.submitProject({ projectId, mode: 'case', ...selection,
           commit: candidate.commit, catalogId, scenario: configuration.scenario }, actor,
-        `plan:${identifier()}`, { cycleId: cycle.id, platform: configuration.platform, groupId: groups.get(configuration.id)! }, catalog).id;
+        `plan:${identifier()}`, { cycleId: cycle.id, platform: configuration.platform, groupId: groups.get(configuration.id)! }, catalog, ci ? 'ci' : 'manual').id;
         submissions.set(key, requestId);
       }
       this.append(cycle.id, check.id, { kind: 'request', requestId, author: actor, at: this.store.now() });

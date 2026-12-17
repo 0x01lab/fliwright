@@ -94,8 +94,8 @@ function PairingControls({ workers }: { workers?: ExecutionWorker[] }) {
     finally { setBusy(false); }
   }
   return <>
-    <Button variant="ghost" onClick={() => { setError(''); setPanel('history'); }}><History />配对记录</Button>
-    <Button onClick={() => { setError(''); setPanel('wizard'); }}><Plus />{enrollment ? '继续配对' : '添加 Worker 主机'}</Button>
+    <Button variant="ghost" title="配对记录" onClick={() => { setError(''); setPanel('history'); }}><History /><span className="@max-md:sr-only">配对记录</span></Button>
+    <Button title={enrollment ? '继续配对' : '添加 Worker 主机'} onClick={() => { setError(''); setPanel('wizard'); }}><Plus /><span className="@max-sm:sr-only">{enrollment ? '继续配对' : '添加 Worker 主机'}</span></Button>
     {panel && <CloudDialog title={confirm ? '确认撤销' : panel === 'history' ? '配对记录' : '添加 Worker 主机'} onClose={close} busy={busy}>
       <div className="grid min-w-0 gap-5 p-5">
         {error && <p className="text-destructive" role="alert">{error}</p>}

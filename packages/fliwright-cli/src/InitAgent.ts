@@ -4,13 +4,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliError } from './CommandRegistry.js';
 
-const skillNames = ['fliwright-cli-workflows', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules'];
+const skillNames = ['fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules'];
 const start = '<!-- fliwright:start -->';
 const end = '<!-- fliwright:end -->';
 const instructions = `${start}
 ## Fliwright Flutter automation
 
 - Read .agents/skills/fliwright-cli-workflows/SKILL.md for CLI workflows; read fliwright-agent-memory when exploring or operating the app and reusing UI discoveries; read write-fliwright-tests for tests/scripts and write-fliwright-mock-rules for HTTP mock files.
+- Use fliwright-exploration to inspect source, navigate the app, and record screenshots and progress with explore notebook.
 - Run the project-local CLI from this Flutter project root: pnpm exec fliwright or npx --no-install fliwright.
 - Discover commands with schema --json and schema <command.path> --json before calling them. Prefer --json; check exit code, ok and command-specific readiness/partial results, including data on failure.
 - Start the bridge entrypoint test_driver/fliwright_app.dart. Repeated exploration uses session open and explicit --session; close sessions when finished. Inspect snapshots before interacting and open screenshot files returned at data.path.

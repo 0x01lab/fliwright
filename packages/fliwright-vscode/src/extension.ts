@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { FliwrightFlowDocument, FormAnalyzeResult, FormFillResult, RecordingCheckpointCandidate } from '@fliwright/core';
 import { resolveProjectConfig } from '@fliwright/cli';
+import { TestCatalogCollector } from './testing/TestCatalogCollector.js';
 import type { RetainedRunApp } from '@fliwright/cli/run';
 import {
   resolveFliwrightRuntimeRoot,
@@ -22,7 +23,7 @@ import {
   explicitEndpointSource,
   writeWorkspaceVmServiceUrl,
 } from '@fliwright/core';
-import { getWorkspaceRoot, loadConfig, loadTestRunStrategy, loadWorkspaceConfig, resolveWorkspacePath } from './config.js';
+import { getWorkspaceRoot, loadConfig, platformRunStrategy, loadWorkspaceConfig, resolveWorkspacePath } from './config.js';
 import { invalidateWorkspaceProjectConfig } from './WorkspaceProjectConfig.js';
 import { registerSupportSettingsView, showMissingSupportSetting } from './support/SupportSettingsView.js';
 import { FlowFileService } from './flows/FlowFileService.js';
@@ -132,7 +133,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // gets its second arg (loadIndex tolerates a missing index.json).
   let runsRoot: string | undefined;
   const statusStore = new TestStatusStore(() => runsRoot ?? '');
-  const testsTree = new TestsTreeProvider(testDiscoveryService, statusStore, undefined,
+  const testCatalog = new TestCatalogCollector();
+  const testsTree = new TestsTreeProvider(testDiscoveryService, statusStore, testCatalog,
     message => output.appendLine(`[Fliwright] ${message}`));
   context.subscriptions.push(testsTree, watchTestCollection(testsTree, () => runsRoot));
   const initializeRunsRoot = async () => {
@@ -1706,17 +1708,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         const vmServiceUrl = attachedApp?.url;
         const deviceId = vmServiceUrl === undefined ? undefined : [...debugOutputs.values()]
           .map(debugOutput => debugOutput.deviceIdForUrl(vmServiceUrl)).find(id => id !== undefined);
-        const strategy = opts.recordAfter
-          ? { start: 'attach', finish: 'keep-alive', homeRoute: '/' } as const
-          : loadTestRunStrategy(root, deviceId);
-        if (strategy.start === 'build-install') await stopRetainedTestApp();
-        const runId = `${runArtifactStore.generateBaseRunId()}-${randomUUID()}`;
         const abortController = new AbortController();
+        runningAbortController = abortController;
+        let strategy: import('./runner/TestRunner.js').TestRunStrategy;
+        try {
+          const selection = opts.recordAfter ? undefined : await testCatalog.runSelection(root.fsPath,
+            { testPattern: relPath, testName: opts.testNamePattern }, abortController.signal);
+          if (opts.recordAfter) strategy = { start: 'attach', finish: 'keep-alive', homeRoute: '/' };
+          else if (selection?.runnable) strategy = await platformRunStrategy(root, selection.platform, vmServiceUrl, abortController.signal, deviceId);
+          else strategy = { start: 'fixture' };
+          abortController.signal.throwIfAborted();
+          if (strategy.start === 'build-install') await stopRetainedTestApp();
+        } catch (error) {
+          runningAbortController = undefined;
+          throw error;
+        }
+        const runId = `${runArtifactStore.generateBaseRunId()}-${randomUUID()}`;
         const liveRun = opts.workspace || file && opts.showLive ? new LiveTestRun(runsRoot, runId, {
           workspace: root, file, name: file ? node?.label ?? path.basename(file.fsPath) : 'Workspace tests',
           pattern: opts.testNamePattern, recordingOff: recordingMode === 'off',
         }, abortController) : undefined;
-        runningAbortController = abortController;
 
         let retainedVm: string | undefined;
         const previousSessionState = session.setRunning(opts.workspace ? 'workspace tests' : file?.fsPath ?? 'tests');

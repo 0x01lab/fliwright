@@ -12,6 +12,18 @@ struct CanvasAssets {
     var frames: [String: CGRect] = [:]
     var resolve: (String) -> CanvasImage? = { _ in nil }
 
+    static func project() -> Self {
+        CanvasAssets { reference in
+            let file = URL(fileURLWithPath: reference)
+            guard reference.hasPrefix("/"), file.path == file.resolvingSymlinksInPath().path,
+                  file.lastPathComponent.range(of: #"^observation-[0-9a-f]{64}\.png$"#, options: .regularExpression) != nil,
+                  let provider = CGDataProvider(url: file as CFURL),
+                  let image = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true,
+                                      intent: .defaultIntent) else { return nil }
+            return CanvasImage(image: image)
+        }
+    }
+
     static func offline(bundle: Bundle = .main) throws -> Self {
         let pages = try OfflineMap.load(bundle: bundle).snapshot.surfaces
         guard let url = bundle.url(forResource: "StoreCatalog", withExtension: "png"),

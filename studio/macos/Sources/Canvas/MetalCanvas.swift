@@ -95,9 +95,7 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
         case .focusSelection:
             guard let scene, let selection, selection.isValid(in: scene.snapshot),
                   bounds.width > 48, bounds.height > 180 else { return }
-            let rect = selection.ids.reduce(CGRect.null) { result, id in
-                result.union(scene.nodes[id]?.bounds ?? scene.edges[id]?.bounds ?? .null)
-            }
+            let rect = scene.bounds(for: selection)
             guard !rect.isEmpty else { return }
             camera.fit(rect, maximumZoom: 4)
             changed(user: true)
@@ -112,10 +110,17 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
         hotspots = []
         needsDisplay = true
         onEvent?(.viewport(camera.viewport, userInitiated: user))
-        guard let selection, selection.kind == .surface, let id = selection.ids.first,
-              let node = scene?.nodes[id] else { onEvent?(.anchor(nil)); return }
-        let rect = node.bounds.applying(camera.transform)
+        guard let selection, let id = selection.ids.first, let scene else {
+            onEvent?(.anchor(nil))
+            return
+        }
+        let rect = scene.bounds(for: selection).applying(camera.transform)
         onEvent?(.anchor(SelectionAnchor(id: id, rect: rect, isVisible: bounds.intersects(rect))))
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -123,7 +128,7 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
               scene.snapshot.revision == selection.revision, let drawable = currentDrawable else { return }
         let rendered = renderer.render(to: drawable.texture, layout: scene, camera: camera, selection: selection,
                                        box: box, layer: interaction, selectedTargetID: selectedTargetID,
-                                       drawable: drawable) { [weak self] in
+                                       drawable: drawable, light: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua) { [weak self] in
             self?.needsDisplay = true
         }
         hotspots = rendered == nil ? [] : renderer.regions
@@ -173,6 +178,9 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // AppKit can also deliver title bar drags to the full-size canvas underneath.
+        // Choose the owner on mouse-down so a pan can continue across the toolbar.
+        if let window, !window.contentLayoutRect.contains(event.locationInWindow) { return }
         window?.makeFirstResponder(self)
         let point = location(event)
         origin = point
