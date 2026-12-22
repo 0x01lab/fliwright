@@ -7,6 +7,8 @@ export type CatalogScanRecord = CatalogScan & {
   queue?: { reason: CatalogScanQueueReason; workerIds: string[] };
 };
 
+export type ScanActivity = { observedAt: number; scans: CatalogScanRecord[] };
+
 export type WorkerServiceSummary = NonNullable<ExecutionWorker['service']> & {
   process: Pick<WorkerServiceReport, 'pid' | 'nodeVersion' | 'startedAt' | 'uptimeMs' | 'rssBytes' | 'eventLoopLagMs' | 'components'>;
 };

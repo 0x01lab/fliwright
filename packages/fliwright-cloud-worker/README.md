@@ -5,6 +5,8 @@
 
 ## 启动
 
+Apple Silicon Mac 上登录桌面后，在 Cloud 的「Worker 主机 → 添加 Worker 主机」输入主机 ID，复制命令到终端执行。命令使用同版本的 `@fliwright/cli` 安装、配对和启动后台服务，含一次性配对码，请勿分享。已配对的主机可用 `npx --yes @fliwright/cli@0.1.2 worker start` 恢复。
+
 需要 Node.js 26+。执行器支持 macOS/Unix 进程组；iOS 需要 macOS、Xcode 和对应 runtime，Android 需要 Android SDK。执行 Flutter 测试还需要 Flutter、仓库访问凭据和专用可重置设备。
 
 仓库开发环境：
@@ -19,7 +21,7 @@ node packages/fliwright-cloud-worker/dist/main.js run /PRIVATE/PATH/worker.json
 部署到另一台电脑时，先构建，再导出仅含生产依赖的独立目录：
 
 ```sh
-pnpm --filter @fliwright/cloud-worker deploy --legacy --prod /NEW/worker-runtime
+pnpm cloud:deploy-worker /NEW/worker-runtime
 ```
 
 将整个目录复制到设备电脑，配置环境变量与设备工具后运行：
@@ -29,7 +31,7 @@ export PATH="/PATH/worker-runtime:$PATH"
 fliwright-worker run /PRIVATE/PATH/worker.json
 ```
 
-运行目录内含 `fliwright-worker` 启动器；将运行目录加入 `PATH` 后，配对和 Worker 子命令都可直接使用。也可通过安装包提供的同名 bin 启动。当前包仍为私有 workspace 包，尚未发布 npm；不要直接使用 `npm install -g @fliwright/cloud-worker` 作为已可用的安装流程。
+运行目录内含 `fliwright-worker` 启动器；将运行目录加入 `PATH` 后，配对和 Worker 子命令都可直接使用。也可通过安装包提供的同名 bin 启动。
 
 ## 配置和命令
 
@@ -37,7 +39,7 @@ Worker 根据 `serverUrl` 主动建立 `/api/worker/connect` WebSocket 连接（
 
 Server 每 10 秒发送 WebSocket ping 保活，执行租约仍以默认 5 秒的执行心跳续租；设备在启动、WS 重连及本机状态变化时立即扫描上报，每 30 秒校准和续期。Android 使用 `adb track-devices`，iOS 真机使用 `xcdevice observe --both`，iOS 模拟器监听状态文件变化；事件合并 150ms，扫描和上报串行进行。原生监听失败会重试，周期扫描保留工具诊断；退出时停止监听进程。空闲连接断开后指数退避重连（上限约 30 秒并带抖动），不重放结果未知的请求；鉴权拒绝停止重连。执行中断线会终止所拥有的进程并保留槽位锁，需要显式 `recover`，重连不代表恢复设备租约。扫描断线也会中止，未完成扫描由原有租约过期处理。
 
-管理员在 Cloud 的「添加 Worker 主机」向导生成一次性配对码后，复制「配对并启动命令」到目标主机终端运行，即可完成配对并启动服务。配对码十分钟内有效。向导通过 `npx --yes @fliwright/cloud-worker` 运行 npm 发布版本，目标主机需要 Node.js 26+ 和 npm。命令使用 `--code` 传入一次性配对码，`--start` 在配对成功后启动服务。如需手动配对，可运行：
+向导生成的「安装并启动命令」通过标准输入传入十分钟内有效的一次性配对码。终端历史可能保留完整命令，请在可信主机执行。如需手动配对，可运行：
 
 ```sh
 fliwright-worker pair https://cloud.example.com /PRIVATE/PATH/cloud-worker
@@ -57,7 +59,7 @@ CLI 会在终端安全地提示输入配对码，并在新建的私有目录中�
 
 所有命令均从环境变量读取凭据。`discover` 配置见 `deploy/discovery.example.json`，可选 `deviceTools: { adb, emulator, xcrun }` 指定扫描工具路径。扫描包含 iOS/Android 真机与模拟器，不自动启动或擦除设备。
 
-最小配对配置可直接用于 `run`。工作目录默认是配置文件旁的 `runtime/`，每个槽位的生成配置、锁和 spool 位于 `runtime/slots/<slotId>/`。网页修改应用范围无需重启 Worker；取消纳管或禁用设备会停止对应执行器。已有纳管设备缺少槽位时，同步会自动补齐。默认的 iOS 模拟器重置依次执行 shutdown、boot 和 bootstatus，并保留设备数据。每次提交的测试计划按配置分组，同组用例在同一台模拟器上依次运行，首条用例前重启一次，逐条清理 App 和所属进程。Worker 或设备槽位发生切换后会重新确认设备状态并重置。独立任务在执行前后重置设备，真机及其他平台使用主机配置的 `resetCommands`。显式设备配置仍用于自定义执行及 `recover` / `retry-uploads`；恢复自动槽位时将其生成的 `worker.json` 传给 `recover`。隔离槽位和保留的锁不会被自动清除或重放。原生设备不得被多个槽位占用。
+最小配对配置可直接用于 `run`。工作目录默认是配置文件旁的 `runtime/`，每个槽位的生成配置、锁和 spool 位于 `runtime/slots/<slotId>/`。网页修改应用范围无需重启 Worker；取消纳管或禁用设备会停止对应执行器。已有纳管设备缺少槽位时，同步会自动补齐。默认的 iOS 模拟器重置依次执行 shutdown、boot 和 bootstatus，并保留设备数据。每次提交的测试计划按配置分组，同组用例在同一台模拟器上依次运行，首条用例前重启一次，逐条清理 App 和所属进程。默认 iOS 模拟器上，首条用例通过 Flutter 构建并安装 App。同一组连续执行且构建参数一致时，后续用例用 simctl 直接启动该安装，每次重新校验 VM 进程和 Bridge。断言失败不影响复用。安装变化或无法确认时恢复 Flutter 构建，清理失败时隔离槽位。Worker 或设备槽位发生切换后会重新确认设备状态并重置。独立任务在执行前后重置设备，真机及其他平台使用主机配置的 `resetCommands`。显式设备配置仍用于自定义执行及 `recover` / `retry-uploads`；恢复自动槽位时将其生成的 `worker.json` 传给 `recover`。隔离槽位和保留的锁不会被自动清除或重放。原生设备不得被多个槽位占用。
 
 `run` 启动独立的仓库目录扫描控制循环。项目绑定后，该主机可以扫描对应仓库，扫描无需设备槽位。只有该 Worker 的只读凭据映射可用时，才在 `repositoryCredentialHomes` 中加入引用，例如 `{ "gitlab-readonly": "/private/worker/git-home" }`。目录收集器使用临时最小环境、独立进程组、固定 SHA、无 hook 的 checkout、5 分钟超时和 4 MiB 输出上限；测试模块顶层代码仍属于可信仓库代码，会在此隔离进程内导入。扫描器不接收 Cloud bearer token 或设备地址。`discover` 是明确的仅设备发现模式，不扫描或执行任务。
 
@@ -83,6 +85,8 @@ node scripts/pack-local-packages.mjs /NEW/local-build-bundle
 ```
 
 Worker 主机需要 npm 和 npm registry 访问。扫描安装时先校验 tarball 摘要，再在 checkout 内建立独立的临时安装目录。本地包和传递引用统一指向这批 tarball，应用的其他生产和开发依赖从 registry 安装，生命周期脚本禁用。原始 `package.json` 和 `pnpm-workspace.yaml` 保留。第三方下载缓存在 bundle 旁的 `npm-cache/`，中断后可复用已完成下载。该安装命令要求 checkout 尚无 `node_modules`，应代替普通的 Node 依赖安装步骤。执行复用扫描时安装的依赖。包更新时生成新的 bundle，更新 Cloud 安装命令并重新扫描。
+
+iOS 项目使用 Flutter Swift Package Manager 时，扫描器会在收集目录前清理指向 checkout 外部的符号链接，包括指向全局 Pub 缓存的插件链接。请保留 `flutter run` 的依赖解析步骤，让 Flutter 在启动时重新生成插件链接。仅在扫描阶段执行 `flutter pub get` 并在启动参数中设置 `--no-pub`，可能导致 Xcode 找不到插件。
 
 ## 生命周期与常驻运行
 

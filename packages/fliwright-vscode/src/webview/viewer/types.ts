@@ -65,6 +65,7 @@ export interface SerializableRun {
 
 /** Extension -> webview. */
 export type ViewerInbound =
+  | { type: 'activity'; label?: string }
   | { type: 'run'; run: SerializableRun }
   | { type: 'reportState'; generating: boolean }
   | { type: 'snapshot'; path: string; evidenceId: string; data: unknown | null };

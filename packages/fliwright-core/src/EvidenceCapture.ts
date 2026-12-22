@@ -1,10 +1,12 @@
 export type EvidenceChannel = 'screenshot' | 'snapshot' | 'diagnostics';
 export type EvidenceChannelStatus = 'captured' | 'unavailable' | 'timeout' | 'disabled';
 
+type EvidenceSource = (signal: AbortSignal) => Promise<unknown>;
+
 export interface EvidenceCaptureSources {
-  screenshot?: () => Promise<unknown>;
-  snapshot?: () => Promise<unknown>;
-  diagnostics?: () => Promise<unknown>;
+  screenshot?: EvidenceSource;
+  snapshot?: EvidenceSource;
+  diagnostics?: EvidenceSource;
 }
 
 export interface EvidenceChannelResult {
@@ -70,25 +72,26 @@ export class EvidenceCapture {
   }
 }
 
-async function captureChannel(source: () => Promise<unknown>, timeoutMs: number, signal?: AbortSignal): Promise<EvidenceChannelResult> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+async function captureChannel(source: EvidenceSource, timeoutMs: number, parent?: AbortSignal): Promise<EvidenceChannelResult> {
+  const deadline = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, deadline.signal]) : deadline.signal;
+  const timer = setTimeout(() => deadline.abort(new EvidenceTimeoutError()), timeoutMs);
   let abort: (() => void) | undefined;
   try {
     const value = await Promise.race([
-      Promise.resolve().then(source),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new EvidenceTimeoutError()), timeoutMs); }),
+      Promise.resolve().then(() => { signal.throwIfAborted(); return source(signal); }),
       new Promise<never>((_, reject) => {
-        abort = () => reject(signal?.reason ?? new EvidenceTimeoutError());
-        if (signal?.aborted) abort();
-        else signal?.addEventListener('abort', abort, { once: true });
+        abort = () => reject(signal.reason);
+        if (signal.aborted) abort();
+        else signal.addEventListener('abort', abort, { once: true });
       }),
     ]);
     return { status: 'captured', value };
   } catch (error) {
-    return { status: signal?.aborted || error instanceof EvidenceTimeoutError ? 'timeout' : 'unavailable', error };
+    return { status: signal.aborted ? 'timeout' : 'unavailable', error };
   } finally {
     clearTimeout(timer);
-    if (abort) signal?.removeEventListener('abort', abort);
+    if (abort) signal.removeEventListener('abort', abort);
   }
 }
 

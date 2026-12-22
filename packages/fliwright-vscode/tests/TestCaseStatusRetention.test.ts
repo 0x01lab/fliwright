@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { parseVitestJson } from '../src/runner/VitestRunner.js';
+import { parseVitestJson } from '@fliwright/cli/run';
 import { RunArtifactStore } from '../src/testing/RunArtifactStore.js';
 import { TestStatusStore } from '../src/testing/TestStatusStore.js';
 import { TestsTreeProvider } from '../src/views/TestsTreeProvider.js';

@@ -42,6 +42,7 @@ export function createCloudServer(options: CloudServerOptions) {
   const secureFiles = new ProjectSecureFiles(store, join(options.dataRoot, '.project-secure-files.key'));
   reports.reconcile();
   const plans = new TestPlanStore(store, reports);
+  store.onMergeCatalog((catalog, merge) => plans.runMergePlan(catalog, merge));
   const base = createBaseContext({ options, store, reports, plans, secureFiles, publicUrl });
 
   app.addContentTypeParser(

@@ -1,5 +1,14 @@
+import { sharedOperation } from '@fliwright/cli/run';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import * as vscode from 'vscode';
-import type { FliwrightDriver } from '@fliwright/core';
+interface ScreenshotTarget { cwd: string; entry: string; sessionId: string }
+
+async function serverScreenshot(target: ScreenshotTarget, input: {pixelRatio: number; fullPage?: boolean}) {
+  const result = await sharedOperation('app.screenshot', input,
+    { cwd: target.cwd, session:target.sessionId, signal: AbortSignal.timeout(90000), requestId: randomUUID() }, target.entry);
+  return readFile(String(result.path));
+}
 
 export interface ScreenshotPreview {
   dataUri: string;
@@ -8,9 +17,16 @@ export interface ScreenshotPreview {
 }
 
 export class ScreenshotService {
-  async capture(driver: FliwrightDriver, options?: { fullPage?: boolean }): Promise<ScreenshotPreview> {
+  constructor(private readonly screenshot = serverScreenshot) {}
+  async capture(target: ScreenshotTarget, options?: { fullPage?: boolean }): Promise<ScreenshotPreview> {
     // Capture detail at the source so HiDPI previews do not enlarge a 1x bitmap.
-    const bytes = await driver.page.screenshot({ pixelRatio: 3, ...(options?.fullPage ? { fullPage: true } : {}) });
+    const input = { pixelRatio: 3, ...(options?.fullPage ? { fullPage: true } : {}) };
+    const bytes = await this.screenshot(target, input).catch((error: unknown) => {
+      if (!options?.fullPage && error instanceof Error && 'code' in error && error.code === 'DEADLINE_EXCEEDED') {
+        throw new Error('Screenshot timed out. Check whether Flutter is rendering new frames on the device or simulator, then retry.', { cause: error });
+      }
+      throw error;
+    });
     return {
       dataUri: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`,
       mimeType: 'image/png',

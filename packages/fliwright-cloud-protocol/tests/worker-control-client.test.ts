@@ -79,3 +79,24 @@ it('notifies inventory observers when the control connection reopens without rep
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it('signals loss of the active Worker control channel and respects unsubscribe', async () => {
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const { port } = server.address() as { port: number };
+  const client = new WorkerControlClient(`http://127.0.0.1:${port}`, 'synthetic');
+  try {
+    await client.ready();
+    let removedCalled = false;
+    const unsubscribe = client.onDisconnected(() => { removedCalled = true; });
+    unsubscribe();
+    const disconnected = new Promise<void>(resolve => client.onDisconnected(resolve));
+    for (const socket of server.clients) socket.terminate();
+    await disconnected;
+    expect(client.connected).toBe(false);
+    expect(removedCalled).toBe(false);
+  } finally {
+    client.close();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

@@ -5,7 +5,11 @@ struct ReviewChange: Decodable, Identifiable, Sendable {
         let kind, id: String
         let name, action, targetId, surfaceId, toSurfaceId, layout, lifecycle: String?
         let retired: Bool?
+        struct Variant: Decodable { let revision: String }
+        let variants: [Variant]?
         let thumbnailRef: String?
+        let capture: MapCapture?
+        let navigation: MapNavigation?
 
         var label: String { [kind.capitalized, name ?? action ?? toSurfaceId ?? id].joined(separator: " · ") }
     }
@@ -46,6 +50,7 @@ struct ReviewSnapshot: Decodable {
     }
     let version: Version
     let mode: String
+    let localRevision, testRevision, sourceRevision, reviewDirectory: String?
     let contextKey, projectRevision, workingRevision, overlayRevision: String
     let surfaces, transitions: [ReviewChange.Entity]
     let pending: [ReviewChange]
@@ -57,12 +62,19 @@ struct ReviewSnapshot: Decodable {
     }
 
     func matchesCanvas(_ other: Self) -> Bool {
-        matches(other) && surfaces.map(\.thumbnailRef) == other.surfaces.map(\.thumbnailRef)
+        matches(other) && localRevision == other.localRevision && surfaces.map(\.capture) == other.surfaces.map(\.capture) && surfaces.map(\.thumbnailRef) == other.surfaces.map(\.thumbnailRef)
+    }
+
+    // Node realpath returns /private/var while Foundation canonicalizes it to /var.
+    // Only translate this system alias. CanvasAssets still rejects links below it.
+    private func imagePath(_ reference: String?) -> String? {
+        guard let reference, reference.hasPrefix("/private/var/") else { return reference }
+        return String(reference.dropFirst("/private".count))
     }
 
     func source(projectId: String, revision: Int) throws -> ProjectMap {
         let snapshot = MapSnapshot(projectId: projectId, revision: revision,
-            surfaces: surfaces.map { MapSurface(id: $0.id, title: $0.name ?? $0.id, thumbnailRef: $0.thumbnailRef) },
+            surfaces: surfaces.map { MapSurface(id: $0.id, title: $0.name ?? $0.id, thumbnailRef: imagePath($0.thumbnailRef), capture: $0.capture, stale: ["stale", "missing"].contains($0.lifecycle ?? ""), navigation: $0.navigation) },
             transitions: transitions.compactMap { edge in
                 guard let from = edge.surfaceId, let to = edge.toSurfaceId, edge.retired != true else { return nil }
                 return MapTransition(id: edge.id, fromId: from, toId: to)
@@ -75,16 +87,20 @@ struct ReviewSnapshot: Decodable {
 struct ProjectMap: MapSource {
     let snapshot: MapSnapshot
     let changes: [ReviewChange]
+    var notebook: ExplorationNotebook? = nil
 
     func inspect(_ request: InspectorRequest) async throws -> InspectorDetails {
         let selection = request.selection
         guard selection.isValid(in: snapshot) else { throw MapError.invalidSelection }
         let ids = Set(selection.ids)
         let relevant = changes.filter { ids.contains($0.after.id) || ids.contains($0.after.surfaceId ?? "") }
-        return InspectorDetails(request: request, route: nil, state: nil, scenario: nil,
+        let page = notebook?.nodes.first { ids.contains($0.id) }
+        let visits = page?.visits ?? notebook?.edges.filter { ids.contains($0.id) }
+            .flatMap { $0.evidence.flatMap { [$0.from, $0.to] } } ?? []
+        return InspectorDetails(request: request, route: page?.id, state: nil, scenario: notebook?.scenario,
             incoming: snapshot.transitions.filter { ids.contains($0.toId) },
             outgoing: snapshot.transitions.filter { ids.contains($0.fromId) },
-            evidenceRefs: Set(relevant.flatMap(\.evidenceIds)).sorted(), testRefs: [])
+            evidenceRefs: Set(relevant.flatMap(\.evidenceIds) + visits).sorted(), testRefs: [])
     }
 }
 
@@ -117,7 +133,7 @@ struct MapReview: View {
                 }
                 if map.pending.isEmpty {
                     ContentUnavailableView("No pending changes", systemImage: "checkmark.circle",
-                                           description: Text("Observe a page or run Robot in Explore."))
+                                           description: Text("Codex notebooks appear in App Map. This view lists project change proposals."))
                 } else {
                     HSplitView {
                         List(map.pending) { change in row(change, map) }

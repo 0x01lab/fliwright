@@ -1,8 +1,9 @@
+import { writeResource, resourceFiles } from '../session/Resources.js';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { normalizeMockEndpointConfig } from '@fliwright/core';
 import { loadConfig, resolveWorkspacePath } from '../config.js';
-import { jsonErrorMessage, readJson, writeJson } from '../json.js';
+import { jsonErrorMessage, readJson } from '../json.js';
 import type {
   HttpMethod,
   InvalidFileEntry,
@@ -22,7 +23,7 @@ export class MockConfigService {
     const invalid: InvalidFileEntry[] = [];
     const index = await this.loadIndex(indexUri, invalid);
     const apiRoot = vscode.Uri.joinPath(mockRoot, 'api');
-    const uris = await this.findEndpointFiles(workspaceRoot, config.mockDir);
+    const uris = await resourceFiles(workspaceRoot,'http');
     const indexedFiles = new Set(index?.files.map((file) => normalizeRelative(file)) ?? []);
     const endpoints: MockEndpointEntry[] = [];
 
@@ -63,9 +64,8 @@ export class MockConfigService {
   async createTemplate(workspaceRoot: vscode.Uri, fileName = 'example-api.json'): Promise<vscode.Uri> {
     const config = loadConfig();
     const apiRoot = vscode.Uri.joinPath(resolveWorkspacePath(workspaceRoot, config.mockDir), 'api');
-    await vscode.workspace.fs.createDirectory(apiRoot);
     const uri = vscode.Uri.joinPath(apiRoot, ensureJsonFileName(fileName));
-    await writeJson(uri, {
+    await writeResource(workspaceRoot, uri, {
       version: 1,
       name: 'Example API',
       description: 'Example mock endpoint',
@@ -110,10 +110,6 @@ export class MockConfigService {
     }
   }
 
-  private async findEndpointFiles(workspaceRoot: vscode.Uri, mockDir: string): Promise<vscode.Uri[]> {
-    const relativePattern = `${mockDir.replace(/\\/g, '/')}/api/*.json`;
-    return vscode.workspace.findFiles(new vscode.RelativePattern(workspaceRoot, relativePattern));
-  }
 
   private validateIndex(index: MockIndexFile): void {
     if (index.version !== 1) throw new Error('version must be 1');

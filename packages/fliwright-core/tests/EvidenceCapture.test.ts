@@ -2,6 +2,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { EvidenceCapture } from '../src/index.js';
 
 describe('EvidenceCapture', () => {
+  it('aborts the timed-out source before starting the next channel', async () => {
+    vi.useFakeTimers();
+    try {
+      let screenshotSignal: AbortSignal | undefined;
+      const capture = new EvidenceCapture({ channelTimeoutMs: 50, totalBudgetMs: 150 });
+      const pending = capture.capture('late', {
+        screenshot: signal => { screenshotSignal = signal; return new Promise(() => {}); },
+        snapshot: async signal => [screenshotSignal?.aborted, signal.aborted],
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      expect((await pending).channels.snapshot).toEqual({ status: 'captured', value: [true, false] });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('returns partial evidence immediately on cancellation and clears the remaining channel timers', async () => {
     vi.useFakeTimers();
     try {

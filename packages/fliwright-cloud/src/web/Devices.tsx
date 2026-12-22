@@ -14,6 +14,9 @@ import type {
 import { api } from './data.js';
 import { InvalidationStream, useResource } from './query.js';
 import { PageBreadcrumb } from './PageBreadcrumb.js';
+import { useAlertOffset } from './WorkspaceAlerts.js';
+import { StatusSlot } from './WorkspaceStatus.js';
+import { Popover } from '@base-ui/react/popover';
 import { WorkspaceSplit } from './WorkspaceSplit.js';
 import { ArrowUpRight, CircleCheck, CirclePause, Clock3, Monitor, Play, RotateCcw, Save, Smartphone, TriangleAlert, Wifi, WifiOff } from 'lucide-react';
 import { Input } from './components/ui/input.js';
@@ -117,6 +120,7 @@ function Readiness({ device, compact = false }: { device: ManagedDevice; compact
 }
 
 export function Devices({ workerIds = [] }: { workerIds?: string[] }) {
+  const alertOffset = useAlertOffset();
   const { data, error } = useResource<ManagedDevice[]>('/api/devices');
   const filters = deviceFilters(useSearch({ strict: false }));
   const navigate = useNavigate();
@@ -295,7 +299,17 @@ export function Devices({ workerIds = [] }: { workerIds?: string[] }) {
           )}
         />
       </div>
-      <footer className="board-status">设备变化自动刷新，每 30 秒校准一次。90 秒未更新后停止分配新任务。</footer>
+      <StatusSlot side="left"><span className="device-refresh">设备变化自动刷新</span></StatusSlot>
+      <StatusSlot side="right">
+        <Popover.Root>
+          <Popover.Trigger>刷新规则</Popover.Trigger>
+          <Popover.Portal><Popover.Positioner side="top" align="end" sideOffset={alertOffset} className="z-40">
+            <Popover.Popup className="max-w-64 rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-md">
+              设备变化自动刷新，每 30 秒校准一次。90 秒未更新后停止分配新任务。
+            </Popover.Popup>
+          </Popover.Positioner></Popover.Portal>
+        </Popover.Root>
+      </StatusSlot>
     </section>
   );
 }

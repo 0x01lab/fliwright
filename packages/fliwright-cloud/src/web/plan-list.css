@@ -166,3 +166,89 @@
   .plan-tabs [role='tablist'] { height: 49px; }
   .plan-editor button, .plan-block button { min-height: 36px; }
 }
+
+.plan-pane, .plan-view:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  background: var(--card);
+  font-size: 12px;
+}
+.plan-view[hidden] { display: none; }
+.plan-bar, .plan-tools, .plan-switch { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.plan-bar { min-height: 41px; flex: none; padding: 6px 12px; gap: 6px 10px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.plan-bar [aria-current='page'] { font-weight: 600; font-size: 14px; }
+.plan-bar select { width: auto; max-width: min(18rem, 72vw); }
+.plan-bar progress { width: clamp(6rem, 14vw, 18rem); height: 6px; border: 0; border-radius: 4px; overflow: hidden; accent-color: var(--primary); }
+.plan-bar progress::-webkit-progress-bar { background: var(--muted); }
+.plan-bar progress::-webkit-progress-value { background: var(--primary); }
+.plan-tools { margin-left: auto; }
+.plan-tools input { width: 12rem; max-width: 100%; }
+.plan-switch { gap: 2px; flex-wrap: nowrap; overflow-x: auto; }
+.plan-switch button { padding-inline: 9px; }
+.plan-switch button[aria-pressed='true'] { background: var(--muted); color: var(--primary); font-weight: 600; }
+.plan-grid { width: 100%; min-width: 42rem; }
+.plan-grid thead { position: sticky; top: 0; z-index: 1; background: var(--background); }
+.plan-grid :is(td, th) { height: 36px; padding: 4px 12px; }
+.plan-grid :is(td, th):nth-child(2) { width: 34%; white-space: normal; overflow-wrap: anywhere; }
+.plan-grid tbody tr { border-color: var(--border); }
+.plan-title, .plan-note { text-align: left; cursor: pointer; }
+.plan-title { font-weight: 500; }
+.plan-note { display: block; max-width: 14rem; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--muted-foreground); }
+.plan-title:hover, .plan-note:hover { color: var(--primary); text-decoration: underline; }
+.plan-builds summary { cursor: pointer; }
+.plan-builds[open] { flex-basis: 100%; }
+.plan-workspace .workspace-panel-header { min-height: 41px; padding: 6px 12px; }
+@media (pointer: coarse) {
+  .plan-bar :is(button, select), .plan-grid button { min-height: 36px; }
+}
+@media (width < 768px) {
+  .plan-tools { margin-left: 0; }
+  .plan-tools input { flex: 1 1 9rem; min-width: 8rem; }
+  .plan-bar { padding-inline: 8px; }
+}
+.plan-heading { gap: 8px 20px; }
+.plan-heading > nav:first-child { min-width: 0; max-width: 45%; }
+.plan-heading [aria-current='page'] { display: block; max-width: min(28vw, 28rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-heading .plan-tools { margin-left: auto; }
+.plan-filters-row { gap: 6px 8px; }
+.plan-filters-row .plan-query + .plan-tools { margin-left: 0; }
+.plan-filters-row input[type='search'] { width: 9.5rem; }
+.plan-filters-row progress { width: clamp(4rem, 7vw, 8rem); }
+.plan-filters-row select[aria-label='测试轮次'] { max-width: 12rem; }
+.plan-bulk { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.plan-bulk > * { flex-shrink: 0; }
+@container (width < 47rem) {
+  .plan-heading { gap: 4px; }
+  .plan-heading > nav:first-child { flex: 1 0 100%; max-width: 100%; }
+  .plan-heading [aria-current='page'] { max-width: 60vw; }
+  .plan-filters-row .plan-switch { flex: 1 0 100%; }
+  .plan-grid :is(td, th):nth-child(2) { width: 10rem; max-width: 10rem; }
+  .plan-grid :is(td, th) { padding-inline: 8px; }
+  .plan-filters-row .plan-tools { margin-left: 0; }
+  .plan-filters-row input[type='search'] { width: 8rem; }
+}
+@media (width < 768px) { .plan-edit { display: none; } }
+.plan-branch-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.plan-branch-tools > span { max-width: 14rem; }
+.plan-filters-row .plan-mobile-filter { display: none; }
+@container (width < 47rem) {
+  .plan-filters-row .plan-mobile-filter { display: inline-flex; }
+  .plan-filters-row[data-expanded='false'] :is(.plan-branch-tools, .plan-query) { display: none; }
+  .plan-filters-row .plan-branch-tools, .plan-filters-row .plan-query { order: 2; flex: 1 0 100%; }
+  .plan-filters-row .plan-branch-tools { flex-wrap: wrap; }
+  .plan-filters-row .plan-query input[type='search'] { flex: 1 1 8rem; width: 8rem; min-width: 8rem; }
+  .plan-case-tools .plan-switch { order: 1; }
+  .plan-filters-row .plan-tools.plan-case-actions { margin-left: auto; }
+  .plan-case-actions svg { display: none; }
+  .plan-case-actions button { padding-inline: 7px; }
+  .plan-execution-tools progress { width: 3rem; }
+  .plan-execution-tools select[aria-label='测试轮次'] { max-width: 7rem; }
+  .plan-execution-tools .plan-builds { order: 3; }
+  .plan-execution-tools[data-expanded='false'] .plan-builds { display: none; }
+}

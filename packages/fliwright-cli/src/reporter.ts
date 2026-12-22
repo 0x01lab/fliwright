@@ -74,6 +74,9 @@ export interface TimelineSummary {
 }
 
 export interface CliRunResult {
+  /** Server cleanup runs after the test artifacts have been saved. */
+  homeReset?: { status: 'succeeded'; method: 'lifecycle.goHome' | 'page.resetToHome' }
+    | { status: 'failed'; code: string; message: string };
   /** Device details captured for this run; absent fields were not observed. */
   device?: import('./DeviceMetadata.js').DeviceMetadata;
   /** Caller-supplied identity of the tested build, preserved with the real run evidence. */

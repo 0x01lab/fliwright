@@ -2,16 +2,16 @@
 
 ## Storage
 
-Store app operation memory under the target Flutter project's:
+From the target app root, resolve the project partition with `resolveFliwrightRuntimeRoot({ projectRoot: resolveFliwrightProjectRoot(process.cwd()) })` from `@fliwright/core`. This honors `FLIWRIGHT_RUNTIME_ROOT`. Use a private directory there for the project.
 
 ```text
-.fliwright/memory/
+<runtimeRoot>/memory/
   index.md
   entries/<memory-id>.json
   drafts/<task-id>.json
 ```
 
-Do not store memory under the Fliwright CLI checkout or the installed Skill. Before the first write, make sure the target project's `.gitignore` excludes `.fliwright/memory/`; append that exact pattern if it is missing, preserving existing rules. Do not commit personal operation history or publish it as a team asset. The Skill installation may be refreshed independently and must not own or delete this directory.
+Keep memory local. Leave project files and `.gitignore` untouched. If earlier entries exist under `.fliwright/memory/`, consult relevant ones when needed and save newly verified facts in the runtime directory. Leave the original files in place.
 
 Use `index.md` only as a compact directory of id, title, aliases, kind, app/platform/locale scope, lifecycle, and relative entry path. The JSON entry is authoritative. If the index is missing or stale, search entries and rebuild the index from readable entries.
 

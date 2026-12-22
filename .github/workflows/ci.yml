@@ -56,12 +56,12 @@ jobs:
         working-directory: packages/fliwright-core
       - run: dart analyze tool
         working-directory: packages/fliwright-core
-      - run: pnpm --filter './packages/*' --filter '!@fliwright/cloud*' -r run build
+      - run: pnpm --filter './packages/*' -r run build
       - run: node --test scripts/tests/*.test.mjs
       - run: pnpm docs:cli:check
-      - run: pnpm --filter './packages/*' --filter '!@fliwright/cloud*' -r run lint
+      - run: pnpm --filter './packages/*' -r run lint
       # Keep package suites from competing for CPU and filesystem budgets.
-      - run: pnpm --workspace-concurrency=1 --filter './packages/*' --filter '!@fliwright/cloud*' -r run test --maxWorkers=2
+      - run: pnpm --workspace-concurrency=1 --filter './packages/*' -r run test --maxWorkers=2
       - run: pnpm plugin:check -- --strict-plugin --skip-cli
       - run: pnpm package:check
       - uses: actions/upload-artifact@v4

@@ -1,10 +1,10 @@
 # 基础测试模板
 
-先选最接近的一种用例结构，再根据真实目标补齐前置状态、操作和断言。每个 Flutter 用例模板都在脚本内显式声明生命周期 hooks；复制其中一个模板即可，不要在同一文件重复注册 hooks。
+先选最接近的一种用例结构，再根据真实目标补齐前置状态、操作和断言。按用例需要补充项目尚未提供的 hooks。
 
 | 需求 | 模板 |
 | --- | --- |
-| 每条 Flutter 用例前回首页，结束后清除全部 HTTP Mock 路由 | [脚本内生命周期](#脚本内生命周期) |
+| 选择起点、重试准备和 Mock 清理方式 | [脚本内生命周期](#脚本内生命周期) |
 | 一个前置状态、一种行为 | [单条业务用例](#单条业务用例) |
 | 相同场景和行为，多个输入，需要 fixtures | [test.for 参数化](#testfor-参数化) |
 | 普通数据逻辑，沿用位置参数风格 | [test.each 参数化](#testeach-参数化) |
@@ -13,41 +13,18 @@
 
 ## 套用前
 
-- Flutter 测试放 `.fliwright/tests/*.test.ts`，从项目 support 导入扩展了 fixtures 的 `test` 和 Fliwright `expect`，相对导入使用 `.js`。下面以 Exio 的 `../support/exio-test.js`、`exio` fixture 和已实现的 `exio.openHome()` 为例；其他 App 使用其实际 support、fixture 和回首页方法。
+- Flutter 测试放 `.fliwright/tests/*.test.ts`，优先使用现有项目 support 导出的 `test` 和 `expect`。下面的 `../support/exio-test.js` 是项目示例。无项目扩展时直接从 `@fliwright/vitest` 导入。
 - 场景名、Key、路由、接口和数据均为示例。确认并替换为真实契约；场景须已在项目配置中注册，包含必要的 Mock、认证和入口状态。配置方式见 [scenarios.md](./scenarios.md)，不要靠复制名称假设环境存在。
 - 保留“前置状态 → 用户操作 → 可见结果 → 必要请求事实”的结构；不要求给每行增加注释。需要命名业务步骤时使用 `flow.step`，不把所有调用机械包装为步骤。
 - 同一个 Flutter app 串行执行。版本、API 签名和收集要求见 [vitest-authoring.md](./vitest-authoring.md)。
 
 ## 脚本内生命周期
 
-在每个 `.fliwright/tests/*.test.ts` 文件中显式写出 `beforeEach` 和 `afterEach`。support 提供项目 fixtures、业务方法与断言，不通过导入自动导航或注册这些 hooks。回首页的实现留在 support，调用显式写在测试脚本中；下面的业务模板已包含这两个 hooks。
+让具名场景在每次尝试和重试前准备可复用状态。先查项目 support、fixture 和已有 hooks。需要从首页点击入口且场景尚未导航时，可在适用的 `test.beforeEach` 中调用项目已有的首页方法，例如 Exio 的 `exio.openHome()`。先确认其登录和就绪条件。冷启动、首次使用、深链和指定起点的用例保留被测入口。
 
-```typescript
-import { test } from '../support/exio-test.js';
+按资源归属安排清理，失败和重试时也要等待清理完成。优先撤销本次用例的临时改动。独占测试路由且要保留编辑器规则时，可在 `test.afterEach` 中执行 `await mock.clearRoutes()`。它会删除所有非编辑器路由。只有独占 App 或项目明确要求全部重置时，才使用 `driver.mock.clearFlutterRoutes()`。它也会清除编辑器规则。场景的 mocks 层和 `applyRuleSet` 同样可能全量重置，要求保留现有规则时先选择隔离的 App。清理调用记录与清理路由是两种操作。
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
-```
-
-写 hooks 前，先检查目标项目 `.fliwright/support/` 中回首页方法的实际实现与调用方，确认它适用于当前认证状态和入口。Exio 的 `ExioRuntime.openHome()` 会使用配置中的 `homeRoute`，尝试 `resetToHome`、关闭业务提示，并通过 `avatarButton` 检查已登录首页；需要时回退到 `goto`。不要用 onboarding 专用的 `returnHome()` 替代通用重置。其他 App 按实际封装替换，不能仅凭方法名复用，也不能假设首页一定是 `/home`。
-
-项目已有适用封装时直接调用，不在脚本中重写 `page.goto(homeRoute)`。缺少封装时，在项目 support 中基于真实路由、弹层处理与就绪条件补充一个明确的方法；调用仍写在每个脚本的 `beforeEach` 中。访客或启动专用用例需要适合其状态的回首页实现，不能使用要求已登录的 helper。
-
-场景先准备认证、Mock 等数据，hooks 调用项目方法回首页，用例随后点击入口或导航到目标页。场景的 ready 条件不得依赖只有测试体才会触发的目标页面状态；能调整的导航基线优先统一为项目首页。
-
-`afterEach` 在用例成功或失败后执行，每次重试也重新执行文件内的 hooks。清理失败应让该 attempt 失败，不捕获后忽略。连接或 fixture 本身不可用时无法保证清理完成，须报告失败。
-
-这里的“全部”是当前 App HTTP Mock store 中的全部活动路由，包括 VS Code 应用的路由；`clearFlutterRoutes()` 同时清理工具侧镜像，不删除磁盘上的 Mock JSON 或场景定义。下一条用例重新应用自身场景。不要换成 `mock.clearRoutes()`，它会保留编辑器路由；也不把 `clearCalls()` 当作规则清理。WebSocket Mock 属于另一套能力，涉及它时另行清理。
-
-需要恢复语言等临时状态时，在清除规则之前完成相关恢复，例如在本文件 `afterEach` 的 `try/finally` 中最后清理 Mock。不要在清理规则后的 cleanup 中执行依赖这些规则的页面操作。`onTestFinished` 不适合访问已释放的 driver/page；细节见 [hooks 规范](./vitest-authoring.md#hooks清理与隔离)。
+依赖规则的临时状态恢复应先于路由清理。清理失败须报告，顺序见 [hooks 规范](./vitest-authoring.md#hooks清理与隔离)。
 
 ## 单条业务用例
 
@@ -55,16 +32,6 @@ test.afterEach(async ({ driver, flow }) => {
 
 ```typescript
 import { test, expect } from '../support/exio-test.js';
-
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
 
 test.scenario('home.logged-in')(
   '[ACCOUNT-001] 点击账户入口后显示当前用户资料',
@@ -90,16 +57,6 @@ test.scenario('home.logged-in')(
 
 ```typescript
 import { test, expect } from '../support/exio-test.js';
-
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
 
 test.scenario('home.logged-in').for([
   { id: 'NAV-001', entryKey: 'home.assetsButton', targetKey: 'assets.page' },
@@ -143,16 +100,6 @@ test.each([
 import { test, expect } from '../support/exio-test.js';
 import type { Page } from '@fliwright/core';
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
 async function openAssets(page: Page): Promise<void> {
   await page.getByKey('home.assetsButton').click();
   await expect(page.getByKey('assets.page'), '资产页面可见').toBeVisible();
@@ -182,16 +129,6 @@ test.scenario('home.assets-empty')('[ASSETS-002] 无余额时显示空状态', a
 ```typescript
 import { test, expect } from '../support/exio-test.js';
 import { expect as valueExpect } from 'vitest';
-
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
 
 test.scenario('preferences.save-success')(
   '[SETTINGS-001] 保存后显示新名称且只提交一次',

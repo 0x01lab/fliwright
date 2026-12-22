@@ -1,28 +1,47 @@
 ---
 name: fliwright-exploration
-description: 由当前 Agent 阅读 Flutter 源码，使用 Fliwright 点击和截图，建立可跨会话续跑的页面地图。适用于探索应用、追踪遗漏入口和复用已验证路径。
+description: 由当前 Agent 从空白地图开始操作 Flutter 应用，通过 Fliwright Server 记录页面、截图和跳转，实时更新 Studio。适用于探索应用、追踪遗漏入口和复用已验证路径。
 ---
 
 # 用当前会话探索应用
 
-先确认用户给定的项目、场景、操作边界和预算。复用 fliwright-cli-workflows 的 session、scenario、app 命令。由当前会话阅读源码、选择动作、查看截图和维护进度。用户指定 Robot 计划、候选授权、策略执行或委托工具时，按 [Robot 流程](robot.md) 执行，保留其授权约束。
+先确认用户给定的项目、场景、操作边界和预算。复用 fliwright-cli-workflows 的 session、scenario、app 命令。由当前会话观察界面、选择动作、查看截图和维护进度。用户指定 Robot 计划、候选授权、策略执行或委托工具时，按 [Robot 流程](robot.md) 执行，保留其授权约束。
+
+页面、跳转、截图和待查分支统一保存在 notebook。需要跨任务复用的业务约束或控件经验时，查阅[项目记忆](../fliwright-agent-memory/SKILL.md)，引用稳定页面位置即可，避免重复保存路径。
 
 ## 从已有进度开始
 
-在目标项目根目录执行命令。使用 `pnpm exec fliwright explore notebook` 管理本地地图。`DIR` 取本机项目工作目录下按版本和场景分开的持久目录，交付时提供准确路径。已有地图先运行 `pnpm exec fliwright explore notebook status --directory "$DIR" --json`，阅读 `map.json` 的注册位置、待查项和最后一次截图。核对当前构建、源码版本、场景与现场画面。新会话重新观察实际起点，写入 `start:true`。若版本或场景变化，另建地图。
+在目标项目根目录执行命令。执行 `pnpm exec fliwright explore notebook list --json`，从共享 Fliwright Server 获取当前项目的 `data.root` 和按更新时间排列的 `data.items`。Studio 提示词指定了 `DIR` 时核对它是该根目录的直接子目录，若不一致，先检查项目和运行目录。未指定时从列表选择或在该根目录下新建独立子目录。每个目录只存一个版本和场景。通过 CLI 写入，勿手改 map.json 或 .fliwright/app-map。交付时提供准确路径。已有地图先运行 `pnpm exec fliwright explore notebook status --directory "$DIR" --json`，从返回结果核对场景、进度、版本和最后一次访问。新会话重新观察实际起点，写入 `start:true`。构建或场景改变时另建地图。
 
-首次使用时从可信项目生成初始清单。
+新图默认直接从空白开始。无需源码、源码清单或白盒授权。指定已获授权的场景名，从 Server 返回的 `data.revision` 取 `REV`，整个任务复用它。
 
 ```sh
-pnpm exec fliwright explore plan --mode whitebox --trust-project --json > "$PLAN"
-pnpm exec fliwright explore notebook init --plan "$PLAN" --scenario "$SCENARIO" --directory "$DIR" --json
+pnpm exec fliwright explore notebook init --scenario "$SCENARIO" --directory "$DIR" --json
+pnpm exec fliwright explore notebook status --directory "$DIR" --json
 ```
 
-从输出取 revision 和 scenario。将 revision 保存到 `REV`。静态页面只是线索。源码中找不到的页面、弹层或内嵌视图，用稳定的 `view:` 名称单独记录。同页分类、排序、空态和滚动位置共用原 location，写不同 title。
+新批次优先使用 `init` 返回的 `data.captureProfile.deviceId`，继续已有批次时读取 `status`。用 `session list --json` 匹配设备，没有对应会话时用 `session open --device-id "$DEVICE_ID" --json`。项目首次选择设备可执行 `explore notebook device --device-id "$DEVICE_ID" --json`。保留原图旁的 `.capture.json`，截图与项目设备、视口或显示设置不一致时暂停并恢复匹配环境。
+
+每步操作前检查 `data.state`。只在 `running` 时操作 App。`paused` 时停止操作，间隔数秒查询状态，恢复后重新核对界面再继续。`stopped` 或 `completed` 时结束本轮，不自动新建任务。Studio 的暂停和停止由 Server 在记录边界执行，已经发出的设备动作可能完成。若当前记录被拒绝，保留现场，恢复后重新观察，避免重复点击。
+
+使用界面提供的稳定路由，无法确认路由时用 `view:` 加稳定的业务名。同页分类、排序、空态和滚动位置共用原 location，写不同 title。
+
+## 逐页分析导航层级
+
+**每次进入、切换或返回页面后，必须先分析当前画面，再提交 `visit` 并决定下一步。** 结合截图、控件快照、可见路由和刚才的操作，逐项判断：
+
+1. **页面用途与身份**。根据标题、主体内容和主要操作，判断当前是独立页面、页内 Tab、弹层，还是已有页面的状态变化。仅筛选、排序、滚动或数据变化时复用原 `location`，用 `title` 描述当前状态。
+2. **导航层级与归属**。主导航中的所有 Tab（含首页或默认选中的 Tab）同级，按界面显示顺序排列，各自的子页面向右展开。若实际观察到闪屏等启动入口，记录其截图及进入主导航的真实过程。直接从主导航开始时，所有 Tab 并列在第一层，无需补造入口或把首页设为父页。先逐一访问授权范围内的主导航入口，再深入各分支。续探时核对已有地图和 Tab 归属。
+3. **跳转关系**。对比操作前后的主导航选中项、页内选中项、页面内容和返回入口，区分切换主 Tab、切换页内视图、进入子页面和返回。跨模块跳转、返回或恢复 Tab 时复用已识别页面的 `location`，保留实际访问顺序。若点击某个 Tab 后出现登录页或弹层，只记录实际到达的界面，目标 Tab 仍待验证。
+4. **后续入口**。检查可见的按钮、列表项、页内 Tab 和返回路径，对照已访问页面与 `pending`，用 `discover` 登记本轮暂未进入的有效分支。遇到自定义导航或归属不明确时，在 `issue` 中写明观察结果和待核实点，通过切换或返回复核，避免仅凭访问顺序推断父子关系。
+
+使用 `app screenshot` 的原始视口 PNG，保留主导航选中位置和导航项总数。长截图、裁剪或重新编码的图片可能丢失这些信息。探索完主导航后，用 `explore notebook graph` 核对节点的 `navigation` 信息，检查启动入口证据、所有 Tab 的同级关系、顺序及子页面归属是否符合实际观察。
 
 ## 观察和记录
 
-用 `session open` 并指定目标构建，复用 `--session`，应用已授权的具名场景。用 `app snapshot` 和 `app screenshot --output` 获取并查看现场。沿路由和调用方阅读源码，找出入口、前置条件和副作用。用 `app interact tap --key`、`--text` 或当前快照的 `--ref` 操作，滚动用 `app interact drag`。每步检查返回结果和新画面。不要凭坐标猜测、重试结果不明的写入或越过授权。需要恢复已知起点时单独记录恢复动作。不能把直接跳路由当成入口已验证。
+先执行 `session list --json`，按设备、应用和活动任务确认目标。CLI、VS Code 和 Studio 共用本机 Fliwright Server，`session open` 可能返回已有会话。用 `--session` 固定已核实的会话，应用已授权的具名场景。用 `app snapshot` 和 `app screenshot --output` 获取并查看现场。从当前控件、页面提示和已验证路径判断入口、前置条件和副作用。用 `app interact tap --key`、`--text` 或当前快照的 `--ref` 操作，滚动用 `app interact drag`。每步检查返回结果和新画面。不要凭坐标猜测、重试结果不明的写入或越过授权。需要恢复已知起点时单独记录恢复动作。不能把直接跳路由当成入口已验证。
+
+从当前起点和 `status` 的 `pending` 中按用户选择的范围和优先级探索。发现暂不进入的分支，用 `pnpm exec fliwright explore notebook discover --directory "$DIR" --revision "$REV" --scenario "$SCENARIO" --location "$LOCATION" --json` 登记。操作前执行 `pnpm exec fliwright explore notebook focus --directory "$DIR" --revision "$REV" --scenario "$SCENARIO" --location "$LOCATION" --json` 通知 Studio，目标使用稳定 location，首次 focus 会自动发现节点。确认 focus 成功再执行动作。耗时超过两分钟时续报。visit 或 block 自动结束活动，暂停、放弃或结束时省略 `--location` 执行 focus 清除。focus 不代表已访问。
 
 每次看到新画面或回到分叉点就记一条。示例中的 JSON 通过 `pnpm exec fliwright explore notebook visit --directory "$DIR" --input - --json` 从标准输入逐条传入，每次调用传入一个对象，替换为当前版本、场景和实际证据。
 
@@ -33,7 +52,11 @@ pnpm exec fliwright explore notebook init --plan "$PLAN" --scenario "$SCENARIO" 
 
 `from` 必须是上一条记录的 id。`issue` 记录错误态、内容缺失或待验证项。`pnpm exec fliwright explore notebook path --directory "$DIR" --id v2 --json` 返回从该次起点到选中画面的真实顺序，包含回退和恢复。保存稳定选择器，避免持久化现场 ref、地址、凭据或个人数据。用 `pnpm exec fliwright explore notebook block --directory "$DIR" --revision "$REV" --scenario "$SCENARIO" --locations /profile --reason 需登录 --json` 标明已核实的阻塞。后续真实访问会解除阻塞。
 
-优先走未探索分支，沿调用方反查遗漏页面。记录截图、操作、失败和成本，直到预算用完或可走分支耗尽。关闭自己的 session，报告静态候选、实际到达、内嵌页、内容异常、未验证项和地图位置。
+优先走未探索分支，沿调用方反查遗漏页面。记录截图、操作、失败和成本，直到预算用完或可走分支耗尽。只关闭本次新建且无人共用的 session，保留共享服务，报告静态候选、实际到达、内嵌页、内容异常、未验证项和地图位置。
+
+每次 `visit` 把观察和 PNG 一并提交，Server 生成 `node.captured`，仅有实际跳转证据时生成 `edge.confirmed`。单独执行 tap 或 screenshot 不会写入地图。用 `pnpm exec fliwright explore notebook events --directory "$DIR" --after 0 --json` 核对事件，每次最多 200 条，以下一页之前最后一条的 `seq` 继续查询。
+
+完成授权范围后执行 `pnpm exec fliwright explore notebook control --directory "$DIR" --revision "$REV" --scenario "$SCENARIO" --action complete --json`。若需要后续续跑，保留 running 并清除 focus。用户明确要求时可用同一命令的 `pause`、`resume` 或 `stop`。完成和停止都是终态。
 
 用 `pnpm exec fliwright explore notebook report --directory "$DIR" --json` 校验截图并生成本地 `exploration.html`。按页面索引查看操作、问题和对应截图。更新记录后重新生成。移动报告时保留同目录下的 PNG 文件和 `map.json`。
 

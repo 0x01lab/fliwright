@@ -4,7 +4,7 @@ purpose: Progressive CLI command routing for Skills
 
 # Fliwright CLI command index
 
-98 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
+130 commands, one page per leaf command. Read [common conventions](./common.md) once, then open only the relevant command pages. Parameters and schemas are generated from the command registry; semantic guidance is maintained with the CLI package.
 
 ## Choose a workflow
 
@@ -13,14 +13,18 @@ purpose: Progressive CLI command routing for Skills
 | Set up a project | [init](./command-init.md) | [doctor](./command-doctor.md) |
 | Select Android or iOS and verify simulator reuse | [catalog](./command-catalog.md), [devices list](./command-devices.list.md) | [platform selection](../run-lifecycle.md#platform-selection), [run](./command-run.md) |
 | Run CI and collect evidence | [run](./command-run.md) | [failures](./command-artifacts.failures.md), [export](./command-artifacts.export.md) |
-| Inspect and operate the app | [session open](./command-session.open.md), [snapshot](./command-app.snapshot.md) | [find](./command-app.find.md), [interact](./command-app.interact.md) |
+| Check the shared local server | [server status](./command-server.status.md) | [activity](./command-server.activity.md), [start](./command-server.start.md), [stop](./command-server.stop.md) |
+| Select a project session | [session list](./command-session.list.md) | [open](./command-session.open.md), [status](./command-session.status.md) |
+| Inspect and operate the app | [snapshot](./command-app.snapshot.md) | [find](./command-app.find.md), [interact](./command-app.interact.md) |
 | Prepare repeatable state | [scenario list](./command-scenario.list.md) | [resolve](./command-scenario.resolve.md), [apply](./command-scenario.apply.md) |
 | Set Mock state from natural language | [mock list](./command-mock.list.md) | [apply](./command-mock.apply.md), [status](./command-mock.status.md), [calls](./command-mock.calls.md) |
 | Investigate failed attempts | [artifacts show](./command-artifacts.show.md) | [timeline](./command-artifacts.timeline.md), [diagnose](./command-artifacts.diagnose.md) |
-| Capture a human demonstration | [record](./command-record.md) | [flow get](./command-flow.get.md), [run](./command-run.md) |
-| Compare UI to Figma | [review bundle](./command-flow.review-bundle.md) | [runtime capture](./command-flow.review-capture-runtime.md), [Figma capture](./command-flow.review-capture-figma.md), [report](./command-flow.review-report.md) |
-| Author a behavior test | [write-fliwright-tests](../../../write-fliwright-tests/SKILL.md) | [agent-driven TDD](../tdd.md), then [focus](./command-tdd.focus.md) and [cycle](./command-tdd.cycle.md) |
-| Develop with persistent TDD | [session open](./command-session.open.md) | [start](./command-tdd.start.md), [focus](./command-tdd.focus.md), [cycle](./command-tdd.cycle.md), [stop](./command-tdd.stop.md), [close](./command-session.close.md) |
+| Capture a human demonstration | [record](./command-record.md) | [finish a detached recording](./command-recording.finish.md), [flow get](./command-flow.get.md), [run](./command-run.md) |
+| Inspect a UI change | [visual review](../visual-review.md) | [screenshot](./command-app.screenshot.md) |
+| Maintain a page map | [page exploration](../../../fliwright-exploration/SKILL.md) | [initialize](./command-explore.notebook.init.md), [resume](./command-explore.notebook.status.md), [visit](./command-explore.notebook.visit.md) |
+| Compare a Flow to Figma | [review bundle](./command-flow.review-bundle.md) | [runtime capture](./command-flow.review-capture-runtime.md), [Figma capture](./command-flow.review-capture-figma.md), [report](./command-flow.review-report.md) |
+| Author a behavior test | [write-fliwright-tests](../../../write-fliwright-tests/SKILL.md) | [Flutter app TDD](../../../fliwright-tdd/SKILL.md), then [focus](./command-tdd.focus.md) and [cycle](./command-tdd.cycle.md) |
+| Develop with persistent TDD | [TDD execution](../tdd.md), [session open](./command-session.open.md) | [start](./command-tdd.start.md), [focus](./command-tdd.focus.md), [cycle](./command-tdd.cycle.md), [stop](./command-tdd.stop.md), [close](./command-session.close.md) |
 | Recover/cancel uncertain work | [session status](./command-session.status.md) | [cancel](./command-session.cancel.md) |
 
 ## Discover commands and prepare a project
@@ -38,6 +42,7 @@ purpose: Progressive CLI command routing for Skills
 | --- | --- |
 | [run](./command-run.md) | Run selected Vitest automation tests and save canonical run evidence. |
 | [script](./command-script.md) | Execute one automation script through the same runner and evidence pipeline as run. |
+| [recording finish](./command-recording.finish.md) | Finish a shared recording and publish its Flow. |
 | [record](./command-record.md) | Capture user interactions and produce recording, flow and automation draft evidence. |
 
 ## Discover project tests without connecting to an app
@@ -67,6 +72,12 @@ purpose: Progressive CLI command routing for Skills
 | [app screenshot](./command-app.screenshot.md) | Save a viewport screenshot or a stitched vertical long PNG. |
 | [app debug-snapshot](./command-app.debug-snapshot.md) | Collect a structural snapshot plus independent debug evidence channels. |
 | [app interact](./command-app.interact.md) | Perform one tap, text entry, navigation, wait, drag or extended action. |
+| [app configurations](./command-app.configurations.md) | List Dart launch configurations. |
+| [app launch](./command-app.launch.md) | Start a Flutter app on a device. |
+| [app list](./command-app.list.md) | Inspect managed Flutter apps. |
+| [app hot-reload](./command-app.hot-reload.md) | Reload Dart sources in a managed app. |
+| [app hot-restart](./command-app.hot-restart.md) | Hot restart a managed Flutter app. |
+| [app stop](./command-app.stop.md) | Stop one managed Flutter app. |
 
 ## Build and review the local Living App Map
 
@@ -88,10 +99,25 @@ purpose: Progressive CLI command routing for Skills
 | [map apply](./command-map.apply.md) | Preview selected definitions or approve a saved preview. |
 | [map plan](./command-map.plan.md) | Compare a reviewed source plan with actual Robot observations. |
 
-## Run and control local Robot exploration
+## Record page visits and control Robot exploration
 
 | Command | Purpose |
 | --- | --- |
+| [explore notebook device](./command-explore.notebook.device.md) | Pin a project capture device. |
+| [explore notebook list](./command-explore.notebook.list.md) | Find notebooks for the current project. |
+| [explore notebook init](./command-explore.notebook.init.md) | Create an empty agent map. |
+| [explore notebook discover](./command-explore.notebook.discover.md) | Register a pending page. |
+| [explore notebook events](./command-explore.notebook.events.md) | Read committed exploration events. |
+| [explore notebook control](./command-explore.notebook.control.md) | Change exploration state. |
+| [explore notebook status](./command-explore.notebook.status.md) | Read progress and remaining pages. |
+| [explore notebook graph](./command-explore.notebook.graph.md) | Inspect navigation and resource relationships. |
+| [explore notebook resource](./command-explore.notebook.resource.md) | Link an external reference to notebook nodes. |
+| [explore notebook link](./command-explore.notebook.link.md) | Declare a page relationship. |
+| [explore notebook focus](./command-explore.notebook.focus.md) | Show the current target on the Studio map. |
+| [explore notebook visit](./command-explore.notebook.visit.md) | Save an observed screen and its PNG. |
+| [explore notebook block](./command-explore.notebook.block.md) | Mark unvisited static routes as blocked. |
+| [explore notebook path](./command-explore.notebook.path.md) | Read recorded steps up to a visit. |
+| [explore notebook report](./command-explore.notebook.report.md) | Generate an offline HTML exploration report. |
 | [explore check-agent](./command-explore.check-agent.md) | Check a specified Agent with one synthetic task. |
 | [explore plan](./command-explore.plan.md) | Build a page and entry inventory from trusted Dart sources. |
 | [explore handoff](./command-explore.handoff.md) | Prepare a local source exploration prompt. |
@@ -187,13 +213,38 @@ Start with [native workflows](../native.md) for platform configuration, managed/
 | [tdd scenario](./command-tdd.scenario.md) | Select the named scenario used by subsequent focused test attempts. |
 | [tdd stop](./command-tdd.stop.md) | Stop the persistent TDD runtime while leaving the connection worker available. |
 
+## Manage a self-hosted Cloud on macOS
+
+| Command | Purpose |
+| --- | --- |
+| [cloud start](./command-cloud.start.md) | Install and start Cloud in the background. |
+| [cloud status](./command-cloud.status.md) | Check the managed cloud. |
+| [cloud stop](./command-cloud.stop.md) | Stop the managed cloud. |
+
+## Manage a paired Cloud Worker on macOS
+
+| Command | Purpose |
+| --- | --- |
+| [worker start](./command-worker.start.md) | Install and connect a background Worker. |
+| [worker status](./command-worker.status.md) | Check the managed worker. |
+| [worker stop](./command-worker.stop.md) | Stop the managed worker. |
+
+## Manage the shared local server
+
+| Command | Purpose |
+| --- | --- |
+| [server start](./command-server.start.md) | Start or reuse the shared local server. |
+| [server status](./command-server.status.md) | Probe the shared local server. |
+| [server stop](./command-server.stop.md) | Stop an idle shared server. |
+| [server activity](./command-server.activity.md) | Follow connected apps and test runs. |
+
 ## Manage a reusable local connection
 
 | Command | Purpose |
 | --- | --- |
-| [session open](./command-session.open.md) | Create a reusable local worker connected to an attached or managed Flutter app. |
-| [session list](./command-session.list.md) | Probe sessions registered under the current project. |
-| [session status](./command-session.status.md) | Read worker state or the journal entry of one operation. |
-| [session close](./command-session.close.md) | Cancel active work, release owned runtime connections and shut down the worker. |
-| [session reconnect](./command-session.reconnect.md) | Refresh the host’s app connection after queued work settles. |
+| [session open](./command-session.open.md) | Reuse a project session or connect a Flutter app. |
+| [session list](./command-session.list.md) | List sessions for the current project. |
+| [session status](./command-session.status.md) | Read session state or one operation journal entry. |
+| [session close](./command-session.close.md) | Release a project session and its owned resources. |
+| [session reconnect](./command-session.reconnect.md) | Refresh the session’s app connection after queued work settles. |
 | [session cancel](./command-session.cancel.md) | Request cancellation of one active or queued session operation. |

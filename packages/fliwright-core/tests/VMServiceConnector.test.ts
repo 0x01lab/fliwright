@@ -38,6 +38,71 @@ describe('VMServiceConnector', () => {
     connector.attachMock(mockWS);
   });
 
+  it('reports a closed VM transport before the next request', () => {
+    expect(connector.connected).toBe(true);
+    mockWS.emit('close');
+    expect(connector.connected).toBe(false);
+  });
+
+  it.each(['resetRouteStack', 'settle', 'handshake'])('detects a debugger pause during %s and reuses the socket after Continue', async method => {
+    vi.useFakeTimers();
+    try {
+      const stalled = connector.sendRequest('ext.fliwright.' + method).catch(error => error);
+      await resolveMainIsolate(mockWS);
+      const reply = (index: number, result: object) => mockWS.emit('message', JSON.stringify({
+        jsonrpc: '2.0', id: JSON.parse(mockWS.sent[index]).id, result,
+      }));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(mockWS.sent.map(s => JSON.parse(s)).at(-1)).toMatchObject({
+        method: 'getIsolate', params: { isolateId: 'isolates/main' },
+      });
+      reply(2, { pauseEvent: { kind: 'Resume' } });
+      await vi.advanceTimersByTimeAsync(1000);
+      reply(3, { pauseEvent: { kind: 'PauseException' } });
+      expect(await stalled).toMatchObject({ name: 'DebuggerPausedError' });
+      expect(connector.connected).toBe(true);
+      const handshake = connector.sendRequest('ext.fliwright.handshake');
+      await Promise.resolve();
+      reply(1, { success: true });
+      reply(4, { status: 'ok' });
+      await expect(handshake).resolves.toEqual({ status: 'ok' });
+      expect(vi.getTimerCount()).toBe(0);
+      expect(mockWS.sent.map(s => JSON.parse(s).method)).not.toContain('resume');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('expires a stalled viewport capture without disconnecting the next request', async () => {
+    vi.useFakeTimers();
+    try {
+      const capture = connector.sendRequest('ext.fliwright.screenshot', { pixelRatio: '3' });
+      await resolveMainIsolate(mockWS);
+      const expired = vi.fn();
+      void capture.catch(expired);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(expired).toHaveBeenCalledWith(expect.objectContaining({ name: 'TimeoutError' }));
+      expect(connector.connected).toBe(true);
+      const handshake = connector.sendRequest('ext.fliwright.handshake');
+      await Promise.resolve();
+      const reply = (index: number, result: object) => mockWS.emit('message', JSON.stringify({
+        jsonrpc: '2.0', id: JSON.parse(mockWS.sent[index]).id, result,
+      }));
+      reply(1, { success: true, screenshot: 'late' });
+      reply(2, { status: 'ok' });
+      await expect(handshake).resolves.toEqual({ status: 'ok' });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('keeps long captures outside the single-frame timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const capture = connector.sendRequest('ext.fliwright.screenshot', { fullPage: 'true' });
+      await resolveMainIsolate(mockWS);
+      await vi.advanceTimersByTimeAsync(20_000);
+      mockWS.emit('message', JSON.stringify({ id: JSON.parse(mockWS.sent[1]).id, result: { success: true } }));
+      await expect(capture).resolves.toEqual({ success: true });
+    } finally { vi.useRealTimers(); }
+  });
+
   it('resolves a pending request when response arrives', async () => {
     const responsePromise = connector.sendRequest('ext.fliwright.ping', { name: 'test' });
     await resolveMainIsolate(mockWS);

@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { localAppMap, routeInventory, versionedGraph, type RouteInventory } from './LocalAppMap.js';
+import { mkdir, open, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileRevision, optionalStat, safePath } from './AppMapFiles.js';
 import { loadCoverageRuns, appMapCoverage, type CoverageEvidence, type CoverageQuery } from './AppMapCoverage.js';
@@ -12,12 +13,25 @@ import { appMapContextKey, appMapEntityKey, appMapEntityRevision, digest } from 
 
 export type AppMapRequest = MapReviewRequest
   | { command: 'rebuild'; trace?: string }
-  | { command: 'summary' | 'surfaces' | 'changes' | 'snapshot' }
+  | { command: 'summary' | 'surfaces' | 'changes' }
+  | { command: 'snapshot'; inventory?: RouteInventory }
   | ({ command: 'coverage' | 'status' } & CoverageQuery)
   | { command: 'evidence'; evidenceId: string }
   | { command: 'path'; from: string; to: string; buildId?: string; scenarioId?: string }
   | { command: 'diff'; comparison?: AppMapComparison }
   | { command: 'history'; surface: string };
+
+async function mapCapture(path: string, viewport?: { width: number; height: number }) {
+  const file = await open(path, 'r');
+  try {
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(24), 0, 24, 0);
+    if (bytesRead !== 24 || buffer.toString('hex', 0, 8) !== '89504e470d0a1a0a' || buffer.toString('ascii', 12, 16) !== 'IHDR') return;
+    const pixelWidth = buffer.readUInt32BE(16), pixelHeight = buffer.readUInt32BE(20);
+    if (pixelWidth && pixelHeight && pixelWidth * pixelHeight <= 100_000_000) {
+      return { pixelWidth, pixelHeight, viewportWidth: viewport?.width, viewportHeight: viewport?.height };
+    }
+  } finally { await file.close(); }
+}
 
 export async function readProjection(store: DiscoveryStore, request: AppMapRequest) {
   const { partition, context, signal } = store;
@@ -34,7 +48,7 @@ export async function readProjection(store: DiscoveryStore, request: AppMapReque
   const reporting = request.command === 'coverage' || request.command === 'status' || request.command === 'evidence';
   const edges: TraceEdge[] = [];
   const branchEvidence = [];
-  const thumbnails = new Map<string, { path: string; modified: number }>();
+  const thumbnails = new Map<string, { path: string; modified: number; capture?: Awaited<ReturnType<typeof mapCapture>> }>();
   const observed = new Map<string, Set<string>>();
   function seen(surface: string, buildId?: string) {
     const builds = observed.get(surface) ?? new Set<string>();
@@ -88,7 +102,7 @@ export async function readProjection(store: DiscoveryStore, request: AppMapReque
         const ids = new Set(views[0].targets.filter(target => target.identityStatus === 'stable').map(target => target.surfaceId));
         const [id] = ids;
         if (ids.size === 1 && file.mtimeMs > (thumbnails.get(id)?.modified ?? -Infinity)) {
-          thumbnails.set(id, { path: png, modified: file.mtimeMs });
+          thumbnails.set(id, { path: png, modified: file.mtimeMs, capture: await mapCapture(png, views[0].viewport).catch(() => undefined) });
         }
       }
     }
@@ -118,9 +132,12 @@ async function projection(store: DiscoveryStore, request: AppMapRequest) {
     lifecycle: surface.retired ? 'retired' : observed.has(surface.id) ? 'observed' : 'stale',
     observedBuilds: [...(observed.get(surface.id) ?? [])].sort(), verified: false,
   })).sort((left, right) => left.id < right.id ? -1 : 1);
-  const summary = { ...revisions, ...(store.context.mode === 'whitebox' && { branchEvidence }), surfaces: surfaces.length, states: map.entities.filter(entity => entity.kind === 'state').length,
+  const local = ['summary', 'surfaces', 'snapshot', 'status', 'rebuild'].includes(request.command) ? await localAppMap(store) : undefined;
+  const ids = new Set(surfaces.map(page => page.id));
+  const observedPages = local?.surfaces.filter(page => !ids.has(page.id)) ?? [];
+  const summary = { ...revisions, ...(store.context.mode === 'whitebox' && { branchEvidence }), surfaces: surfaces.length + observedPages.length, states: map.entities.filter(entity => entity.kind === 'state').length,
     interactions: map.entities.filter(entity => entity.kind === 'interaction').length,
-    transitions: map.entities.filter(entity => entity.kind === 'transition').length,
+    transitions: map.entities.filter(entity => entity.kind === 'transition').length + (local?.transitions.length ?? 0),
     pendingCount: pending.length, discardedCount: snapshot.entries.filter(entry => entry.status === 'discarded').length,
     evidenceCount: evidence.size, missingEvidence, missingScreenshots, unknownAttempts };
   switch (request.command) {
@@ -137,14 +154,29 @@ async function projection(store: DiscoveryStore, request: AppMapRequest) {
       return { ...summary, groups: groups.map(({ buildId, scenarios, basis, review, locallyVerified }) =>
         ({ buildId, scenarios, basis, review, locallyVerified })), git: await new AppMapGit(store.workspace, store.signal).diff(undefined, project) };
     }
-    case 'snapshot': return { ...revisions, contextKey: appMapContextKey(store.context), mode: store.context.mode, pending, missingEvidence,
-      surfaces: surfaces.map(surface => ({ ...surface, thumbnailRef: thumbnails.get(surface.id)?.path })),
-      transitions: map.entities.filter(entity => entity.kind === 'transition') };
+    case 'snapshot': {
+      const source = request.inventory;
+      const { surfaces: pages, candidates, ...metadata } = await versionedGraph(store, local!, source);
+      const recorded = await Promise.all(pages.filter(page => !ids.has(page.id)).map(async page => {
+        for (const variant of page.variants) {
+          if (!variant.image) continue;
+          const path = await safePath(local!.root, `${variant.directory}/${variant.image}`).catch(() => undefined);
+          if (!path || !(await optionalStat(path))) continue;
+          const capture = variant.capture ?? await mapCapture(path).catch(() => undefined);
+          return { ...page, thumbnailRef: path, capture };
+        }
+        return page;
+      }));
+      return { ...revisions, ...metadata, reviewDirectory: join(store.reviewRoot, 'app-map/reviewed'), contextKey: appMapContextKey(store.context), mode: store.context.mode, pending, missingEvidence,
+        surfaces: [...surfaces.map(surface => ({ ...surface, thumbnailRef: thumbnails.get(surface.id)?.path, capture: thumbnails.get(surface.id)?.capture })),
+          ...recorded, ...candidates.filter(page => !ids.has(page.id))],
+        transitions: [...map.entities.filter(entity => entity.kind === 'transition').map(edge => ({ ...edge })), ...local!.transitions] };
+    }
     case 'changes': return { ...revisions, missingEvidence, pending: pending.map(change => {
       const projected = current.get(appMapEntityKey(change.after));
       return { ...change, projected: Boolean(projected && appMapEntityRevision(projected) === appMapEntityRevision(change.after)) };
     }) };
-    case 'surfaces': return { ...revisions, surfaces };
+    case 'surfaces': return { ...revisions, surfaces: [...surfaces, ...observedPages] };
     case 'path': return observedPath(map, edges, request.from, request.to, request.buildId, request.scenarioId);
     default: return summary;
   }
@@ -155,6 +187,8 @@ export async function runAppMap(projectRoot: string, request: AppMapRequest, sig
   const git = new AppMapGit(workspace, signal);
   if (request.command === 'history') return git.history(request.surface);
   if (request.command === 'diff' && request.comparison) return git.diff(request.comparison);
+  // The Dart indexer acquires its own discovery lease. Finish analysis before locking the map.
+  if (request.command === 'snapshot') request = { command: 'snapshot', inventory: await routeInventory(workspace, signal, request.inventory) };
   return withDiscoveryStore(workspace, signal, async store => {
     switch (request.command) {
       case 'diff': return git.diff();

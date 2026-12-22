@@ -73,7 +73,7 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
       }
     },
     recordTimeline: (batch, signal) => control.request('/api/worker/timeline', { method: 'POST', body: batch, signal }),
-    execute: async (lease, directory, signal, onStage, timeline, resetBefore) => {
+    execute: async (lease, directory, signal, onStage, timeline, resetBefore, simulator) => {
       const context = { slotId: lease.slotId, requestId: lease.request.id, attemptId: lease.attemptId };
       const nativeTimeline = new ManagedNativeTimeline(timeline?.channel);
       nativeCleanupTimeline = nativeTimeline;
@@ -92,6 +92,7 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
         mainFile: fileURLToPath(new URL('./main.js', import.meta.url)),
         catalogRoot,
         flutterBin: config.flutterBin,
+        simulator,
         resetCommands: resetBefore ? config.resetCommands : [],
         allowedEnv: config.allowedEnv.filter((k) => k !== config.tokenEnv),
         timeline,
@@ -113,7 +114,13 @@ export function createWorker(config: WorkerSettings, control: WorkerControlClien
       } catch (error) { diagnostics?.record('error', 'execution.child_failed', error, context); throw error; }
       finally { await nativeTimeline.flush(); }
     },
-    stopOwned: stopOwnedProcesses,
+    async stopOwned(directory) {
+      try { await stopOwnedProcesses(directory); }
+      catch (error) {
+        diagnostics?.record('error', 'execution.stop_failed', error, { slotId: config.slotId });
+        throw error;
+      }
+    },
     releaseNative: async () => {
       try { await nativeOwnership.reset(); }
       finally { await nativeCleanupTimeline?.flush(); }

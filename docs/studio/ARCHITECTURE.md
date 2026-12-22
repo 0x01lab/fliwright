@@ -54,22 +54,24 @@ P6 的本地项目窗口由 `ProjectRuntime` 管理一个常驻 Host。`HostConn
 从仓库根目录执行。`Studio` 是 App target，模块名为 `StudioApp`。`StudioTests` 用 `@testable import StudioApp`。Xcode 同步 `Sources/` 和 `Tests/`，无需逐个添加 Swift 文件到工程。DerivedData 放在原生目录外，避免构建产物进入 Harness 源文件清单。
 
 ```sh
-pnpm --filter @fliwright/studio-host... build
+pnpm --filter @fliwright/cli... build
 TEST_RUNNER_STUDIO_NODE="$(node -p 'process.execPath')" \
 xcodebuild -project studio/macos/Studio.xcodeproj -scheme Studio -configuration Debug \
   -derivedDataPath studio/build/DerivedData -destination 'platform=macOS,arch=arm64' build test
 open studio/build/DerivedData/Build/Products/Debug/Studio.app
 ```
 
-离线入口读取应用包内的 `offline-map.json`。**File → Open Project…** 打开真实项目窗口，初始只读。Debug 可设置 `STUDIO_NODE` 与 `STUDIO_HOST` 指向 Node 可执行文件和已构建的 Host 入口。Release 固定使用包内运行时。[P6 验收记录](../superpowers/plans/2026-12-13-studio-interaction-discovery-engine-todos.md#p6--studio-任务控制独立集成) 提供打包后联调命令。
+**File → Open Project…** 打开项目窗口。欢迎页和项目连接会检测本机 Node.js，支持 22.12 及以上的 22.x、24.x 和 26 及以上版本。Studio 优先检查 `STUDIO_NODE` 指定的绝对路径，再检查 `PATH`、Homebrew、Volta、nvm 和 fnm 等常见位置。缺失或版本不兼容时，用户自行安装后可在欢迎页点 **Check again** 或在项目窗口点 **Reconnect**。Studio 不会自动安装 Node.js 或修改 Shell 配置。Debug 可用 `STUDIO_SERVER_CLI` 指定已构建的 Server 入口。
 
 ```sh
-pnpm --filter @fliwright/studio-host test
-pnpm --filter @fliwright/studio-host lint
-bash studio/scripts/package.sh
-open studio/build/Studio.app
+pnpm --filter @fliwright/cli test
+pnpm --filter @fliwright/cli lint
+pnpm studio:package
+open studio/build/Release/Studio.app
 ```
 
-本地分发样包为 arm64 `studio/build/Studio.app`。脚本从开发机 `node` 的 `process.execPath` 或 `STUDIO_NODE` 取已签名的 macOS Node 26.3.0，附带发行版 `LICENSE`（可用 `STUDIO_NODE_LICENSE` 指定）。校验版本、架构和动态链接后构建 Host 及其依赖，在独立临时目录部署生产依赖，做 ad hoc 签名、深度校验和空 PATH 握手。发布前仍需 Developer ID 签名、公证及目标系统实测。
+`pnpm studio:package` 复用 `studio/build/DerivedData`，验证通过后更新 `studio/build/Release/Studio.app` 和 `studio/build/Studio-macOS-arm64.zip`。临时打包目录在脚本退出时清理。`pnpm studio:dev` 单独复用 `studio/build/dev`，供热重载使用。
+
+打包脚本部署 Fliwright Server 和生产依赖，执行 ad hoc 签名和深度校验。冒烟测试检查应用包内没有 Node.js 可执行文件及其单独的许可证，再以外部 Node.js 在空 `PATH` 环境验证服务握手。发布前仍需 Developer ID 签名、公证及目标系统实测。
 
 新增 Swift 文件或框架先更新 [framework.json](../../harness/stack/framework.json) 的 `nativeProjects["studio/macos"]`，包括测试。[dependency-rules.json](../../harness/architecture/dependency-rules.json) 允许 Host 调用 `@fliwright/core` 和 `@fliwright/cli`。P6 通过 `runAppMap` 与 `@fliwright/cli/capabilities/robot` 复用审批、发现和任务控制。新增运行依赖时同时核对跨包权限、清单、锁文件与生产依赖打包。修改 Host 源码或架构规则后运行 `node scripts/generate-harness-capabilities.mjs`，再运行 `node scripts/verify-harness.mjs`。

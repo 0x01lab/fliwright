@@ -1,16 +1,13 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { toProjectFlowDocument, applyDartVerification, parseDartVerificationEvidence, cleanFlowWithAi, buildFlowFromRecording, fingerprintScenario, generateRecordingAutomation, ScenarioResolver, type AiRuntime, type DartVerificationEvidence, type FlowCleanPlan, type GenerateRecordingAutomationOptions, type FliwrightDriver, type FliwrightFlowDocument, type RecordingFrame } from '@fliwright/core';
-import { resolveProjectConfig } from '@fliwright/cli';
+import { toProjectFlowDocument, applyDartVerification, parseDartVerificationEvidence, cleanFlowWithAi, buildFlowFromRecording, fingerprintScenario, generateRecordingAutomation, ScenarioResolver, type AiRuntime, type DartVerificationEvidence, type FlowCleanPlan, type GenerateRecordingAutomationOptions, type FliwrightFlowDocument } from '@fliwright/core';
+import { invalidateWorkspaceProjectConfig, loadWorkspaceProjectConfig } from '../WorkspaceProjectConfig.js';
 import { getWorkspaceRoot, loadWorkspaceConfig, resolveWorkspacePath } from '../config.js';
-import { verifyRecordingReplay } from '@fliwright/cli/run';
+import { projectJob } from '../session/ProjectJob.js';
+import { SharedRecording } from '@fliwright/cli/run';
 import type { RecordingSession } from '../types.js';
 import { RecordingPersistenceService, type RecordingListItem } from './RecordingPersistenceService.js';
 
-type RecorderLike = FliwrightDriver['recorder'] & {
-  getFrames?: () => RecordingFrame[];
-  setOperationIncluded?: (operationIndex: number, included: boolean) => string;
-};
 
 export interface RecordingStartOptions {
   testName?: string;
@@ -47,6 +44,8 @@ export async function resolveRecordingTestName(session: RecordingSession): Promi
 }
 
 export class RecorderService {
+  private shared?: SharedRecording;
+  dispose() { this.shared?.close(); this.shared = undefined; }
   private session: RecordingSession = { status: 'idle', rawEventCount: 0, operationCount: 0, frames: [] };
   private onDidChange: ((session: RecordingSession) => void) | undefined;
   private onStepRecorded: ((step: { action: string; selector: string; timestamp: number }) => void) | undefined;
@@ -59,6 +58,7 @@ export class RecorderService {
   }
 
   reset(): RecordingSession {
+    this.dispose();
     this.session = { status: 'idle', rawEventCount: 0, operationCount: 0, frames: [] };
     this.onDidChange = undefined;
     this.onStepRecorded = undefined;
@@ -70,13 +70,60 @@ export class RecorderService {
     return this.persistence.list(workspaceRoot);
   }
 
-  async loadPersistedRecording(recordingDir: vscode.Uri): Promise<RecordingSession> {
+  async availableRecordings(root: vscode.Uri, entry: string) {
+    const local = await this.persistence.list(root);
+    const tasks = vscode.workspace.isTrusted ? await SharedRecording.list(root.fsPath, entry).catch(() => []) : [];
+    const ids = new Set(local.map(item => item.id));
+    return [
+      ...tasks.filter(task => !ids.has(task.taskId)).map(task => ({
+        label: 'Recording ' + task.taskId.slice(0, 10), description: task.state,
+        detail: task.operationCount + ' operation(s)', taskId: task.taskId,
+      })),
+      ...local.map(item => ({label: item.label, description: item.description, detail: item.recordingDir.fsPath, recordingDir: item.recordingDir})),
+    ];
+  }
+
+  async openShared(root: vscode.Uri, entry: string, id: string, onDidChange: RecordingStartOptions['onDidChange']) {
+    if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace to open shared recordings.');
+    this.reset();
+    const shared = this.shared = await SharedRecording.open(root.fsPath, id, entry);
+    this.onDidChange = onDidChange;
+    try {
+      if (shared.task.state === 'running') {
+        this.setSession({...this.session, status:'recording'});
+        await this.watch(shared);
+      } else {
+        const capture = await shared.capture();
+        const flow: FliwrightFlowDocument = JSON.parse((await shared.flow()).toString('utf8'));
+        this.setSession(await this.generateSession({
+          status: 'preview', recordingId: id, flow, testName: flow.source?.testName ?? flow.title,
+          recording: capture.recording, recordedSelectors: [...capture.selectors], frames: capture.recording.frames,
+          operationCount: capture.recording.operations.length, rawEventCount: shared.task.rawEventCount,
+          artifactDirectory: capture.artifactDirectory,
+        }, root));
+      }
+      return this.getSession();
+    } catch (error) { this.reset(); throw error; }
+  }
+
+  async loadPersistedRecording(recordingDir: vscode.Uri, project?: {cwd: string; entry: string}): Promise<RecordingSession> {
+    this.dispose();
     const session = await this.persistence.load(recordingDir);
-    this.setSession(session);
+    if (project && session.recordingId) {
+      const shared = await SharedRecording.open(project.cwd, session.recordingId, project.entry);
+      try {
+        const { recording, selectors } = await shared.capture();
+        const flow = JSON.parse((await shared.flow()).toString('utf8'));
+        this.shared = shared;
+        this.setSession(await this.generateSession({ ...session, recording, frames: recording.frames,
+          recordedSelectors: [...selectors], flow }, vscode.Uri.file(project.cwd)));
+      } catch (error) { shared.close(); throw error; }
+    } else this.setSession(session);
     return this.getSession();
   }
 
   loadFlow(flow: FliwrightFlowDocument, flowFile?: vscode.Uri): RecordingSession {
+    this.dispose();
     this.setSession({
       status: 'preview',
       rawEventCount: 0,
@@ -92,7 +139,7 @@ export class RecorderService {
     return this.getSession();
   }
 
-  async start(driver: FliwrightDriver, options: RecordingStartOptions = {}): Promise<RecordingSession> {
+  async start(target: { cwd: string; entry: string; sessionId: string }, options: RecordingStartOptions = {}): Promise<RecordingSession> {
     const startedAt = Date.now();
     this.onDidChange = options.onDidChange;
     this.onStepRecorded = options.onStepRecorded;
@@ -104,53 +151,41 @@ export class RecorderService {
       frames: [],
       testName: options.testName,
     });
-    await driver.recorder.start({
-      captureScreenshots: true,
-      filterNoise: true,
-      onOperation: () => {
-        this.setSession({
-          ...this.session,
-          rawEventCount: driver.recorder.getRawEventCount(),
-          operationCount: driver.recorder.getOperations().length,
-          frames: getRecorderFrames(driver.recorder),
-          artifactDirectory: driver.recorder.getArtifactDirectory(),
-        });
-      },
-      onFrame: () => {
-        this.setSession({
-          ...this.session,
-          rawEventCount: driver.recorder.getRawEventCount(),
-          operationCount: driver.recorder.getOperations().length,
-          frames: getRecorderFrames(driver.recorder),
-          artifactDirectory: driver.recorder.getArtifactDirectory(),
-        });
-      },
+    this.dispose();
+    const shared = this.shared = await SharedRecording.open(target.cwd, {
+      testName: options.testName, captureScreenshots: true,
+    }, target.entry, target.sessionId);
+    await this.watch(shared);
+    return this.getSession();
+  }
+
+  private async watch(shared: SharedRecording) {
+    await shared.watch(task => {
+      if (this.shared !== shared || this.session.status !== 'recording') return;
+      if (this.session.recordingId === task.taskId && this.session.operationCount === task.operationCount && this.session.rawEventCount === task.rawEventCount) return;
+      this.setSession({ ...this.session, recordingId: task.taskId, operationCount: task.operationCount, rawEventCount: task.rawEventCount });
     });
     return this.getSession();
   }
 
-  async stop(driver: FliwrightDriver, targetFile?: vscode.Uri, options: GenerateRecordingAutomationOptions = {}, workspaceRoot?: vscode.Uri): Promise<RecordingSession> {
-    const { checkpoints: _checkpoints, ...captureOptions } = options;
-    const result = await driver.recorder.stop({
-      lang: options.lang ?? 'ts',
-      testName: this.session.testName,
-      resetToHomeBeforeEach: options.resetToHomeBeforeEach ?? (options.lang ?? 'ts') === 'ts',
-      homeRoute: '/',
-      mode: 'script',
-      ...captureOptions,
-    });
+  async stop(targetFile?: vscode.Uri, options: GenerateRecordingAutomationOptions = {}, workspaceRoot?: vscode.Uri): Promise<RecordingSession> {
+    const shared = this.shared;
+    if (!shared) throw new Error('No shared recording is open.');
+    await shared.stop();
+    const capture = await shared.capture();
+    const result = capture.recording;
     const { code: generatedCode, frames, operations } = result;
-    const recordingId = this.session.recordingId ?? `recording-${this.session.startedAt ?? Date.now()}`;
+    const recordingId = shared.task.taskId;
     this.setSession(await this.generateSession({
       status: 'preview',
       startedAt: this.session.startedAt,
-      rawEventCount: driver.recorder.getRawEventCount(),
+      rawEventCount: shared.task.rawEventCount,
       operationCount: operations.length,
       frames,
       generatedCode,
       recording: result,
-      artifactDirectory: driver.recorder.getArtifactDirectory(),
-      recordedSelectors: [...driver.recorder.getSelectors()],
+      artifactDirectory: capture.artifactDirectory,
+      recordedSelectors: [...capture.selectors],
       generationOptions: {
         mode: 'script',
         resetToHomeBeforeEach: (options.lang ?? 'ts') === 'ts',
@@ -194,40 +229,26 @@ export class RecorderService {
     return active.document.uri;
   }
 
-  async setFrameIncluded(driver: FliwrightDriver, frameId: string, included: boolean, workspaceRoot?: vscode.Uri): Promise<RecordingSession> {
+  async setFrameIncluded(frameId: string, included: boolean, workspaceRoot?: vscode.Uri): Promise<RecordingSession> {
     const frame = this.session.frames?.find((candidate) => candidate.id === frameId);
     if (!frame || frame.operationIndex == null) {
       throw new Error('This frame is not associated with a generated operation yet.');
     }
-    const recorder = driver.recorder as RecorderLike;
-    if (typeof recorder.setOperationIncluded !== 'function') {
-      throw new Error('The connected recorder does not support manual frame filtering.');
+    if (this.shared) {
+      await this.shared.update({ frame: { frameId, included } });
+      const { recording, selectors } = await this.shared.capture();
+      const { frames, operations } = recording;
+      this.setSession(await this.generateSession({ ...this.session, recording, frames, recordedSelectors: [...selectors],
+        flow: buildFlowFromRecording({ frames, operations, recordingId: this.session.recordingId, testName: this.session.testName, targetFile: this.session.targetFile }),
+      }, workspaceRoot));
+      if (workspaceRoot) await this.persistSession(workspaceRoot);
+      return this.getSession();
     }
-    recorder.setOperationIncluded(frame.operationIndex, included);
-    const frames = getRecorderFrames(recorder);
-    const operations = recorder.getOperations();
-    this.setSession(await this.generateSession({
-      ...this.session,
-      frames,
-      operationCount: operations.length,
-      rawEventCount: recorder.getRawEventCount(),
-      recording: this.session.recording ? { ...this.session.recording, frames, operations } : undefined,
-      recordedSelectors: [...recorder.getSelectors()],
-      flow: this.session.recordingId
-        ? buildFlowFromRecording({
-            frames,
-            operations,
-            recordingId: this.session.recordingId,
-            testName: this.session.testName,
-            targetFile: this.session.targetFile,
-          })
-        : this.session.flow,
-    }, workspaceRoot));
-    if (workspaceRoot) await this.persistSession(workspaceRoot);
-    return this.getSession();
+    throw new Error('Open the shared recording to edit its frames.');
   }
 
   async updateFlow(flow: FliwrightFlowDocument, workspaceRoot?: vscode.Uri): Promise<RecordingSession> {
+    await this.shared?.update({ flow });
     const revision = ++this.flowUpdateRevision;
     const nextSession: RecordingSession = {
       ...this.session,
@@ -245,11 +266,11 @@ export class RecorderService {
     if (!this.session.flow) {
       throw new Error('Stop recording or load a saved recording before cleaning the flow.');
     }
-    const cleaned = await cleanFlowWithAi(this.session.flow, {
-      ai: options.aiRuntime,
-      instructions: options.instructions,
-      protectedNodeIds: options.protectedNodeIds,
-      timeoutMs: options.timeoutMs,
+    if (!options.aiRuntime && (!workspaceRoot || !this.session.flowFile)) throw new Error('Save the flow before cleaning.');
+    const cleaned = options.aiRuntime ? await cleanFlowWithAi(this.session.flow, {
+      ai:options.aiRuntime,instructions:options.instructions,protectedNodeIds:options.protectedNodeIds,timeoutMs:options.timeoutMs,
+    }) : await projectJob<Pick<RecordingFlowCleanResult,'flow'|'plan'>>(workspaceRoot!.fsPath,'flow.clean', {
+      path:this.session.flowFile,dryRun:true,instructions:options.instructions,protectedNodeIds:options.protectedNodeIds,aiTimeoutMs:options.timeoutMs,
     });
     const applied = options.apply ?? false;
     if (applied) {
@@ -307,6 +328,7 @@ export class RecorderService {
 
   /** Regenerate from captured operations and explicit checkpoint confirmations; derive the scenario identity from project config. */
   async reviewAutomation(workspaceRoot: vscode.Uri, options: GenerateRecordingAutomationOptions): Promise<RecordingSession> {
+    if (options.checkpoints) await this.shared?.update({ checkpoints: options.checkpoints });
     this.setSession(await this.generateSession({ ...this.session,
       generationOptions: { ...this.session.generationOptions, ...options },
     }, workspaceRoot));
@@ -315,7 +337,7 @@ export class RecorderService {
   }
 
   /** Explicitly replay once, retain failed runs, and bind success only to unchanged content and scenario. */
-  async verifyRecording(workspaceRoot: vscode.Uri, vmUrl: string, signal?: AbortSignal): Promise<RecordingSession> {
+  async verifyRecording(workspaceRoot: vscode.Uri, sessionId: string, signal?: AbortSignal): Promise<RecordingSession> {
     this.setSession(await this.generateSession(this.session, workspaceRoot, false));
     this.requirePublishable();
     const scenario = this.session.generationOptions?.scenarioName;
@@ -323,14 +345,12 @@ export class RecorderService {
     if (this.session.generationOptions?.lang === 'dart') throw new Error('Dart verification requires its own compilation and Flutter run.');
     await this.persistSession(workspaceRoot);
     const candidate = this.getSession();
-    const verified = await verifyRecordingReplay({ code: this.session.generatedCode!, scenario,
-      scenarioFingerprint: this.session.readiness?.scenarioFingerprint,
-      cwd: workspaceRoot.fsPath, vmUrl, directory: this.session.recordingDir, signal,
-      mode: this.session.readiness!.automationKind,
-      capture: candidate.recording ? { recording: candidate.recording,
-        artifactDirectory: candidate.artifactDirectory,
-        selectors: new Map(candidate.recordedSelectors), stopReason: 'requested' } : undefined,
-    });
+    if (!this.shared) throw new Error('Open the shared recording to verify it.');
+    const verified = await this.shared.verify({ scenario, sessionId,
+      scenarioFingerprint: this.session.readiness?.scenarioFingerprint, contentFingerprint: this.session.readiness?.contentFingerprint,
+      mode: this.session.readiness!.automationKind, testName: this.session.testName,
+      homeRoute: this.session.generationOptions?.homeRoute, resetToHomeBeforeEach: this.session.generationOptions?.resetToHomeBeforeEach,
+    }, signal);
     const current = await this.generateSession(this.session, workspaceRoot, false);
     if (current.generatedCode !== candidate.generatedCode
       || current.recordingId !== candidate.recordingId
@@ -362,6 +382,7 @@ export class RecorderService {
     }
     if (!this.session.readiness) throw new Error('Generate the recording before applying Dart verification.');
     const readiness = applyDartVerification(this.session.readiness, evidence);
+    await this.shared?.update({ dartVerification: evidence });
     this.setSession({ ...this.session, readiness });
     await this.persistSession(workspaceRoot);
     return this.getSession();
@@ -379,7 +400,8 @@ export class RecorderService {
     let scenarioFingerprint: string | undefined;
     let scenarioIssue: string | undefined;
     if (options.scenarioName && workspaceRoot) {
-      const config = await resolveProjectConfig(workspaceRoot.fsPath);
+      invalidateWorkspaceProjectConfig(workspaceRoot);
+      const config = await loadWorkspaceProjectConfig(workspaceRoot);
       try {
         scenarioFingerprint = fingerprintScenario(new ScenarioResolver(config.scenarios ?? {}).resolve(options.scenarioName));
       } catch { scenarioIssue = `unknown deterministic scenario '${options.scenarioName}'`; }
@@ -503,9 +525,6 @@ export function recordingEditorViewType(targetFile: string): 'default' | 'fliwri
   return targetFile.endsWith('.dart') ? 'default' : 'fliwright.testEditor';
 }
 
-function getRecorderFrames(recorder: RecorderLike): RecordingFrame[] {
-  return typeof recorder.getFrames === 'function' ? recorder.getFrames() : [];
-}
 
 function withFlowTargetFile<T extends NonNullable<RecordingSession['flow']> | undefined>(
   flow: T,

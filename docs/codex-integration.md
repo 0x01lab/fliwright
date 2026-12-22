@@ -6,7 +6,8 @@ Fliwright 通过 **Skills + CLI** 接入 Codex。开发者安装 Skills、准备
 开发者描述任务
   → Codex 读取匹配的 Skill
   → 通过终端执行目标项目的 Fliwright CLI
-  → CLI 通过 Dart VM Service 连接 App 内的 fliwright_bridge
+  → CLI 按需连接本机 Fliwright Server，与 VS Code、Studio 共用项目会话
+  → Server 调度会话操作或独立任务，通过 Dart VM Service 访问 App 内的 fliwright_bridge
   → Codex 读取 JSON、截图和测试产物，继续操作或报告结果
 ```
 
@@ -30,7 +31,7 @@ Fliwright 通过 **Skills + CLI** 接入 Codex。开发者安装 Skills、准备
 npx --yes --package=@fliwright/cli@latest fliwright init --agent codex --yes
 ```
 
-这条命令通过公开 npm 包获取安装器，自动完成项目依赖安装、Flutter bridge 专用入口、缺失配置与示例文件创建，并安装 Codex 所需的三个自动化 Skills 及 `AGENTS.md` 指令。Skills 随 CLI 发布到 npm，无需克隆 Fliwright、安装 Codex CLI、配置 marketplace 或手动复制文件。
+这条命令通过公开 npm 包获取安装器，自动完成项目依赖安装、Flutter bridge 专用入口、缺失配置与示例文件创建，并安装 Codex 所需的六个自动化 Skills 及 `AGENTS.md` 指令。Skills 随 CLI 发布到 npm，无需克隆 Fliwright、安装 Codex CLI、配置 marketplace 或手动复制文件。
 
 **发布条件：**需要发布包含此功能的 `@fliwright/cli` 及其依赖，并在 pub.dev 发布匹配的 bridge。尚未发布时，公开安装命令不能使用工作区中的新功能；维护者应先按[发布指南](./release/publishing.md)发布并验证干净安装。
 
@@ -104,11 +105,13 @@ codex plugin add fliwright@fliwright
 
 | Skill | 何时使用 |
 | --- | --- |
-| `fliwright-cli-workflows` | 连接 App、检查页面、交互、录制、运行测试、读取产物、持久 TDD 执行 |
+| `fliwright-exploration` | 探索页面并用 notebook 记录路径、截图和未验证项 |
+| `fliwright-agent-memory` | 读取与维护项目内已验证的 UI 操作经验 |
+| `fliwright-cli-workflows` | 检查本机服务、选择共享会话、连接 App、检查页面、交互、录制、运行测试、读取产物、持久 TDD 执行 |
 | `write-fliwright-tests` | 编写、修改和检查 TypeScript 自动化测试与脚本 |
 | `write-fliwright-mock-rules` | 编写项目共享 / Item 专属 HTTP Mock JSON，校验规则与单目录索引 |
 | `gitlab-test-plan` | 将 GitLab 验收标准转换为测试计划，并绑定自动化用例 |
-| `fliwright-tdd` | 在 Fliwright 仓库中修改框架源码时进行测试驱动开发 |
+| `fliwright-tdd` | 在目标 Flutter 项目中开发功能或修复缺陷，完成红绿循环和回归验证 |
 
 ## 方式二：直接安装 Skills
 
@@ -119,6 +122,9 @@ FLIWRIGHT_REPO=/absolute/path/to/fliwright
 FLUTTER_PROJECT=/absolute/path/to/flutter-project
 git clone --depth 1 https://github.com/0x01lab/fliwright.git "$FLIWRIGHT_REPO"
 mkdir -p "$FLUTTER_PROJECT/.agents/skills"
+cp -R "$FLIWRIGHT_REPO/.agents/skills/fliwright-tdd" "$FLUTTER_PROJECT/.agents/skills/"
+cp -R "$FLIWRIGHT_REPO/.agents/skills/fliwright-exploration" "$FLUTTER_PROJECT/.agents/skills/"
+cp -R "$FLIWRIGHT_REPO/.agents/skills/fliwright-agent-memory" "$FLUTTER_PROJECT/.agents/skills/"
 cp -R "$FLIWRIGHT_REPO/.agents/skills/fliwright-cli-workflows" "$FLUTTER_PROJECT/.agents/skills/"
 cp -R "$FLIWRIGHT_REPO/.agents/skills/write-fliwright-tests" "$FLUTTER_PROJECT/.agents/skills/"
 cp -R "$FLIWRIGHT_REPO/.agents/skills/write-fliwright-mock-rules" "$FLUTTER_PROJECT/.agents/skills/"
@@ -160,7 +166,20 @@ pnpm exec fliwright init --pm pnpm --json
 - `test_driver/fliwright_app.dart`：生成入口默认调用 `lib/main.dart`；按项目实际 flavor、启动参数和初始化方式调整。
 - `.fliwright/tests/example.test.ts`：示例 Counter 控件仅作演示，替换为 App 的真实控件和断言。
 
-启动 bridge 专用入口，并保持该 Flutter 进程运行：
+## 本机服务与共享会话
+
+CLI、VS Code 和 Studio 默认通过当前用户的 Unix socket 连接同一个 Fliwright Server。项目命令会按需启动服务，无需单独安装或配置 MCP。服务按项目和运行目录区分会话。同一实例可以同时服务多个项目。团队远程调度使用独立部署的 Fliwright Cloud。
+
+| 目的 | 在 Flutter 项目根目录执行 | 如何判断 |
+| --- | --- | --- |
+| 只检查服务 | `npx --no-install fliwright server status --json` | 不会启动服务。首次使用前返回 `data.state = "stopped"` 属正常情况 |
+| 提前启动或复用 | `npx --no-install fliwright server start --json` | 可选。核对 `data.instanceId` 和 `data.serverVersion`。`ready` 只代表服务就绪 |
+| 找到项目会话 | `npx --no-install fliwright session list --json` | 会按需启动服务。查看 `data.sessions[]` 的设备、应用、`connected`、`leaseScope`、`operations` 和 `activeTaskIds` |
+| 维护时停止空闲服务 | `npx --no-install fliwright server stop --json` | 影响同一实例上的全部项目。遇到 `SERVER_BUSY` 时先核对活动任务和保留会话，日常操作结束后保留服务 |
+
+默认服务目录为 `~/.fliwright/server/default`。使用 `FLIWRIGHT_SERVER_DIR` 指向当前用户独占的目录（权限 `0700`）可选择独立实例。跨客户端复用时保持服务目录、项目根目录和 `FLIWRIGHT_RUNTIME_ROOT` 一致。服务端运行环境与调用终端可能不同，指定 App 时优先传明确的会话 ID 或启动时取得的 VM URL。
+
+先查看项目会话。如果已有目标应用的连接，直接使用其 `sessionId` 进入[页面检查](#首次连接与页面检查)。需要新启动 App 时，运行 bridge 专用入口并保持进程运行。
 
 ```sh
 flutter run -t test_driver/fliwright_app.dart
@@ -178,16 +197,17 @@ URL 中的端口和认证路径来自本次启动，不能复制文档占位值�
 
 ## 首次连接与页面检查
 
-先建立可复用连接：
+如果列表中没有目标会话，使用刚取得的 URL。也可以用 `session open --device-id "$DEVICE_ID"` 选择托管设备。省略目标时，`session open` 可以复用唯一匹配的连接，或尝试发现正在运行的 App。
 
 ```sh
 npx --no-install fliwright session open --vm-url "$VM_URL" --json
 ```
 
-读取结果，确认 `ok: true`，将 `data.sessionId` 作为后续命令的 `SESSION_ID`。它不是测试运行的 `runId`。
+确认 `ok: true`，从列表或 `session open` 返回的 `data.sessionId` 取得 `SESSION_ID`。即使指定 URL 或设备，`session open` 也可能返回已有连接。后续用 `--session` 固定目标，避免同时传入 `--vm-url` 或 `--device-id`。换目标前检查继承的 `FLIWRIGHT_SESSION`。
 
 ```sh
 SESSION_ID='REPLACE_WITH_DATA_SESSION_ID'
+npx --no-install fliwright session status --session "$SESSION_ID" --json
 npx --no-install fliwright app snapshot --session "$SESSION_ID" --json
 npx --no-install fliwright schema app.interact --json
 ```
@@ -202,17 +222,23 @@ npx --no-install fliwright app screenshot --session "$SESSION_ID" --json
 
 截图返回文件路径 `data.path`，Agent 应使用图像读取工具打开它。快照中的 ref 是当前 App/isolate 的临时句柄；重启后重新获取，持久测试使用稳定 Key、semantics 或文本 locator。
 
-完成后释放连接：
+录制演示时可直接使用当前会话。下例录制 15 秒，结束后检查 `data.readiness` 和 `data.blockers`。若原控制端已经断开，并已确认需要接管的录制任务 ID，可执行 `recording finish --task-id "$TASK_ID" --json`，核对返回的状态和 Flow 引用。不要把 `sessionId` 或测试产物的 `runId` 当作录制任务 ID。
+
+```sh
+npx --no-install fliwright record --session "$SESSION_ID" --duration 15 --json
+```
+
+只在确认会话由本次任务新建、已无活动任务且其他客户端不再使用时关闭。关闭会影响所有共用该会话的客户端。
 
 ```sh
 npx --no-install fliwright session close --session "$SESSION_ID" --json
 ```
 
-单次检查也可直接给 `app snapshot` 传 `--vm-url`；反复探索时使用 session。所有 session 命令保持相同项目目录，并显式传入 session ID。
+单次 `app snapshot --vm-url "$VM_URL"` 也可能创建或复用会话。需要核对时再次查看 `session list --json`。
 
 可以直接向 Codex 提出任务：
 
-> 使用 Fliwright 检查当前运行的 Flutter App。先读取 CLI schema，再建立 session，说明当前页面内容，截图检查，完成后关闭 session。连接端点使用本次启动的 VM Service URL。
+> 使用 Fliwright 检查当前运行的 Flutter App。先读取 CLI schema 和项目会话列表，复用对应设备的连接，说明当前页面内容并截图检查。保留已有会话。
 
 > 使用 Fliwright 为个人中心编写回归测试。先检查项目已有 fixture、场景和控件 Key，复用具名登录场景，运行测试，并根据保存的产物报告结果。
 
@@ -246,13 +272,13 @@ npx --no-install fliwright run --test .fliwright/tests/navigation.test.ts \
 
 `catalog` 的 `data.suites[].cases[]` 包含用例声明的 `platform` 和静态跳过标记 `disabled`。`devices list --platform` 只筛选设备清单。`run` 根据 `--test` 和 `--test-name` 选中的可运行用例确定平台，标题里的 Android 仅用于匹配名称。一次运行可以包含通用用例和一种平台的专属用例。同时选中 Android 和 iOS 专属用例时，需分两次运行。
 
-普通 Flutter 测试省略 `--vm-url` 和 `--device-id` 时，CLI 依次尝试以下目标。
+普通 Flutter 测试省略 `--vm-url` 和 `--device-id` 时，服务先尝试选定的会话或唯一可用的项目会话。没有指定会话且没有可复用连接时，CLI 再依次尝试以下目标。
 
 1. 已验证、Bridge 就绪且系统匹配的 Flutter App。
 2. 已开机、空闲且系统匹配的模拟器，在上面启动 App。
 3. 只有用例明确要求平台时，才启动该平台已有且可用的关机模拟器。Android 会等待目标 AVD 对应的 ADB 设备完成开机。
 
-因此，只有 iPhone 模拟器在线时，通用用例可复用它，Android 专属用例会按需启动 Android 模拟器。再次执行时，仍在线且空闲的 Android 模拟器可直接复用。只选中静态跳过的用例时无需启动 App。
+例如，项目尚无连接且只有 iPhone 模拟器在线时，通用用例可复用它，Android 专属用例会按需启动 Android 模拟器。再次执行时，仍在线且空闲的 Android 模拟器可直接复用。只选中静态跳过的用例时无需启动 App。
 
 要固定真机或指定模拟器，使用 `--device-id`。要固定已运行的 App，使用 `--vm-url`。目标与用例平台冲突时运行失败。`--target` 和 `--flutter-args` 只影响托管启动，切换 flavor 时请核对实际运行的包。运行后查看 `data.device`（如有）、`data.results` 和 `data.artifacts.runId`。[设备选择与排查](../.agents/skills/fliwright-cli-workflows/references/run-lifecycle.md#platform-selection)
 
@@ -292,7 +318,7 @@ KYC、余额等业务状态由 Mock 返回。组合场景会在每次 attempt �
 真实运行的 timeline `mockRuleSet` 记录规则来源和文件摘要，不能用离线校验或规则
 摘要代替测试通过结论。
 
-`run`、`script`、`record` 使用独立的有限连接，不复用 `--session`。本例显式将运行证据写入 `artifacts/runs`，CI 应在失败或取消时也上传产物，并保留原始退出码。
+`run` 和 `script` 在独立任务中执行。未指定 VM URL 或设备时，服务优先使用 `--session`、`FLIWRIGHT_SESSION` 或唯一可用会话解析端点。若没有指定会话且无可复用连接，再按常规流程选择目标。多个会话匹配时，用 `--session` 明确选择。本例显式将运行证据写入 `artifacts/runs`，CI 应在失败或取消时也上传产物，并保留原始退出码。
 
 从运行结果的 `data.artifacts.runId` 取得运行 ID，再离线读取：
 
@@ -315,7 +341,7 @@ npx --no-install fliwright schema artifacts.timeline --json
 6. 修改测试前复用已有 fixture 和具名场景。持久化稳定 locator、业务断言和产物引用；临时 ref 不进入测试代码。
 7. 请求响应丢失或超时时，先查询操作 journal 再决定是否重试，避免重复执行点击、提交等状态修改。
 8. 截图返回路径后实际打开图片；测试失败先读取失败和时间线证据。报告实际完成的步骤、runId/产物路径和剩余阻碍；缺少 App 时可完成离线工作，但不声称在线验证通过。
-9. 结束时关闭自己创建的 session。若使用持久 TDD，按工作流先停止 TDD；attach session 需先 `tdd start`，managed `session open --device-id` 已自动启动 TDD。
+9. 结束时只关闭自己新建且无人共用的 session。持久 TDD 先查 `tdd status --session "$SESSION_ID" --json`。新建托管应用会自动启动 TDD，附加连接没有运行环境时才执行 `tdd start`。只停止自己启动的运行环境。
 
 ### 可复制到目标项目的 AGENTS.md
 
@@ -327,25 +353,25 @@ npx --no-install fliwright schema artifacts.timeline --json
 - 使用 Skills + 项目本地 CLI。CLI 操作读 fliwright-cli-workflows；测试/脚本编辑同时读 write-fliwright-tests；Mock 文件编辑读 write-fliwright-mock-rules。
 - 命令从 Flutter 项目根目录执行，使用 pnpm exec fliwright 或 npx --no-install fliwright。
 - 先 schema --json，再 schema <command.path> --json。不要推测 flag 或 bridge 方法。
-- 在线操作需要 bridge 专用入口和当前 VM Service URL。反复探索建立 session，所有后续调用显式传 --session，结束时关闭。
+- Fliwright Server 按需启动。只探测服务用 server status --json。在线操作先用 session list --json 确认项目会话，按需 session open，再显式传 --session。只关闭自己新建且无人共用的会话。
 - 所有调用优先 --json，同时检查退出码、ok 和命令结果状态。截图按 data.path 打开，失败时保留并读取 data/artifacts。
 - 测试放在 .fliwright/tests，脚本放在 .fliwright/scripts；复用项目 fixture、稳定 locator 和具名组合 TestScenario。
 - 登录业务测试通过 App 自有 auth.seedLoggedIn 准备状态，使用 run --scenario 在每次 attempt 前初始化。
-- run/script/record 不复用 session。CI 显式传 --runs-root 和 --junit-output，在失败时也上传产物。
+- run/script 可通过 --session 选择独立任务的端点。录制用 record --session <id> --duration 15。CI 显式传 --runs-root 和 --junit-output，在失败时也上传产物。
 - 操作超时或响应丢失先查 session status/journal，再决定是否重试状态修改。
 - 不提交本地 VM URL、认证信息、截图缓存或运行产物。
 ```
 
 ### 响应丢失后的恢复
 
-若已取得 `operationId`：
+对于写入会话日志的操作，使用返回的 `operationId` 查询结果。
 
 ```sh
 npx --no-install fliwright session status \
   --session "$SESSION_ID" --operation-id "$OPERATION_ID" --json
 ```
 
-若未取得 operation ID，先执行 `session status --session "$SESSION_ID" --json`，查看 `data.operations`，再检查对应操作的 journal。活动列表为空也不能证明操作没有执行，应结合 App 状态和产物核实。
+录制和探索需要用各自的任务 ID 恢复。测试证据用 `data.artifacts.runId` 查询。若未取得操作 ID，先执行 `session status --session "$SESSION_ID" --json`，查看 `data.operations`，再检查对应操作的 journal。活动列表为空也不能证明操作没有执行，应结合 App 状态和产物核实。
 
 常用退出码：`0` 命令完成、`1` 测试/校验/评审失败、`2` 输入错误、`3` 环境不可用、`4` 工作流冲突、`5` deadline、`130` 取消。命令完成不一定代表业务目标已满足，仍需检查 readiness、partial、runnerErrors 等结果。
 
@@ -355,6 +381,8 @@ npx --no-install fliwright session status \
 | --- | --- |
 | 安装插件后 Agent 看不到 Skills | 新建聊天/CLI 会话，确认插件启用；IDE 扩展使用直接安装 Skills 方式 |
 | Agent 会读 Skill，但无法执行 CLI | 运行 `init --agent codex --yes` 准备项目运行环境，后续使用项目本地命令；插件本身不包含目标项目运行环境 |
+| `SESSION_AMBIGUOUS` / `SESSION_UNAVAILABLE` | 重新列出会话，核对项目目录、设备和连接状态。目标缺失时检查 bridge 和当前 VM URL，再按需连接 |
+| `RESOURCE_BUSY` / `SERVER_BUSY` | 前者检查当前会话的任务和控制权，后者查看服务全局的 `activeCount`、`retainedCount`。等待或联系使用方，勿强制关闭共用会话 |
 | 依赖版本无法从 registry 安装 | 确认所用 Fliwright 版本已发布到项目配置的 registry；内部或源码版本沿用团队的 Node/Dart 依赖来源，安装 Skills 不会发布依赖 |
 | `doctor` 完成但在线操作失败 | 使用 `doctor --strict --vm-url ... --json` 并查看 `data.checks`；确认启动的是 bridge 入口、URL 当前有效且网络可达 |
 | 重启 App 后旧目标不能点击 | 重新抓取 snapshot，获取当前 App/isolate 的 ref |

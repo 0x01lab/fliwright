@@ -1,6 +1,6 @@
 {
   "name": "@fliwright/cli",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Command-line runner, recorder, and diagnostics for Fliwright Flutter E2E tests.",
   "license": "MIT",
   "repository": {
@@ -69,7 +69,11 @@
     "zod": "^3.25.76",
     "zod-to-json-schema": "^3.25.2",
     "@fliwright/devices": "workspace:*",
-    "@fliwright/native": "workspace:*"
+    "@fliwright/native": "workspace:*",
+    "@fliwright/protocol": "workspace:*",
+    "@fliwright/client": "workspace:*",
+    "@fliwright/server": "workspace:*",
+    "@fliwright/plugin-riverpod": "workspace:*"
   },
   "peerDependencies": {
     "vitest": "5.0.5",

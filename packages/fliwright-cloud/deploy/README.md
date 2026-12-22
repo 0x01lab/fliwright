@@ -1,5 +1,19 @@
 # Cloud 部署与运维
 
+## Mac mini 快速启动
+
+使用已登录桌面的 Apple Silicon Mac 和原生 Node.js 26+。无需解压或全局安装。
+
+```sh
+npx --yes @fliwright/cli@0.1.2 cloud start
+```
+
+打开 [Worker 主机](http://127.0.0.1:4780/workers)，点「添加 Worker 主机」，输入主机 ID，生成配对码。复制「安装并启动命令」并在同一台 Mac 上执行，等待「主机在线」。命令含一次性配对码，请勿转发。运行 Flutter 任务前仍需准备 Xcode、Flutter、项目依赖和专用设备。
+
+- 初始化时可以追加 `--port 4780 --gitlab gitlab.example.com` 指定端口和 GitLab 仓库域名。默认仅允许本机访问。团队访问仍需按下文配置 HTTPS 和身份代理。
+- 也可用 `npm install -g @fliwright/cli@0.1.2`，再运行 `fliwright cloud start`。CLI 在首次启动时按需安装同版本的服务包。
+- `cloud` 和 `worker` 均支持 `start`、`status`、`stop`。服务保存在 `~/.fliwright/services/`，登录桌面后自动启动。每个用户管理一套本机服务。启动不会覆盖已有配置。升级前先停 Worker，再停 Cloud 并备份整个服务目录。
+
 ## 目录约定
 
 程序入口与工作目录无关，使用绝对配置路径即可在任何目录启动。

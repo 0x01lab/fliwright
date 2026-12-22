@@ -8,7 +8,7 @@ import {
   type FliwrightLogEvent,
   type TraceData,
 } from '@fliwright/core';
-import { resolveProjectConfig } from '@fliwright/cli';
+import { loadWorkspaceProjectConfig } from '../WorkspaceProjectConfig.js';
 import { RunArtifactStore, type RunArtifactIndexEntry } from '../testing/RunArtifactStore.js';
 import {
   TIMELINE_FILE_NAME,
@@ -67,7 +67,7 @@ export class RunViewerService {
 
   /** Return the configured run history when it exists. */
   async getRunsDir(root: vscode.Uri): Promise<vscode.Uri | undefined> {
-    const config = await resolveProjectConfig(root.fsPath);
+    const config = await loadWorkspaceProjectConfig(root);
     const directory = vscode.Uri.file(config.runsRoot!);
     try {
       await vscode.workspace.fs.stat(directory);

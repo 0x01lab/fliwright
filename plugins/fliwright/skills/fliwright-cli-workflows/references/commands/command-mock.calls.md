@@ -15,7 +15,7 @@ Use to verify whether a workflow made a request or matched a mock route.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Does not clear history. Use clear-calls to begin a new observation window without changing routes.
 

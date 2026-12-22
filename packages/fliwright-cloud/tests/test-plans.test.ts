@@ -78,6 +78,7 @@ it('counts a shared regression case once and reports planned manual work with no
   expect(frozen).toMatchObject({ summary: { conclusion: 'passed', counts: { total: 2, passed: 2 } } });
   await call('POST', `${path}/execute`, { checkIds: [itemId] }, 'rerun');
   expect((await call('GET', path)).counts).toMatchObject({ running: 1, passed: 1 });
+  expect((await call('GET', path)).items[0].result.requestState).toBe('queued');
   const frozenReport = await call('GET', `plan-reports/${frozen.id}`);
   expect(frozenReport).toMatchObject({ summary: { counts: { passed: 2 } } });
   expect((await server.inject({ url: `/api/plan-reports/${frozen.id}`, headers })).json()).toEqual(frozenReport);
@@ -441,4 +442,31 @@ it('freezes the full branch catalog per configuration and runs shared bindings o
   expect((await call('POST', `${path}/reports`, {}, 'full-report')).summary.counts.total).toBe(6);
   const subset = await call('POST', base, { ...create, scope: 'plan', candidates: [create.candidates[0]] }, 'subset');
   expect((await call('GET', `${base}/${subset.id}`)).counts.total).toBe(4);
+  const { name, kind, configurations, cases, regressionSets } = plan;
+  const saved = await call('PUT', `test-plans/${plan.id}?revision=1`, { name, kind, configurations, cases, regressionSets, branch, scope: 'plan' });
+  const limited = await call('POST', base, { ...create, revision: saved.revision, candidates: [create.candidates[0]] }, 'saved-scope');
+  expect((await call('GET', `${base}/${limited.id}`)).counts.total).toBe(4);
+  const full = await call('POST', base, { ...create, revision: saved.revision, scope: 'catalog' }, 'explicit-full');
+  expect((await call('GET', `${base}/${full.id}`)).counts.total).toBe(6);
+});
+
+it('expands only enabled compatible catalog cases and diagnoses incompatible explicit bindings', async () => {
+  const { call, store, catalogId } = setup();
+  const branch = 'main';
+  const configurations = ['ios', 'android'].map(platform => ({ id: platform, name: platform, platform, environment: 'staging' }));
+  const catalog = store.catalog('app', catalogId);
+  const scan = store.createCatalogScan('app', undefined, undefined, branch);
+  const lease = store.claimCatalogScan('mac')!;
+  store.pinCatalogScanCommit('mac', scan.scanId, lease.token, commit);
+  const entry = (name: string) => ({ ...catalogCase, titlePath: [name], caseId: digest(JSON.stringify([catalogCase.file, [name], 0])) });
+  catalog.suites[0].cases = [{ caseId, ...catalogCase, platform: 'android' }, entry('common'), { ...entry('disabled'), disabled: true }];
+  store.finishCatalogScan('mac', scan.scanId, lease.token, { ...catalog, catalogId: scan.scanId });
+  const plan = await call('POST', 'test-plans', { name: 'Mixed', kind: 'regression', branch, configurations,
+    cases: [{ caseKey: 'wrong', title: 'Wrong binding', binding: { caseId }, configurations: ['ios'] }] });
+  const cycle = await call('POST', `test-plans/${plan.id}/cycles`, { revision: 1, name: 'RC1', execute: true,
+    candidates: configurations.map(({ id }) => ({ configurationId: id, catalogId: scan.scanId, build: '1' })) }, 'mixed');
+  expect(cycle.resolution.find((item: { issue?: string }) => item.issue)?.issue).toMatch(/android.*ios/i);
+  expect(store.queue().map(r => [r.planExecution?.platform, r.selection?.caseId]).sort()).toEqual([
+    ['android', caseId], ['android', entry('common').caseId], ['ios', entry('common').caseId],
+  ].sort());
 });

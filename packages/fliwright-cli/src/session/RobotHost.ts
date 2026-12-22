@@ -1,3 +1,4 @@
+import { TaskControl, type Authority, type ControlRequest } from './TaskControl.js';
 import { CliJsonAdapter, captureDiscoveryScreenshot, dispatchDiscoveryAction, discoverInteractions, RobotExplorer, robotDirectory,
   ScenarioCoordinator, ScenarioPreparationError, ScenarioResolver, type FliwrightDriver, type RobotDevice } from '@fliwright/core';
 import { z } from 'zod';
@@ -30,6 +31,8 @@ export async function robotDevice(driver: FliwrightDriver, cwd: string, name: st
 const command = z.object({ command: z.enum(['start', 'status', 'pause', 'resume', 'stop']), taskId: z.string().regex(/^[a-f0-9]{64}$/) });
 
 export class RobotHost {
+  private readonly controls = new Map<string, TaskControl>();
+  get activeTaskIds() { return [...this.tasks].filter(([, task]) => !['completed', 'cancelled', 'failed'].includes(task.snapshot().state)).map(([id]) => id); }
   private readonly tasks = new Map<string, RobotExplorer>();
   private readonly running = new Set<Promise<void>>();
   private starting = false;
@@ -48,7 +51,15 @@ export class RobotHost {
       finally { this.starting = false; }
     } else if (task && task.snapshot().mode !== message.mode) {
       throw new CliError('TASK_UNAVAILABLE', 'Task is unavailable in this mode.', 4);
-    } else if (task && request.command !== 'status') task.control(request.command);
+    } else if (task && request.command !== 'status') {
+      if (this.controls.has(taskId)) throw new CliError('CONTROL_REQUIRED', 'Use the shared server to control this task.', 4);
+      task.control(request.command);
+    }
+    const control = this.controls.get(taskId);
+    if (control && message.control) {
+      const value = await control.request(message.control as ControlRequest);
+      return { ...value, sessionId: this.sessionId } as ReturnType<RobotExplorer['snapshot']> & { sessionId: string };
+    }
     if (!task) throw new CliError('TASK_UNAVAILABLE', 'Task is unavailable in this session.', 4);
     return { sessionId: this.sessionId, ...task.snapshot() };
   }
@@ -63,10 +74,18 @@ export class RobotHost {
     const adapter = explorationAgent(input, input.strategy !== 'robot');
     const explorer = new RobotExplorer(taskId, workspace, input, adapter && new CliJsonAdapter(adapter));
     const persist = () => saveRobotRecord(directory, { signature, sessionId: this.sessionId, snapshot: explorer.snapshot() });
+    if (message.authority) {
+      const authority = message.authority as Authority;
+      const control = new TaskControl(explorer, authority, directory);
+      await control.persist();
+      this.controls.set(taskId, control);
+      const expiry = setTimeout(() => explorer.control('stop'), Math.max(0, Date.parse(authority.expiresAt) - Date.now()));
+      expiry.unref();
+    }
     await persist();
     if (this.closing) explorer.control('stop');
     this.tasks.set(taskId, explorer);
-    const work = explorer.run((signal, execute) => this.host.runRobot(signal, async (driver, isOwned) => {
+    const work = explorer.run((signal, execute) => this.host.runLeased(signal, async (driver, isOwned) => {
       const device = await robotDevice(driver, this.cwd, input.scenario, isOwned, input.homeRoute);
       return execute(device);
     }), persist).finally(() => { this.running.delete(work); });

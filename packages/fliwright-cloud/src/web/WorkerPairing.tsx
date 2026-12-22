@@ -40,7 +40,8 @@ export function WorkerPairing({ role, workers }: { role?: string; workers?: Exec
   return role === 'admin' ? <PairingControls workers={workers} /> : null;
 }
 
-const cli = 'npx --yes @fliwright/cloud-worker';
+declare const __FLIWRIGHT_VERSION__: string;
+const start = `npx --yes @fliwright/cli@${__FLIWRIGHT_VERSION__} worker start`;
 
 function PairingControls({ workers }: { workers?: ExecutionWorker[] }) {
   const [panel, setPanel] = useState<'wizard' | 'history' | null>(null);
@@ -126,15 +127,16 @@ function PairingControls({ workers }: { workers?: ExecutionWorker[] }) {
             <DialogFooter>{duplicate && <Button variant="secondary" onClick={() => setPanel('history')}>查看配对记录</Button>}<Button type="submit" disabled={busy || !validId.test(workerId) || !!duplicate}>{busy ? '正在生成…' : '生成配对码'}</Button></DialogFooter>
           </form>}
           {current && enrollment?.code && state === 'pending' && <>
-            <p>在 <strong className="break-all">{current.workerId}</strong> 的终端运行。<code>./cloud-worker</code> 必须是新目录。</p>
-            <CopyCommand label="配对并启动命令" value={`${cli} pair ${shellQuote(window.location.origin)} ./cloud-worker --code ${shellQuote(enrollment.code)} --start`} />
-            <p className="text-muted-foreground">配对码剩余 <span role="timer" className="font-mono tabular-nums">{countdown(current.expiresAt, now)}</span></p>
+            <p>在 <strong className="break-all">{current.workerId}</strong> 的终端运行一次，即可安装 Worker 并在后台连接 Cloud。需要 Apple Silicon Mac 和 Node.js 26+。</p>
+            {['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) && <p className="text-muted-foreground">当前是本机地址，请在运行 Cloud 的 Mac 上执行。</p>}
+            <CopyCommand label="安装并启动命令" value={`printf '%s\\n' ${shellQuote(enrollment.code)} | ${start} --server ${shellQuote(window.location.origin)} --code-stdin`} />
+            <p className="text-muted-foreground">命令含一次性配对码，请勿转发。剩余 <span role="timer" className="font-mono tabular-nums">{countdown(current.expiresAt, now)}</span></p>
             <div className="flex flex-wrap items-center justify-between gap-2"><span role="status" className="inline-flex items-center gap-2 text-muted-foreground"><Clock3 className="size-4" />等待主机完成配对…</span><Button variant="ghost" onClick={() => setConfirm(current)}>撤销配对码</Button></div>
           </>}
           {current && (state === 'revoked' || state === 'expired') && <><p role="status">{current.workerId} 的配对码{stateLabel[state]}。</p><DialogFooter><Button onClick={() => { setEnrollment(undefined); setWorkerId(current.workerId); }}>重新配对</Button></DialogFooter></>}
           {current && state === 'paired' && <>
             <div role="status" className="flex items-center gap-2 text-sm font-semibold"><CircleCheck className="size-5 text-pass-ink" /><span className="break-all">{current.workerId} 已配对</span></div>
-            {!enrollment?.code && <CopyCommand label="启动命令" value={`${cli} run ./cloud-worker/worker.json`} />}
+            {!enrollment?.code && <CopyCommand label="启动命令" value={start} />}
             <p role="status" className="rounded-md bg-muted p-3">{online ? '主机在线' : '等待主机上线…'}</p>
             <DialogFooter><Button onClick={finish}>返回主机列表</Button></DialogFooter>
           </>}

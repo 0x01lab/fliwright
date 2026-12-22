@@ -1,9 +1,11 @@
+import { Input } from './components/ui/input.js';
 import React, { useEffect, useState } from 'react';
 import type { CatalogScan, TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlanCase } from '../test-plan-contracts.js';
 import { Alert } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
 import { api } from './data.js';
+import { useRefreshScanActivity } from './scan-activity.js';
 import { useResource } from './query.js';
 
 export function ScanBranch({ projectId, branch, role, reload, hasCatalog, emptyMessage, onSyncing, onSynced }: {
@@ -11,6 +13,7 @@ export function ScanBranch({ projectId, branch, role, reload, hasCatalog, emptyM
   onSyncing?: (syncing: boolean) => void; onSynced?: (scanId: string) => void;
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const refreshActivity = useRefreshScanActivity();
   const [scanId, setScanId] = useState('');
   const [error, setError] = useState('');
   const path = `/api/projects/${projectId}/scans`;
@@ -39,6 +42,7 @@ export function ScanBranch({ projectId, branch, role, reload, hasCatalog, emptyM
     try {
       const job = await api<CatalogScan>(path, 'POST', { branch });
       setScanId(job.scanId);
+      void refreshActivity();
     } catch (cause) {
       setError((cause as Error).message);
       onSyncing?.(false);
@@ -62,6 +66,7 @@ export function ScanBranch({ projectId, branch, role, reload, hasCatalog, emptyM
 
 export function BranchCatalogCases({ catalog, entries, add }: { catalog: TestCatalog; entries: PlanCase[]; add: (cases: PlanCase[]) => void }) {
   const [selected, setSelected] = useState(new Set<string>());
+  const [search, setSearch] = useState('');
   const included = new Set(entries.map(entry => entry.caseKey));
   for (const { binding } of entries) if (binding && 'caseId' in binding) included.add(binding.caseId);
   const choices = new Map<string, { suite: string; title: string; duplicateIndex: number }>();
@@ -70,8 +75,11 @@ export function BranchCatalogCases({ catalog, entries, add }: { catalog: TestCat
       if (!choices.has(entry.caseId)) choices.set(entry.caseId, { suite: suite.id, title: entry.titlePath.join(' › '), duplicateIndex: entry.duplicateIndex });
     }
   }
-  const available = [...choices.keys()].filter(id => !included.has(id));
-  const pending = available.filter(id => selected.has(id));
+  const term = search.trim().toLowerCase();
+  const visible = [...choices].filter(([, item]) => `${item.suite} ${item.title}`.toLowerCase().includes(term));
+  const available = visible.map(([id]) => id).filter(id => !included.has(id));
+  const pending = [...selected].filter(id => choices.has(id) && !included.has(id));
+  const marked = available.filter(id => selected.has(id)).length;
   function toggle(id: string, checked: boolean) {
     const next = new Set(selected);
     if (checked) next.add(id); else next.delete(id);
@@ -87,11 +95,17 @@ export function BranchCatalogCases({ catalog, entries, add }: { catalog: TestCat
   return <fieldset className="grid min-w-0 gap-2">
     <legend className="mb-2 break-all text-sm font-medium">{catalog.branch} · <code title={catalog.commit}>{catalog.commit.slice(0, 12)}</code> · {new Date(catalog.createdAt).toLocaleString('zh-CN')} · {choices.size} 条目录用例</legend>
     {choices.size ? <>
+      <Input type="search" aria-label="搜索目录用例" placeholder="搜索编号、名称或套件" value={search}
+        onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} onChange={event => setSearch(event.target.value)} />
       <label className="flex items-center gap-2"><input type="checkbox" disabled={!available.length}
-        checked={available.length > 0 && pending.length === available.length} ref={el => { if (el) el.indeterminate = pending.length > 0 && pending.length < available.length; }}
-        onChange={event => setSelected(event.target.checked ? new Set(available) : new Set())} />全选可加入用例</label>
+        checked={available.length > 0 && marked === available.length} ref={el => { if (el) el.indeterminate = marked > 0 && marked < available.length; }}
+        onChange={event => {
+          const next = new Set(selected);
+          for (const id of available) if (event.target.checked) next.add(id); else next.delete(id);
+          setSelected(next);
+        }} />{term ? `全选匹配用例（${available.length}）` : '全选可加入用例'}</label>
       <div className="grid max-h-64 gap-1 overflow-y-auto rounded bg-muted/40 p-2">
-        {[...choices].map(([id, item]) => <label key={id} className="flex items-start gap-2 break-words"><input type="checkbox" className="mt-1" disabled={included.has(id)}
+        {visible.map(([id, item]) => <label key={id} className="flex items-start gap-2 break-words"><input type="checkbox" className="mt-1" disabled={included.has(id)}
           checked={included.has(id) || selected.has(id)} onChange={event => toggle(id, event.target.checked)} />
           <span>{item.suite} · {item.title}{item.duplicateIndex > 0 && ` #${item.duplicateIndex + 1}`}{included.has(id) && '（已加入）'}</span>
         </label>)}

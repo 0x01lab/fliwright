@@ -37,9 +37,11 @@ extension LocalDevice {
 }
 
 struct DestinationPicker: View {
-    let shell: ProjectShell
+    let browser: ResourceBrowser
     let runtime: ProjectRuntime?
     let manage: () -> Void
+    let preview: (LocalDevice) -> Void
+    let sessionSettings: () -> Void
     @State private var presented = false
     @State private var query = ""
     @State private var multiple = false
@@ -47,21 +49,18 @@ struct DestinationPicker: View {
     @State private var highlighted: String?
     @FocusState private var searching: Bool
 
-    private var inventory: [LocalDevice] {
-        runtime?.browser.devices ?? shell.devices.map {
-            LocalDevice(id: $0, name: $0, platform: $0.contains("Pixel") ? "android" : "ios",
-                        state: "online", kind: "simulator", osVersion: nil)
-        }
-    }
+    private var inventory: [LocalDevice] { browser.devices }
     private var groups: [(String, [LocalDevice])] {
-        LocalDevice.groups(inventory, recent: runtime?.browser.recentDevices ?? [], filter: query)
+        LocalDevice.groups(inventory, recent: browser.recentDevices, filter: query)
     }
-    private var selection: [String] { runtime?.browser.deviceIDs ?? [shell.device].compactMap { $0 } }
+    private var selection: [String] { browser.deviceIDs }
     private var title: String {
         if selection.count > 1 { return "\(selection.count) devices" }
         if let device = inventory.first(where: { $0.id == selection.first }) { return device.name }
-        if let runtime { return runtime.browser.endpoint.isEmpty ? "Choose Device" : "VM Service" }
-        return "Offline"
+        if !selection.isEmpty { return browser.scanning ? "Finding device…" : "Device unavailable" }
+        if let app = runtime?.observation.app { return "Shared · \(app.name)" }
+        if runtime != nil { return "Shared Session" }
+        return browser.scanning ? "Finding Simulators…" : "Choose Simulator"
     }
 
     var body: some View {
@@ -78,9 +77,9 @@ struct DestinationPicker: View {
                 Image(systemName: "chevron.down").font(.caption2)
             }.frame(maxWidth: 210)
         }
-        .disabled(runtime == nil && shell.devices.isEmpty || runtime?.browser.recording == true || runtime?.browser.running != nil)
+        .disabled(browser.recording || browser.running != nil || browser.preparation != nil || runtime?.busy == true)
         .popover(isPresented: $presented, arrowEdge: .bottom) { menu }
-        .help(runtime == nil ? "Offline preview" : "Choose a run destination")
+        .help(runtime == nil ? "Choose a simulator from Fliwright Server" : "Choose a run destination")
     }
 
     private var menu: some View {
@@ -92,10 +91,16 @@ struct DestinationPicker: View {
                     .onKeyPress(.downArrow) { move(1); return .handled }
                     .onKeyPress(.upArrow) { move(-1); return .handled }
             }.padding(9).background(.quaternary, in: Capsule())
-            if let runtime, !runtime.online || !runtime.trusted {
-                Text(runtime.online ? "Trust the project to discover devices." : "Reconnect to discover devices.")
+            if let runtime, !runtime.online {
+                Text("Reconnect to discover devices.")
             } else if groups.isEmpty {
-                Text(runtime?.browser.scanning == true ? "Scanning…" : "No matching devices").foregroundStyle(.secondary).padding()
+                if browser.scanning {
+                    Text("Scanning…").foregroundStyle(.secondary).padding()
+                } else if !inventory.isEmpty {
+                    Text("No matching devices").foregroundStyle(.secondary).padding()
+                } else if browser.deviceWarning == nil {
+                    Text("No devices found").foregroundStyle(.secondary).padding()
+                }
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -110,60 +115,76 @@ struct DestinationPicker: View {
                     .onChange(of: highlighted) { _, id in if let id { proxy.scrollTo(id) } }
                 }
             }
-            if let runtime {
-                if let warning = runtime.browser.deviceWarning {
-                    Text(warning).font(.caption).foregroundStyle(.secondary).lineLimit(3).help(warning)
-                }
-                Divider()
-                HStack {
+            if let warning = browser.deviceWarning {
+                Text(warning).font(.caption).foregroundStyle(.secondary).lineLimit(3).help(warning)
+            }
+            Divider()
+            HStack {
+                Button("Manage…") { presented = false; manage() }
+                    .help("Manage local simulators and emulators")
+                if let runtime {
                     if multiple {
                         Text("\(draft.count) selected · Run in order").font(.caption)
                         Spacer()
                         Button("Cancel") { presented = false }
                         Button("Done") { apply() }.studioGlass(prominent: true)
-                            .disabled(draft.isEmpty || !draft.allSatisfy { id in inventory.contains { $0.id == id && $0.available } })
+                            .disabled(draft.isEmpty || !draft.allSatisfy { id in inventory.contains { $0.id == id && selectable($0) } })
                     } else {
-                        Button("Manage…") { presented = false; manage() }
-                        Button("Refresh", systemImage: "arrow.clockwise") { Task { await runtime.browser.scanDevices(runtime) } }
-                            .labelStyle(.iconOnly).disabled(runtime.browser.scanning || !runtime.online || !runtime.trusted)
+                        Button("Session…") { presented = false; sessionSettings() }
+                        refresh.disabled(!runtime.online)
                         Spacer()
                         Button("Select Multiple") { multiple = true; searching = true }.disabled(groups.isEmpty)
                     }
+                } else {
+                    Text("Fliwright Server").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    refresh
                 }
-            } else { Text("Offline preview").font(.caption).foregroundStyle(.secondary) }
+            }
         }
         .padding(12).frame(width: 402).studioGlass()
         .task {
             searching = true
-            if let runtime { await runtime.browser.scanDevices(runtime) }
+            await browser.scanDevices(runtime)
             draft = selection
             resetHighlight()
         }
         .onChange(of: query) { resetHighlight() }
+        .onChange(of: inventory) { resetHighlight() }
+        .onChange(of: selection) { if !multiple { draft = selection; resetHighlight() } }
         .onExitCommand { presented = false }
+    }
+
+    private var refresh: some View {
+        Button("Refresh", systemImage: "arrow.clockwise") { Task { await browser.scanDevices(runtime, refresh: true) } }
+            .labelStyle(.iconOnly).disabled(browser.scanning).help("Refresh devices from Fliwright Server")
     }
 
     private func row(_ device: LocalDevice) -> some View {
         let active = device.id == highlighted
+        let enabled = selectable(device)
         return HStack(spacing: 7) {
             Image(systemName: "checkmark").opacity(draft.contains(device.id) ? 1 : 0).frame(width: 14)
             Image(systemName: device.symbol).frame(width: 16)
             Text(device.name).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Text(device.available ? device.system : device.state).font(.callout)
+            Text(device.available ? device.system : enabled ? "Starts on run" : device.state).font(.callout)
                 .foregroundStyle(active ? Color.white.opacity(0.9) : Color.secondary)
         }
         .padding(.horizontal, 10).frame(height: 30)
-        .foregroundStyle(active ? Color.white : device.available ? Color.primary : Color.secondary)
+        .foregroundStyle(active ? Color.white : enabled ? Color.primary : Color.secondary)
         .background(active ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7))
         .contentShape(Rectangle()).onTapGesture { choose(device.id) }
-        .onHover { if $0 && device.available { highlighted = device.id } }
-        .help(device.available ? device.id : "Start or connect the device, then refresh.")
+        .onHover { if $0 && enabled { highlighted = device.id } }
+        .help(enabled ? device.id : "Start or connect the device, then refresh.")
         .accessibilityElement(children: .combine).accessibilityAddTraits(draft.contains(device.id) ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { choose(device.id) }.disabled(!device.available)
+        .accessibilityAction { choose(device.id) }.disabled(!enabled)
     }
 
-    private var choices: [String] { groups.flatMap(\.1).filter(\.available).map(\.id) }
+    private func selectable(_ device: LocalDevice) -> Bool {
+        runtime == nil ? device.available : device.testDestination
+    }
+    private var choices: [String] { groups.flatMap(\.1).filter { selectable($0) }.map(\.id) }
     private func resetHighlight() { highlighted = choices.first(where: draft.contains) ?? choices.first }
     private func move(_ step: Int) {
         let ids = choices
@@ -179,7 +200,8 @@ struct DestinationPicker: View {
         } else { draft = [id]; apply() }
     }
     private func apply() {
-        if let runtime { runtime.browser.selectDevices(draft) } else { shell.device = draft.first }
+        browser.selectDevices(draft)
         presented = false
+        if let device = browser.selectedDevice, SimulatorCapture(device) != nil { preview(device) }
     }
 }

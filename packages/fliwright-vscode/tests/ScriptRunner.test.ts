@@ -1,10 +1,30 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { afterEach } from 'vitest';
+import { connectServer, openProject } from '@fliwright/client';
+
+import { realpath } from 'node:fs/promises';
 import { mkdir, symlink } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Uri } from 'vscode';
 import { ScriptRunner } from '../src/scripts/ScriptRunner.js';
-import { terminalScriptCommand } from '../src/extension.js';
 import { createWorkspace, readText, writeText } from './helpers/workspace.js';
+
+async function openFixture(cwd: string) {
+  const vm = spawn(process.execPath, [resolve('../fliwright-cli/tests/studio-robot-vm.mjs')], { cwd });
+  const { url } = JSON.parse(String((await once(vm.stdout, 'data'))[0]));
+  const { client } = (await connectServer(resolve('../fliwright-cli/dist/session/shared/server.js')))!;
+  const projectHandle = await openProject(client, cwd, 'blackbox', ['observe','execute','control'], 'script test');
+  const { sessionId } = await client.call<{sessionId:string}>('session.open', {projectHandle, target:{vmUrl:url}, operationId:'open'});
+  afterEachFixture = async () => {
+    try { await client.call('session.close', {projectHandle, sessionId, operationId:'close'}); }
+    finally { client.close(); vm.kill(); }
+  };
+  return sessionId;
+}
+let afterEachFixture: (() => Promise<void>) | undefined;
+afterEach(async () => { const cleanup = afterEachFixture; afterEachFixture = undefined; await cleanup?.(); });
 
 describe('ScriptRunner', () => {
   it('runs a node script with VM Service environment variables and streamed output', async () => {
@@ -22,16 +42,16 @@ describe('ScriptRunner', () => {
         uri: Uri.file(`${root}/.fliwright/scripts/env.mjs`),
         label: 'env.mjs',
       },
-      vmServiceUrl: 'ws://127.0.0.1:52746/example=/ws',
+      sessionId: await openFixture(root),
       onOutput: (chunk, stream) => output.push(`${stream}:${chunk.trim()}`),
     });
 
     expect(result.passed).toBe(true);
     expect(result.totalTests).toBe(1);
-    expect(result.stdout).toContain('ws://127.0.0.1:52746/example=/ws');
-    expect(result.stderr).toContain('ws://127.0.0.1:52746/example=/ws');
-    expect(output).toContain('stdout:ws://127.0.0.1:52746/example=/ws');
-    expect(output).toContain('stderr:ws://127.0.0.1:52746/example=/ws');
+    expect(result.stdout).toContain('[redacted]');
+    expect(result.stderr).toContain('[redacted]');
+    expect(output).toContain('stdout:[redacted]');
+    expect(output).toContain('stderr:[redacted]');
   });
 
   it('waits for script completion before resolving so follow-up state sync can read final app state', async () => {
@@ -91,7 +111,7 @@ describe('ScriptRunner', () => {
         uri: Uri.file(`${root}/.fliwright/scripts/auto.mjs`),
         label: 'auto.mjs',
       },
-      vmServiceUrl: 'ws://127.0.0.1:52746/example=/ws',
+      sessionId: await openFixture(root),
     });
 
     expect(result.passed).toBe(true);
@@ -107,45 +127,25 @@ describe('ScriptRunner', () => {
       expect.stringMatching(/vitest\.json$/),
       '--reporter',
       expect.stringMatching(/fliwright-vitest[\\/]dist[\\/]RecoveryReporter\.js$/),
+      '--reporter',
+      expect.stringMatching(/fliwright-test-progress-[^\\/]+[\\/]reporter\.mjs$/),
     ]);
     expect(payload.config).not.toContain("from 'vitest/config'");
     expect(payload.config).toMatch(/from "file:.*preset\.js"/);
-    expect(payload.config).toContain(`root: ${JSON.stringify(root)}`);
+    expect(payload.config).toContain(`root: ${JSON.stringify(await realpath(root))}`);
     expect(payload.config).toContain('include: [".fliwright/scripts/auto.mjs"]');
     expect(payload.config).toContain('maxWorkers: 1');
     expect(payload.config).toContain('isolate: false');
     expect(payload.config).toContain('fileParallelism: false');
-    expect(payload.vmServiceUrl).toBe('ws://127.0.0.1:52746/example=/ws');
-    expect(payload.vmUrl).toBe('ws://127.0.0.1:52746/example=/ws');
+    expect(payload.vmServiceUrl).toBe('[redacted]');
+    expect(payload.vmUrl).toBe('[redacted]');
   });
 
-  it('builds the VS Code terminal command without pnpm exec for @fliwright/vitest scripts', async () => {
+  it('rejects scripts outside the selected project', async () => {
     const root = await createWorkspace();
-    await writeText(root, 'package.json', JSON.stringify({ type: 'module' }));
-    await mkdir(join(root, 'node_modules/@fliwright'), { recursive: true });
-    await symlink(resolve('../fliwright-vitest'), join(root, 'node_modules/@fliwright/vitest'), 'dir');
-    await writeText(root, '.fliwright/scripts/auto.mjs', [
-      "import { script } from '@fliwright/vitest';",
-      "script('auto', async () => {});",
-    ].join('\n'));
-    await writeText(root, 'node_modules/vitest/package.json', JSON.stringify({
-      name: 'vitest',
-      type: 'module',
-      main: './vitest.mjs',
-    }));
-    await writeText(root, 'node_modules/vitest/vitest.mjs', '');
-
-    const command = await terminalScriptCommand(Uri.file(root), {
-      kind: 'scriptFile',
-      uri: Uri.file(`${root}/.fliwright/scripts/auto.mjs`),
-      label: 'auto.mjs',
-    });
-
-    expect(command).not.toContain('pnpm');
-    expect(command).not.toContain('exec vitest');
-    expect(command).not.toContain('poolOptions');
-    expect(command).not.toContain('fileParallelism');
-    expect(command.replace(/\\/g, '/')).toContain('/node_modules/vitest/vitest.mjs run .fliwright/scripts/auto.mjs');
-    expect(command).toContain('--config');
+    const other = await createWorkspace();
+    await writeText(other, 'outside.mjs', 'process.exit(0)');
+    await expect(new ScriptRunner().run({ workspaceRoot: Uri.file(root),
+      script: { kind:'scriptFile',uri:Uri.file(join(other,'outside.mjs')),label:'outside' } })).rejects.toThrow(/project script/);
   });
 });

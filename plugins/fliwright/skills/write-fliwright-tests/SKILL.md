@@ -53,7 +53,7 @@ Run evidence uses the project's resolved `runsRoot`, defaulting to `~/.fliwright
 3. Start new files with `import { test, expect } from '@fliwright/vitest'` or `import { script, expect } from '@fliwright/vitest'`. If the project has `.fliwright/support/*-test.ts`, import `test`/`expect` from that support module instead so app-specific helpers are injected consistently. Use the fixture objects `{ page, driver, flow, mock, agent, aiRuntime, timeline, logger }` when relevant.
 4. Declare reusable setup as a named composed `TestScenario`; authenticated business tests use app-owned `auth.seedLoggedIn`, never real login or generic provider overrides. Use `mock.rules(...)` or `flow.step()` for test-specific changes and user actions. In `script` mode, use `flow.frame()`, `logger`, or `agent.verify()` to record facts; use `expect(locator, title?)` only when failure should stop the run.
 5. Avoid fixed sleeps. Rely on locator assertions, `page.waitFor(...)`, `page.settle()`, or navigation helpers.
-6. Keep committed tests portable. Accept VM Service URLs from CLI/config/env (`FLIWRIGHT_VM_URL`, `FLIWRIGHT_VM_SERVICE_URL`, project `.fliwright/config.json`, or `fliwright.config.ts`); never commit local URLs or device-specific config.
+6. Keep committed tests portable. Accept VM Service URLs from CLI/config/env (`FLIWRIGHT_VM_URL`, `FLIWRIGHT_VM_SERVICE_URL`, `fliwright.config.ts`, or the machine-local workspace config resolved by `workspaceConfigPath()`); never commit local URLs or device-specific config.
 7. Prefer `fliwright run --test path/to/file.ts --json` for active app validation and `fliwright script path/to/file.script.ts --json` for one-off scripts. For direct `pnpm vitest run`, configure `fliwrightPreset()` first; it installs the runner and recovery reporter required by the fixtures. See the setup guide before creating a new test environment.
 
 ## Reference Routing
@@ -61,7 +61,7 @@ Run evidence uses the project's resolved `runsRoot`, defaulting to `~/.fliwright
 Read only the reference needed for the current task:
 
 - First Fliwright test or environment setup: [references/getting-started.md](references/getting-started.md)
-- Starting a test file: [references/test-templates.md](references/test-templates.md) — explicit per-file home/Mock hooks, single case, `test.for`, `test.each`, distinct scenarios and submission verification.
+- Starting a test file: [references/test-templates.md](references/test-templates.md) — entry state and cleanup, single case, `test.for`, `test.each`, distinct scenarios and submission verification.
 - Test-goal analysis, case derivation, scenario selection/creation and mock correctness: [references/scenario-design.md](references/scenario-design.md)
 - Vitest version, official API sources, `test.for` / `test.each`, hooks, cleanup and test collection: [references/vitest-authoring.md](references/vitest-authoring.md)
 - Reusable baselines, authenticated business tests, `TestScenario` and `test.scenario(...)`: [references/scenarios.md](references/scenarios.md)
@@ -85,7 +85,7 @@ If unsure which reference applies, open [references/index.md](references/index.m
 - Keep portable cases on `test(...)`. For a required OS, declare `test.platform('android')('title', handler)` or `test.scenario('guest').platform('ios')('title', handler)`. Put `.for(...)` or `.skipIf(...)` after `.platform(...)`. Keep flavor and feature gates separate. Check the catalog's `platform` and `disabled` fields before running a mixed file. [Platform declarations and cold-start fixtures](references/vitest-authoring.md#声明测试平台)
 - Register independent cases with explicit declarations or Vitest `test.for` / `test.each`, not top-level `for` / `forEach` title generation. Prefer `test.for` when using fixtures. Keep distinct scenarios explicit; action/assertion loops inside a case are allowed. See [Vitest authoring](references/vitest-authoring.md).
 - Use the project's extended `test` for hooks that need its fixtures. Keep per-attempt state in a fixture or cleanup closure, and await teardown. Tests sharing one app run serially unless the project provides isolated app instances.
-- For this workflow, explicitly declare the [per-file lifecycle](references/test-templates.md#脚本内生命周期) in every Flutter test script: `test.beforeEach` explicitly calls the target project's existing home-reset helper (for example, Exio's `exio.openHome()`), and `test.afterEach` clears all active App HTTP Mock routes after each attempt, including failures. Inspect the helper's implementation and state requirements before reuse; do not replace an applicable app-specific helper with raw `page.goto('/home')`. If missing, implement it in project support using verified navigation, overlay handling and readiness. Support owns that implementation; each test script owns the explicit call and hook registrations. Import the project's fixture `test` from support. Use strict `driver.mock.clearFlutterRoutes()` for full cleanup; `mock.clearRoutes()` preserves editor-owned routes. Keep Mock JSON sources intact. Tests enter their target route from home; do not depend on scenario navigation to leave them on a different page.
+- Choose the [entry state and cleanup](references/test-templates.md#脚本内生命周期) for the behavior under test. Preserve launch, deep-link and scenario entry points. Reuse applicable project hooks. On shared apps, preserve editor routes and clean up only the test’s changes.
 - Put imports first and keep actions, waits and assertions on separate lines. Extract repeated business operations without hiding case identity, scenario selection or expected outcomes.
 - Selectors: stable `Key` > semantics identifier/label/role > exact visible text > scoped text/type > raw widget type fallback.
 - During exploration, use `page.snapshot()` and `page.findRef(...)` to discover candidates, then commit resilient query-based locators such as `page.getByKey(...)`, `page.getByText(...)`, or scoped `page.locator(...)`. Do not commit ephemeral `e<N>` refs from one snapshot.
@@ -101,7 +101,7 @@ If unsure which reference applies, open [references/index.md](references/index.m
 - For zero/exact request counts, define the operation window and wait for its observable completion before checking the total. First-call polling, a single UI node, or network silence alone does not prove exactly-once behavior. See [request assertions](references/assertions.md#请求断言).
 - Use `logger.info/debug/warn/error/success` for script progress and diagnostics; do not make `console.log` the main run log.
 - Keep AI optional and deterministic in CI. Prefer `provider: 'mock'` or `'none'`, catch `AiDisabledError` when AI is optional, and land self-healing suggestions back into stable selectors after review.
-- For HTTP mock rule JSON, prefer `baseRule` plus overrides for repeated endpoint fields, and use `removeBodyFields` when an inherited response field must be absent. See [references/mocks.md](references/mocks.md).
+- Use [Mock rule authoring](../write-fliwright-mock-rules/SKILL.md) for endpoint JSON and [runtime mocks](references/mocks.md) for changing responses during a test.
 - For Item acceptance, reuse shared responses and keep only Item-specific data beside its plan. Compose source-qualified selections in named scenarios; do not load shared and Item directories sequentially. Use `replace: true` for an inherited method/path selection. `applyRuleSet` resets all App Mock routes, including editor-applied routes, and requires Flutter-side support; see [references/mock-rule-sets.md](references/mock-rule-sets.md).
 
 ## Project Fixture Extensions
@@ -112,13 +112,6 @@ When a cold-start test fixture manages its own installation and launch, let it
 clean up the app instance it created. Choose the fixture-owned run mode so the
 fixture can start without a connected editor app. An ordinary test can borrow
 an existing connection and use its scenario for setup. [App lifecycle options](../fliwright-cli-workflows/references/run-lifecycle.md)
-
-## Delivering Scripts For GitLab Test Plans
-
-When writing scripts through `gitlab-test-plan`, cover every acceptance checklist entry. If the checklist is absent, cover the cases derived from requirements.
-Check each case's preconditions, actions, and assertions. Fill in existing partial coverage first, and verify full coverage beyond the smoke run.
-After collecting the runner catalog, return complete and partial bindings and actual blockers to the plan workflow. Use actual run artifacts for execution results.
-Close any gaps you can resolve. If a real blocker remains, report the missing prerequisite and its impact, and mark the script delivery as partially complete.
 
 ## Human Verification And Captcha
 
@@ -132,20 +125,18 @@ Treat captcha, slider verification, QR login, SMS approval, and WebView/Platform
 
 ## Validation
 
-- When implementing UI against a supplied Figma reference, capture the actual
-  app state and inspect it against the matching design after the change and
-  visual fixes. See [screenshot-based UI review](../fliwright-cli-workflows/references/visual-review.md).
-  Functional assertions alone do not verify appearance.
+- For UI changes, follow the [visual review guide](../fliwright-cli-workflows/references/visual-review.md).
 - For new or changed cases, complete the [scenario and mock verification](references/scenario-design.md#验证与交付): check setup, critical request facts and branch-specific outcomes. Report static validation and real execution separately, including unresolved goals.
-- For generated or edited test code, run the narrowest relevant TypeScript check or package test available. Use `pnpm lint`, `pnpm --filter @fliwright/vitest test`, `pnpm --filter @fliwright/core test`, or a targeted `pnpm vitest run path/to/file.ts` as appropriate.
+- Check generated or edited tests with the target project’s TypeScript configuration and focused runner.
 - For new, renamed or parameterized cases, collect the target file with the installed Vitest runner and check expected names, count and uniqueness. When editor discovery is relevant, also check the Tests tree; runtime collection does not prove static discovery. See [collection checks](references/vitest-authoring.md#用例收集与交付).
 - Direct Vitest execution requires `fliwrightPreset()` in the target project's Vitest config; CLI execution installs the runner itself. Use the [CLI command index](../fliwright-cli-workflows/references/commands/index.md) for current flags and lifecycle rules.
+- Check [shared sessions](../fliwright-cli-workflows/references/run-lifecycle.md#shared-sessions) before a live run. Fliwright Server can reuse a session from VS Code or Studio. Select its endpoint for the isolated job with `run --session "$SESSION_ID"`.
 - For automatic selection, run `fliwright run --test path/to/file.test.ts --json` without device or VM pins. Filter mixed files by title with `--test-name` so each run requires at most one OS. Only runnable platform-specific cases can start a stopped simulator. Verify executed cases and device evidence using the [lifecycle guide](../fliwright-cli-workflows/references/run-lifecycle.md#verify-startup-and-reuse).
 - When debugging failures, inspect the run report, `timeline.json`, `logs/events.jsonl`, screenshots/snapshots, diagnostics, and self-healing suggestions before editing selectors blindly.
 
 ## Common Repairs
 
-- `No VM Service URL provided`: check CLI `--vm-url`, `FLIWRIGHT_VM_URL`, `FLIWRIGHT_VM_SERVICE_URL`, `fliwright.config.ts`, `.fliwright/config.json`, then local port discovery. Fixture and CLI resolution differ slightly; see [references/troubleshooting.md](references/troubleshooting.md).
+- `No VM Service URL provided`: for CLI runs inspect `session list --json` and the selected target. For direct Vitest check the fixture URL or its process environment. See [references/troubleshooting.md](references/troubleshooting.md).
 - `Unknown method "ext.fliwright.snap"`: the app runs an old bridge. Upgrade/rebuild before using snap/ref/observe/actionability, or isolate a legacy bare-driver script.
 - `page.dismissKeyboard()` fails with `VM Service error [-32000]: Server error` or the phone keyboard stays open: the running app likely has not loaded the bridge version that calls the native text-input hide channel. Stop and restart the Flutter debug app; rerunning only the TypeScript script does not update Dart bridge code already loaded on the device.
 - Flaky selectors: replace broad text/type queries with Keys, semantics, scoped locators, or selectors discovered from snapshot/ref exploration.

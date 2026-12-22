@@ -12,6 +12,22 @@ const ios = new DeviceDiscovery({ hostPlatform: 'darwin', tools });
 beforeEach(() => { command.mockReset(); });
 
 describe('device discovery', () => {
+  it('limits simulator discovery to virtual devices without querying attached phones', async () => {
+    command.mockImplementation(async (bin, args) => {
+      if (args[0] === 'simctl') return JSON.stringify({ devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [{ udid: 'ios-id', name: 'QA', state: 'Booted' }],
+      } });
+      if (bin === 'emulator') return 'Pixel\nTablet\n';
+      if (args[0] === 'devices') return 'List of devices attached\nusb device\nemulator-5554 device\n';
+      if (args.includes('emu')) return 'Pixel\nOK\n';
+      return '16\n';
+    });
+    const result = await ios.scan({ simulatorsOnly: true });
+    expect(result.devices.map(device => device.id)).toEqual(['avd:Tablet', 'emulator-5554', 'ios-id']);
+    expect(result.diagnostics).toEqual([]);
+    expect(command.mock.calls.some(([, args]) => args.includes('usb') || args.includes('xcdevice'))).toBe(false);
+  });
+
   it('excludes a stale AVD registration from boot candidates while accepting relocated AVDs', async () => {
     const root = await mkdtemp(join(tmpdir(), 'avd-scan-'));
     const directory = join(root, 'avd');

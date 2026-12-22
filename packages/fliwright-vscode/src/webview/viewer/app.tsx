@@ -28,6 +28,7 @@ const evidenceIdentity = (run: SerializableRun) => JSON.stringify([runIdentity(r
 const followingKey = (run: SerializableRun) => (activeStep(run.timeline.nodes) ?? run.timeline.nodes.at(-1))?.id ?? null;
 
 export function ViewerApp(): JSX.Element {
+  const [activity, setActivity] = useState<string>();
   const [run, setRun] = useState<SerializableRun | null>(null);
   const [mode, setMode] = useState<ViewerMode>('trace');
   const [generatingReport, setGeneratingReport] = useState(false);
@@ -45,6 +46,7 @@ export function ViewerApp(): JSX.Element {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent<ViewerInbound>) => {
+      if (event.data.type === 'activity') { setActivity(event.data.label); return; }
       if (event.data.type === 'run') {
         const next = event.data.run;
         const previous = previousRun.current;
@@ -172,6 +174,7 @@ export function ViewerApp(): JSX.Element {
   };
 
   return <div className="flex h-screen flex-col">
+    {activity && <div role="status" className="truncate bg-muted px-3 py-1 text-xs" title={activity}>{activity}</div>}
     <RunStatusBar run={run} generatingReport={generatingReport} onGenerateReport={() => vscode.postMessage({ type: 'generateReport' })}
       onStop={() => vscode.postMessage({ type: 'stopRun', runId: run.runId })}
       mode={mode} onModeChange={next => { setPlaying(false); setMode(next); }} />

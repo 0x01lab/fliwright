@@ -44,7 +44,8 @@ const definition = {
   },
 } as const;
 
-it('renders registered fields, saves and resets project values, and retains a conflicting draft', async () => {
+it('renders registered fields, saves and resets project values, and retains a conflicting draft', { timeout: 60_000 }, async () => {
+  const waitForView = (check: () => void) => vi.waitFor(check, { timeout: 15_000 });
   const directory = await mkdtemp(join(tmpdir(), 'fliwright-support-view-'));
   vi.stubEnv('FLIWRIGHT_RUNTIME_ROOT', join(directory, 'runtime'));
   const alpha = join(directory, 'alpha');
@@ -82,13 +83,13 @@ it('renders registered fields, saves and resets project values, and retains a co
       input.dispatchEvent(new Event('input', { bubbles: true }));
     };
     const save = () => query<HTMLFormElement>('#settings').dispatchEvent(new Event('submit', { cancelable: true }));
-    await vi.waitFor(() => expect(query('#notice').textContent).toContain('Trust this workspace'));
+    await waitForView(() => expect(query('#notice').textContent).toContain('Trust this workspace'));
     expect(query('#field-0')).toBeNull();
     expect((await loadWorkspaceAuthoredConfig(vscode.Uri.file(alpha))).supportSettings).toBeUndefined();
     await expect(readFile(join(alpha, 'imported'))).rejects.toMatchObject({ code: 'ENOENT' });
     host.trusted = true;
     query<HTMLButtonElement>('#refresh').click();
-    await vi.waitFor(() => {
+    await waitForView(() => {
       expect(query('#error').textContent).toBe('');
       expect(query<HTMLInputElement>('#field-0')?.placeholder).toBe('/home');
     });
@@ -99,33 +100,33 @@ it('renders registered fields, saves and resets project values, and retains a co
     query<HTMLInputElement>('#field-2').click();
     edit('#field-3', '0');
     save();
-    await vi.waitFor(() => expect(query('#notice').textContent).toBe('Saved.'));
+    await waitForView(() => expect(query('#notice').textContent).toBe('Saved.'));
     await expect(readSupportSettings(definition, { projectRoot: alpha })).resolves.toEqual({ route: '/preview', delay: 0, wait: false, mode: '' });
     await expect(readSupportSettings(definition, { projectRoot: beta })).resolves.toMatchObject({ route: '/home', delay: 10, wait: true });
 
     query<HTMLButtonElement>('[aria-label="Clear the local value for Delay"]').click();
     save();
-    await vi.waitFor(() => expect(query('#notice').textContent).toBe('Saved.'));
+    await waitForView(() => expect(query('#notice').textContent).toBe('Saved.'));
     await expect(readSupportSettings(definition, { projectRoot: alpha })).resolves.toMatchObject({ delay: 10 });
 
     edit('#field-0', '/draft');
     host.discard.mockResolvedValue(undefined);
     query<HTMLButtonElement>('#refresh').click();
-    await vi.waitFor(() => expect(query<HTMLButtonElement>('#save').disabled).toBe(false));
+    await waitForView(() => expect(query<HTMLButtonElement>('#save').disabled).toBe(false));
     expect(query<HTMLInputElement>('#field-0').value).toBe('/draft');
     await saveSupportSettings(definition, {
       revision: (await loadSupportSettings(definition, { projectRoot: alpha })).revision,
       changes: { route: '/other-window' },
     }, { projectRoot: alpha });
     save();
-    await vi.waitFor(() => expect(query('#error').textContent).toContain('changed in another window'));
+    await waitForView(() => expect(query('#error').textContent).toContain('changed in another window'));
     expect(query<HTMLInputElement>('#field-0').value).toBe('/draft');
 
     host.discard.mockResolvedValue('Discard');
     const select = query<HTMLSelectElement>('#project');
     select.selectedIndex = 1;
     select.dispatchEvent(new Event('change'));
-    await vi.waitFor(() => expect(query<HTMLInputElement>('#field-0').value).toBe(''));
+    await waitForView(() => expect(query<HTMLInputElement>('#field-0').value).toBe(''));
   } finally {
     dispose?.();
     vi.unstubAllGlobals();

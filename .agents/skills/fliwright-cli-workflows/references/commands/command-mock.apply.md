@@ -15,7 +15,7 @@ Use to select a success/error/empty response before exercising the UI.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - endpoint and ruleName are required. Use mock list to discover exact names; method disambiguates endpoints with multiple verbs.
 - Mutates active routes. It does not clear prior calls or reset the rest of the app.

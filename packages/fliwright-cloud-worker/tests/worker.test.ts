@@ -378,3 +378,25 @@ it.each(['cancelled', 'lost'] as const)('reacts to a pushed %s notification with
   expect(calls).toContain('reset');
   expect(detached).toBe(true);
 });
+
+it('only hands the installation to consecutive compatible cases, including after an assertion fails', async () => {
+  const { root, lease, deps } = setup();
+  const agent = new WorkerAgent({ ...lease, root, reusePlanSimulator: true }, deps);
+  deps.releaseNative = async () => {};
+  const app = { bundleId: 'com.example.demo', container: '/sim/demo.app', args: ['--enable-checked-mode'] };
+  const received: unknown[] = [];
+  deps.execute = async (current, _dir, _signal, _stage, _timeline, reset, simulator) => {
+    received.push(simulator?.installed);
+    return { verdict: 'failed', simulatorApp: app, ...(reset ? { deviceReset: 'succeeded' as const } : {}),
+      ...(current.generation === 5 ? { infrastructure: 'permanent' as const } : {}) };
+  };
+  for (const generation of [1, 2, 3, 4, 5, 6, 8]) {
+    deps.claim = async () => ({ ...lease, generation, attemptId: `case-${generation}`, request: { ...lease.request,
+      catalogId: 'scan', input: { ...lease.request.input, commit: 'a'.repeat(40) },
+      target: { ...lease.request.target, flutterArgs: [generation < 3 ? '--dart-define=A=1' : '--dart-define=A=2'] },
+      planExecution: { cycleId: 'cycle', groupId: generation < 4 ? 'a' : 'b', platform: 'ios' },
+    } });
+    await agent.runOnce();
+  }
+  expect(received).toEqual([undefined, app, undefined, undefined, app, undefined, undefined]);
+});

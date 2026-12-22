@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
+import { writeResource, resourceFiles } from '../session/Resources.js';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { loadConfig, resolveWorkspacePath } from '../config.js';
-import { jsonErrorMessage, readJson, writeJson } from '../json.js';
+import { jsonErrorMessage, readJson } from '../json.js';
 import type { FormAnalyzeResult } from '@fliwright/core';
 import type { FormDiscoveryResult, FormRule, FormRulesEntry, FormRulesFile, InvalidFileEntry } from '../types.js';
 
@@ -42,9 +44,7 @@ export class FormRuleService {
   async discover(workspaceRoot: vscode.Uri): Promise<FormDiscoveryResult> {
     const config = loadConfig();
     const root = resolveWorkspacePath(workspaceRoot, config.formRulesDir);
-    const uris = await vscode.workspace.findFiles(
-      new vscode.RelativePattern(workspaceRoot, `${config.formRulesDir.replace(/\\/g, '/')}/*.json`),
-    );
+    const uris = await resourceFiles(workspaceRoot,'form');
     const files: FormRulesEntry[] = [];
     const invalid: InvalidFileEntry[] = [];
 
@@ -71,9 +71,8 @@ export class FormRuleService {
   async createTemplate(workspaceRoot: vscode.Uri, fileName = 'form-rules.json'): Promise<vscode.Uri> {
     const config = loadConfig();
     const root = resolveWorkspacePath(workspaceRoot, config.formRulesDir);
-    await vscode.workspace.fs.createDirectory(root);
     const uri = vscode.Uri.joinPath(root, ensureJsonFileName(fileName));
-    await writeJson(uri, {
+    await writeResource(workspaceRoot, uri, {
       version: 1,
       locale: 'zh-CN',
       formData: [
@@ -129,31 +128,33 @@ export class FormRuleService {
     fields: FormAnalyzeResult['fields'],
   ): Promise<vscode.Uri> {
     const uri = await this.createEmptyRulesFile(workspaceRoot, fileName);
-    await this.appendAnalyzeFields(uri, fields);
+    await this.appendAnalyzeFields(uri, fields, workspaceRoot);
     return uri;
   }
 
   async appendAnalyzeFields(
     uri: vscode.Uri,
     fields: FormAnalyzeResult['fields'],
+    workspaceRoot: vscode.Uri,
   ): Promise<number> {
-    const file = await readJson<FormRulesFile>(uri);
+    const source = await vscode.workspace.fs.readFile(uri);
+    const revision = createHash('sha256').update(source).digest('hex');
+    const file = JSON.parse(Buffer.from(source).toString('utf8')) as FormRulesFile;
     this.validateRulesFile(file);
     const existing = new Set(file.rules.map(ruleIdentity));
     const nextRules = fields
       .map(formRuleFromAnalyzeField)
       .filter((rule) => !existing.has(ruleIdentity(rule)));
     file.rules.push(...nextRules);
-    await writeJson(uri, file);
+    await writeResource(workspaceRoot, uri, file, revision);
     return nextRules.length;
   }
 
   private async createEmptyRulesFile(workspaceRoot: vscode.Uri, fileName: string): Promise<vscode.Uri> {
     const config = loadConfig();
     const root = resolveWorkspacePath(workspaceRoot, config.formRulesDir);
-    await vscode.workspace.fs.createDirectory(root);
     const uri = vscode.Uri.joinPath(root, ensureJsonFileName(fileName));
-    await writeJson(uri, {
+    await writeResource(workspaceRoot, uri, {
       version: 1,
       locale: config.formLocale,
       rules: [],

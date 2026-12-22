@@ -25,6 +25,21 @@ final class ResourceBrowserTests: XCTestCase {
         XCTAssertEqual(browser.recentDevices, [ios.id, pixel.id])
     }
 
+    func testSimulatorIdentitySurvivesAndroidPortChangesAndRejectsAmbiguity() throws {
+        let stopped = LocalDevice(id: "avd:Pixel", name: "Pixel", platform: "android", state: "shutdown",
+                                  kind: "simulator", osVersion: nil, avdName: "Pixel", canBoot: true)
+        func running(_ serial: String, _ name: String) -> LocalDevice {
+            LocalDevice(id: serial, name: name, platform: "android", state: "online", kind: "simulator", osVersion: nil, avdName: name)
+        }
+        let pixel = running("emulator-5554", "Pixel")
+        let other = running(pixel.id, "Other")
+        let rebooted = running("emulator-5556", "Pixel")
+        XCTAssertEqual(try LocalDevice.simulator(pixel.destinationKey, in: [stopped]), stopped)
+        XCTAssertEqual(try LocalDevice.simulator(stopped.destinationKey, in: [other, rebooted]), rebooted)
+        XCTAssertThrowsError(try LocalDevice.simulator(pixel.destinationKey, in: [other]))
+        XCTAssertThrowsError(try LocalDevice.simulator(pixel.destinationKey, in: [pixel, rebooted]))
+    }
+
     func testReadOnlyDiff() {
         XCTAssertEqual(AgentRequestSheet.diff(original: "A\nB\nD", updated: "A\nC\nD"), "  A\n- B\n+ C\n  D")
         XCTAssertEqual(AgentRequestSheet.diff(original: "", updated: "New"), "+ New")
@@ -33,14 +48,24 @@ final class ResourceBrowserTests: XCTestCase {
     func testNativeSourceEditorLanguagesAndReadOnlyConfiguration() {
         let document = AssetDocument(source: "", revision: "fixture")
         for (path, language) in [("rules.flow.json", "json"), ("script.mjs", "javascript"),
-                                 ("suite.test.mts", "typescript"), ("App.tsx", "tsx")] {
+                                 ("suite.test.mts", "typescript"), ("App.tsx", "tsx"),
+                                 ("view.jsx", "jsx"), ("app.dart", "dart"), ("pubspec.yaml", "yaml")] {
             let preview = SourcePreview(document: document, path: path, selectedLine: nil)
             XCTAssertEqual(preview.language.id.rawValue, language)
+            XCTAssertNotNil(preview.language.language, path)
             let configuration = SourcePreview.configuration(colorScheme: .light)
             XCTAssertFalse(configuration.behavior.isEditable)
             XCTAssertTrue(configuration.behavior.isSelectable)
             XCTAssertTrue(configuration.peripherals.showGutter)
             XCTAssertTrue(configuration.peripherals.showFoldingRibbon)
+        }
+    }
+
+    func testSourcePreviewOmitsUnrelatedParsers() {
+        let document = AssetDocument(source: "", revision: "fixture")
+        for path in ["chip.v", "library.ml", "math.jl", "example.pl"] {
+            let preview = SourcePreview(document: document, path: path, selectedLine: nil)
+            XCTAssertNil(preview.language.language, path)
         }
     }
 

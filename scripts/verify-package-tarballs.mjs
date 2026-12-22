@@ -9,6 +9,7 @@ import { getReleasePackages } from './release-packages.mjs';
 const execFileAsync = promisify(execFile);
 const root = resolve(import.meta.dirname, '..');
 const packages = getReleasePackages(root).map(({ directory }) => directory);
+const bundledSkills = ['fliwright-tdd', 'fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules'];
 const requiredEntries = ['package/package.json', 'package/README.md', 'package/LICENSE'];
 const forbiddenPrefixes = ['package/src/', 'package/tests/', 'package/.fliwright/'];
 
@@ -51,7 +52,7 @@ try {
           else if (!entries.includes(packedPath)) throw new Error(`${packageJson.name}: tarball is missing ${packedPath}`);
         }
       }
-      for (const skill of ['fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
+      for (const skill of bundledSkills) {
         await requireSkillTree(join(root, '.agents', 'skills', skill), `package/dist/skills/${skill}`);
       }
     }
@@ -107,7 +108,8 @@ try {
       'init', '--agent', 'codex', '--yes', '--install', 'false', '--json',
     ], { cwd: consumerDir });
     const setup = JSON.parse(setupOutput);
-    if (!setup.ok || setup.data.runtimeVerified !== false || setup.data.agent.skills.length !== 4 || setup.data.agent.conflicts.length) {
+    if (!setup.ok || setup.data.runtimeVerified !== false || setup.data.agent.conflicts.length ||
+        setup.data.agent.skills.length !== bundledSkills.length || !bundledSkills.every(skill => setup.data.agent.skills.includes(skill))) {
       throw new Error(`${packageManager}: installed CLI could not initialize Codex Skills`);
     }
     await readFile(join(consumerDir, '.agents', 'skills', 'fliwright-cli-workflows', 'references', 'commands', 'command-init.md'));

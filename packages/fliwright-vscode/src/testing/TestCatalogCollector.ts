@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { connectServer, openProject } from '@fliwright/client';
+import { catalogTree } from './TestCatalogTree.js';
 import { fileURLToPath } from 'node:url';
 import type { CollectedFile } from './TestCatalogTree.js';
 
@@ -14,13 +15,13 @@ interface BatchFile extends CollectedFile { error?: string; }
 interface BatchResult { files: Record<string, BatchFile>; runnable?: boolean; platform?: 'ios' | 'android'; }
 interface Selection { testPattern?: string; testName?: string; }
 
-/** Collect through the bundled CLI catalog worker, isolated from the extension host. */
+/** Collect through the project Worker on the shared Server. */
 export class TestCatalogCollector {
   private readonly queue: CollectionRequest[] = [];
   private active = false;
   private scheduled: ReturnType<typeof setTimeout> | undefined;
   constructor(
-    private readonly worker = new URL('./catalog-worker.mjs', import.meta.url),
+    private readonly entry = new URL('./local/dist/session/server.js', import.meta.url),
     private readonly timeoutMs = 30_000,
   ) {}
 
@@ -84,57 +85,27 @@ export class TestCatalogCollector {
     return { runnable, platform };
   }
 
-  private runBatch(cwd: string, files: string[], signal: AbortSignal, selection?: Selection): Promise<BatchResult> {
-    return new Promise((resolve, reject) => {
-      if (signal.aborted) { reject(new Error('Test collection aborted')); return; }
-      const grouped = process.platform !== 'win32';
-      // VS Code may supply an Electron executable as process.execPath.
-      const child = spawn(process.execPath, [fileURLToPath(this.worker), JSON.stringify({ cwd, files, selection })], {
-        cwd, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-        stdio: ['ignore', 'pipe', 'pipe'], detached: grouped,
-      });
-      let stdout = '';
-      let stderr = '';
-      let bytes = 0;
-      let failure: string | undefined;
-      const stop = (reason: string): void => {
-        failure ??= reason;
-        try {
-          if (grouped && child.pid) process.kill(-child.pid, 'SIGKILL');
-          else child.kill('SIGKILL');
-        } catch { /* Already exited. */ }
-      };
-      const abort = () => stop('Test collection aborted');
-      const timer = setTimeout(() => stop(`Test collection timed out after ${this.timeoutMs}ms`), this.timeoutMs);
-      const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); };
-      signal?.addEventListener('abort', abort, { once: true });
-      const append = (chunk: string, stream: 'stdout' | 'stderr') => {
-        bytes += Buffer.byteLength(chunk);
-        if (bytes > 8 * 1024 * 1024) { stop('Test collection output exceeded 8 MiB'); return; }
-        if (stream === 'stdout') stdout += chunk;
-        else stderr += chunk;
-      };
-      child.stdout.setEncoding('utf8');
-      child.stderr.setEncoding('utf8');
-      child.stdout.on('data', chunk => append(chunk, 'stdout'));
-      child.stderr.on('data', chunk => append(chunk, 'stderr'));
-      child.once('error', error => { cleanup(); reject(error); });
-      child.once('close', code => {
-        cleanup();
-        if (failure || code !== 0) {
-          stop(failure ?? 'Test collection failed');
-          reject(new Error(`${failure}${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
-          return;
-        }
-        try {
-          const marker = 'FLIWRIGHT_EDITOR_CATALOG=';
-          const lines = stdout.split(/\r?\n/).filter(line => line.startsWith(marker));
-          if (lines.length !== 1) throw new Error('Expected exactly one catalog result');
-          const result = JSON.parse(lines[0].slice(marker.length)) as BatchResult;
-          if (!result.files || typeof result.files !== 'object') throw new Error('Invalid catalog result');
-          resolve(result);
-        } catch (cause) { reject(new Error('Invalid test collection response', { cause })); }
-      });
-    });
+  private async runBatch(cwd: string, files: string[], signal: AbortSignal, selection?: Selection): Promise<BatchResult> {
+    if (signal.aborted) throw new Error('Test collection aborted');
+    const {client} = (await connectServer(fileURLToPath(this.entry)))!;
+    const close = () => client.close();
+    signal.addEventListener('abort',close,{once:true});
+    try {
+      if (signal.aborted) throw new Error('Test collection aborted');
+      const projectHandle = await openProject(client,cwd,'blackbox',['observe','execute'],'Collect tests');
+      if (selection) return await client.call<BatchResult>('tests.catalog',{projectHandle,selection},this.timeoutMs);
+      const patterns = files.map(file=>file.replace(/([*?\[\]{}()!+@])/g,'\\$1'));
+      type File = {file:string;errors:string[];cases:Parameters<typeof catalogTree>[0]};
+      const catalog = await client.call<{files:File[]}>('tests.catalog',{projectHandle,patterns},this.timeoutMs);
+      const indexed = new Map(catalog.files.map(item=>[item.file,item]));
+      return {files:Object.fromEntries(files.map(path=>{
+        const file=indexed.get(path);
+        return [path,file?.errors.length ? {nodes:[],error:file.errors.join('\n')} : catalogTree(file?.cases ?? [])];
+      }))};
+    } catch(error) {
+      if(signal.aborted) throw new Error('Test collection aborted');
+      if (error instanceof Error && /timeout|deadline/i.test(error.message)) throw new Error('Test collection timed out');
+      throw error;
+    } finally {signal.removeEventListener('abort',close); client.close();}
   }
 }

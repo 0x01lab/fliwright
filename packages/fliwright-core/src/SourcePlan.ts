@@ -71,6 +71,9 @@ function inventory(source: SourceIndex) {
     alias(route.location, page.id);
     if (route.name) alias(route.name, page.id);
   }
+  for (const layout of source.layouts) {
+    if (!aliases.has(layout.location)) alias(layout.location, addPage(layout.location).id);
+  }
   const redirects = source.routes.filter(route => route.kind === 'redirect');
   for (const candidate of source.candidates) {
     for (const branch of candidate.branches) {
@@ -81,7 +84,8 @@ function inventory(source: SourceIndex) {
   }
   for (const [name, ids] of aliases) if (ids.size === 1) pages.get([...ids][0])!.aliases.push(name);
   const entries = source.candidates.flatMap(candidate => {
-    const from = [...new Set(candidate.surfaces.flatMap(surface => [...(aliases.get(surface) ?? [])]))];
+    const locations = candidate.surfaces.length ? candidate.surfaces : [`widget:${candidate.symbol}`];
+    const from = [...new Set(locations.flatMap(surface => [...(aliases.get(surface) ?? [])]))];
     return (candidate.branches.length ? candidate.branches : [undefined]).map(branch => ({
       id: branch?.id ?? candidate.id, candidateId: candidate.id, key: candidate.key, action: candidate.action,
       path: candidate.path, symbol: candidate.symbol, line: candidate.line, widget: candidate.widget,
@@ -90,7 +94,15 @@ function inventory(source: SourceIndex) {
       to: [...(aliases.get(branch?.destinationHint ?? '') ?? [])],
     }));
   });
-  return { pages: [...pages.values()], entries, redirects, unresolvedRoutes: source.unresolvedRoutes, incomplete: source.incomplete };
+  const enriched = [...pages.values()].map(page => {
+    const layouts = source.layouts.filter(item => item.location === page.location);
+    const navigation = entries.filter(entry => entry.from.includes(page.id) && entry.kind === 'navigation')
+      .map(({ destination, conditions, action }) => JSON.stringify([destination, conditions, action])).sort();
+    return { ...page, title: layouts[0]?.title ?? page.location,
+      widgets: [...new Set(layouts.flatMap(item => item.widgets))],
+      visual: digest(layouts.map(item => item.visual).sort()), navigation: digest(navigation) };
+  });
+  return { pages: enriched, entries, redirects, unresolvedRoutes: source.unresolvedRoutes, incomplete: source.incomplete };
 }
 
 type Inventory = ReturnType<typeof inventory>;

@@ -1,102 +1,21 @@
 ---
 name: fliwright-tdd
-description: >
-  Use for test-first development in the Fliwright repository, including TDD,
-  red-green-refactor, regression tests, and bug fixes that call for a failing test first.
-  Applies to TypeScript packages, the Dart bridge, CLI commands and behavior, selectors,
-  protocol behavior, code generation, and generated feature docs. Also use
-  `write-fliwright-tests` for Fliwright automation scripts, `.fliwright/tests`,
-  `@fliwright/vitest` fixtures, locators, flows, mocks, agent verification, timelines,
-  live Flutter app validation, and E2E cases.
+description: 用 Fliwright 在目标 Flutter 项目中以 TDD 开发功能或修复缺陷。适用于先写失败测试、实现业务代码、重构和回归验证，以及继续已有的红绿循环。Test-driven Flutter app development and bug fixes with Fliwright.
 ---
 
-# Fliwright TDD
+# Flutter 项目测试驱动开发
 
-Use behavior-focused tests to protect Fliwright's protocol contracts, selector semantics, generated code, and user-visible automation behavior.
+在用户指定的 Flutter 项目根目录工作。先读项目约定、对应的 Dart 业务代码和附近用例，核对当前构建、入口和可用的测试环境。用户只要补测试时，按[自动化编写指南](../write-fliwright-tests/SKILL.md)交付测试，保留发现的业务缺陷。仅运行或恢复已有会话时，使用 [CLI 运行指南](../fliwright-cli-workflows/references/tdd.md)。
 
-For starting or resuming persistent TDD against a target Flutter app, use the `fliwright-cli-workflows` session and TDD command guides. They cover finite and persistent lifecycles, managed startup, attaching, and recovery.
+## 每次验证一个可观察的行为
 
-## Workflow And Execution
+1. **确定起点和预期。** 把需求缩小到一个能区分新旧行为的例子。用项目现有的 Dart 单元或 Widget 测试覆盖独立逻辑。涉及真实页面、导航或请求时，按[自动化编写指南](../write-fliwright-tests/SKILL.md)在 `.fliwright/tests/` 新增或扩展用例。复用项目 fixture 和具名组合 `TestScenario`，已登录业务场景使用 App 提供的 `auth.seedLoggedIn`。保留要验证的用户动作。
+2. **红。** 先在修改前的构建上运行最小用例。已有复现用例时直接复用。核对选中的用例、实际断言、错误和时间线。编译、连接、场景、定位错误或零条执行都不能证明缺陷。意外通过时检查起点和断言，确认行为已经满足需求就无需改动业务代码。
+3. **绿。** 确认失败来自目标行为后，在目标 App 中做最小实现。同步更新后的构建，在相同条件下重跑原用例。维持原验收标准，避免通过放宽断言、跳过用例或预置成功结果获得通过。
+4. **重构和回归。** 通过后再整理代码，每次重构后重跑该用例。按影响范围补跑相关测试和项目静态检查。界面变化要在最终构建上[截图并实际查看](../fliwright-cli-workflows/references/visual-review.md)，有设计稿时对比同一状态。视觉修复后重新测试和截图。
 
-Choose the behavior to test, write a standard test, confirm the expected failure, update production code, and decide the scope of refactoring and regression checks. Make those decisions directly and avoid introducing an InteractionSpec, readiness state machine, or automated repair loop.
+例如，保存失败后重试应保留输入。用场景准备已填写的表单和首次失败响应，点击保存后断言错误提示与输入内容。先确认旧版本确实清空了输入，再修复状态处理。重试前切换成功响应，验证再次提交的值和最终页面。
 
-`@fliwright/tdd` provides focused reruns, Flutter synchronization, baseline reset, resource management, and failure evidence. Its red and green statuses describe execution results. Inspect the failure to confirm that it demonstrates the missing behavior.
+## 选择执行方式
 
-Follow the [persistent TDD guide](../fliwright-cli-workflows/references/tdd.md) for commands against a target Flutter app. Prefer existing tests and named, composed scenarios. Use `fliwright run` for a single verification and start a persistent runtime only when the connection must survive repeated synchronization and reruns.
-
-## Use With The Automation Authoring Skill
-
-Apply this red-green-refactor workflow alongside `write-fliwright-tests` when writing Fliwright automation. Common cases include `.fliwright/tests`, `.fliwright/scripts`, `@fliwright/vitest`, `test` and `script` fixtures, locators, selectors, flow steps, mock rules, agent verification, timelines, live Flutter app validation, CLI recording cleanup, and E2E cases.
-
-- Use this skill to set the TDD sequence, choose verification scope, and decide when to expand testing.
-- Use `write-fliwright-tests` for placement, fixtures, locators, mocks, flows, timelines, and live app validation.
-
-## Core Loop
-
-1. Define the smallest behavior change in one sentence.
-2. Use `rg` or `rg --files` to find the owning package, source, and nearby tests.
-3. Read the docs needed for the change. For API details, start with the relevant `docs/features/<package>/<Class>.md`.
-4. Write or update a failing test first.
-5. Run the narrowest relevant test and confirm that it fails for the expected reason.
-6. Implement the smallest change that makes the test pass.
-7. Rerun the focused test until it passes.
-8. Refactor only after the test passes, then rerun the same focused test.
-9. Expand verification based on the change's impact.
-
-If the bug report already includes a failing test or a reproduction, use it for the red step and run it before changing code when possible.
-
-## Choosing Tests
-
-- For TypeScript package behavior, add a focused Vitest test to the package's `tests` directory. Use `*.test.ts` and name the file after the source topic where practical.
-- Add a regression test for selector, protocol, CLI command, or code-generation changes.
-- For public API changes, cover the new behavior and any existing compatibility or error behavior that callers rely on.
-- For Dart bridge changes, add or update `dart test` coverage near the changed behavior when practical.
-- Use `write-fliwright-tests` for fixture, locator, flow, mock, and live app validation patterns in timeline-native Flutter automation and `.fliwright/tests`.
-- Use `write-fliwright-mock-rules` for HTTP mock rule JSON changes.
-
-Prefer unit or narrow integration tests for the first red-green cycle. Once focused tests cover the behavior, use E2E smoke tests with a running Flutter VM Service. Keep deterministic logic covered at the unit level.
-
-## Verification Commands
-
-Start with the smallest command that verifies the current step, then broaden the scope as needed.
-
-| Scope | Command |
-| --- | --- |
-| One TypeScript package | `pnpm --filter <package> test` |
-| Core package | `pnpm --filter @fliwright/core test` |
-| Vitest package | `pnpm --filter @fliwright/vitest test` |
-| Workspace TypeScript build | `pnpm build` |
-| Workspace TypeScript type checks | `pnpm lint` |
-| All TypeScript tests | `pnpm test` |
-| Dart analysis | `melos run analyze` |
-| Dart tests | `melos run test` |
-| E2E smoke | `FLIWRIGHT_VM_SERVICE_URL=... pnpm --filter @fliwright/e2e-tests test:smoke` |
-
-Run `pnpm install` before TypeScript verification when dependencies change. Run `melos bootstrap` when Dart dependencies change. If pub.dev is unreachable, optionally source `scripts/use-cn-pub-mirror.sh` in the current shell.
-
-## Red
-
-- Describe observable behavior in the failing test and keep assertions independent of private implementation details.
-- Confirm that the failure comes from the expected missing behavior or regression.
-- Fix setup, import, timing, or invalid test assumptions before changing production code.
-- Make the name and assertion specific enough to communicate the contract to the next developer.
-
-## Green
-
-- Make the smallest source change that satisfies the failing test.
-- Export new public APIs through `src/index.ts`.
-- Keep explicit `.js` extensions on TypeScript ESM relative imports.
-- Add tests before expanding selector, protocol payload, generated output, or CLI contracts.
-- Leave generated build outputs such as `dist` out of the change.
-- For UI changes with a Figma reference, [compare a real app screenshot with the design](../fliwright-cli-workflows/references/visual-review.md) after functional tests pass. Capture a fresh screenshot after fixing any visual differences.
-
-## Refactoring And Documentation
-
-- Refactor only while tests are green.
-- Rerun the focused test after every meaningful refactor.
-- Run package-level verification after changing shared helpers, public APIs, or cross-package contracts.
-- Use `document-features` to regenerate or update `docs/features/` after significant source behavior or public API changes.
-
-## When Verification Is Blocked
-
-If a required VM Service, device, network, or external dependency is unavailable, identify the blocker, run independent static or unit checks, and provide the exact command needed to finish verification.
+按 [CLI 运行指南](../fliwright-cli-workflows/references/tdd.md)选择单次运行或持久会话。Fliwright Server 会复用项目会话。恢复任务前用 `session list --json` 和 `tdd status --session "$SESSION_ID" --json` 核对目标、焦点、构建和上一轮证据，避免重置其他客户端的运行环境。缺少设备或 Bridge 时继续完成可运行的本地测试和静态检查，明确标记尚未验证的阶段。交付时说明原失败、业务改动、同一用例复测、回归范围和证据位置。

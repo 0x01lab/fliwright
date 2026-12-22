@@ -28,11 +28,10 @@ it('discovers tests and scripts from shared paths and re-reads environment overr
   const tests = new TestDiscoveryService();
   const scripts = new ScriptDiscoveryService();
   await tests.discover(Uri.file(root));
-  await scripts.discover(Uri.file(root));
-  expect(find.mock.calls.map(([pattern]) => pattern.pattern)).toEqual([
-    'qa/checks/**/*.test.ts', 'qa/tasks/**/*.script.ts', 'qa/tasks/**/*.js',
-    'qa/tasks/**/*.mjs', 'qa/tasks/**/*.cjs',
-  ]);
+  for (const file of ['a.script.ts','b.js','c.mjs','d.cjs','ignored.ts']) await writeText(root,'qa/tasks/'+file,'');
+  const entries = await scripts.discover(Uri.file(root));
+  expect(entries.map(entry=>entry.label)).toEqual(['a.script.ts','b.js','c.mjs','d.cjs']);
+  expect(find.mock.calls[0][0].pattern).toBe('qa/checks/**/*.test.ts');
   vi.stubEnv('FLIWRIGHT_CONFIG_PATH', writeFliwrightConfigSnapshot({ paths: { tests: 'env/checks' } }));
   await tests.discover(Uri.file(root));
   expect(find.mock.calls.at(-1)![0].pattern).toBe('env/checks/**/*.test.ts');
@@ -42,10 +41,10 @@ it('preserves explicitly configured editor globs', async () => {
   __setConfiguration({ testGlob: 'custom/**/*.spec.ts', scriptGlob: 'tools/*.{ts,mjs}' });
   const find = vi.spyOn(workspace, 'findFiles').mockResolvedValue([]);
   await new TestDiscoveryService().discover(Uri.file(root));
-  await new ScriptDiscoveryService().discover(Uri.file(root));
-  expect(find.mock.calls.map(([pattern]) => pattern.pattern)).toEqual([
-    'custom/**/*.spec.ts', 'tools/*.ts', 'tools/*.mjs',
-  ]);
+  for (const file of ['custom.ts','task.mjs','skip.js']) await writeText(root,'tools/'+file,'');
+  const files = await new ScriptDiscoveryService().discover(Uri.file(root));
+  expect(files.map(file=>file.label)).toEqual(['custom.ts','task.mjs']);
+  expect(find.mock.calls[0][0].pattern).toBe('custom/**/*.spec.ts');
 });
 
 it('discovers test files when composed scenarios select shared and Item mock sources', async () => {

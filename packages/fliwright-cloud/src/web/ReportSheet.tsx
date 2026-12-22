@@ -115,6 +115,7 @@ export function ReportSheet({ title, kind, verdict, metadata, rows, unit, filter
               <span className="report-case-title">{row.title}</span>
               {row.context && <span className="report-context">{row.context}</span>}
               {row.facts}
+              <span className="shrink-0 text-xs font-medium text-primary print:hidden">{open ? '收起详情' : '测试详情'}</span>
             </button>
             {row.action}
           </div>

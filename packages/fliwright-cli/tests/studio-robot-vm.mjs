@@ -16,6 +16,7 @@ if (process.argv[2]) {
   }
 } else {
   let page = 'home';
+  let rules = [];
   let member = false;
   let frame = 0;
   let detailFrames = 0;
@@ -43,7 +44,16 @@ if (process.argv[2]) {
     const { id, method, params } = JSON.parse(String(raw));
     let result = { success: true };
     if (method === 'getVM') result = { isolates: [{ id: 'isolates/1' }] };
-    if (method === 'ext.fliwright.handshake') result = { status: 'ok', compatible: true, initialized: true, protocolVersion: 2, dartSdkVersion: '3.test' };
+    if (method === 'ext.fliwright.handshake') result = { status: 'ok', compatible: true, initialized: true, protocolVersion: 2, dartSdkVersion: '3.test',
+      bridgeCapabilities: { modules: [{ id: 'websocketMock' }], recordingProtocolVersion: 2, recordingBeforeDispatchTarget: true, recordingFocusedInputController: true } };
+    if (method === 'ext.fliwright.startRecording' || method === 'ext.fliwright.stopRecording') {
+      const recording = method.endsWith('startRecording');
+      appendFileSync('captures', recording ? 'start\n' : 'stop\n');
+      result = { sessionId: params.sessionId, protocolVersion: 2, recording, ...(!recording && { lastSequence: existsSync('gap') ? 1 : 0 }) };
+    }
+    if (method === 'ext.fliwright.websocket.setRules') rules = JSON.parse(params.rules);
+    if (method === 'ext.fliwright.websocket.getRules') result = { success: true, rules };
+    if (method === 'ext.fliwright.screenshot') result = { success: true, width: 1, height: 1, screenshot: 'iVBORw0KGgo=' };
     if (method === 'ext.fliwright.resetRouteStack') {
       page = 'home';
       detailFrames = 0;

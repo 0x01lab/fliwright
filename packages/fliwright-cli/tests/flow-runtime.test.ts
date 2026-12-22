@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { resolveFliwrightRuntimeRoot, type FliwrightDriver } from '@fliwright/core';
 import { flowReviewRunCommand } from '../src/commands/flow-runtime.js';
-import { executeCli } from '../src/index.js';
+import { createRegistry, executeCli } from '../src/index.js';
 
 vi.mock('@fliwright/core', async (importOriginal) => ({
   ...await importOriginal<typeof import('@fliwright/core')>(),
@@ -61,7 +61,7 @@ describe('flow review runtime', () => {
       init?.signal?.addEventListener('abort', () => reject(init.signal!.reason), { once: true });
     }));
     vi.stubGlobal('fetch', fetch);
-    const execution = executeCli(['flow', 'review-capture-figma', 'screen', '--cwd', root, '--access-token', 'test', '--deadline', '30', '--json']);
+    const execution = executeCli(['flow', 'review-capture-figma', 'screen', '--cwd', root, '--access-token', 'test', '--deadline', '30', '--json'], createRegistry());
     const result = await Promise.race([
       execution,
       new Promise<undefined>((resolve) => { setTimeout(resolve, 500); }),

@@ -85,7 +85,7 @@ Omit unwanted fields from standalone bodies. Use `removeBodyFields` for unwanted
 Run the offline checks for the loading mode in use.
 
 - For named sources, call `resolveMockRuleSet` to check declared files, rule names, and conflicting overrides. Resolve directories relative to the execution working directory. Pass the full composition so selections with `replace: true` can resolve against their parents. `scenario resolve` checks scenario declarations and leaves endpoint JSON unread.
-- For a single directory, use `normalizeMockEndpointConfig` to check each file and expanded response. `loadRules()` warns and skips invalid files, so use the normalizer for validation. The normalizer throws if a rule has no status after merging, which also causes named-source preparation to fail.
+- For a single directory, check the index and selected default separately. Validate its endpoint files as a temporary source with `resolveMockRuleSet` using `rules: []`. This reads and checks every declared file without applying responses. `normalizeMockEndpointConfig` expands inheritance and checks for missing status. It accepts some invalid inputs such as empty rules or status 999. `loadRules()` can warn and skip invalid files.
 
 ```typescript
 import { resolveMockRuleSet } from '@fliwright/core';
@@ -101,18 +101,18 @@ await resolveMockRuleSet({
 
 Replace the example sources and selections with the actual ones. The resolved result includes response bodies. Omit them when publishing audit metadata intended to exclude business data.
 
-To validate one file from the Fliwright repository root, first run `pnpm --filter @fliwright/core build`, then use the following command.
+For a single directory, pass its actual files to the installed Core package.
 
-```bash
-node --input-type=module -e '
-import { readFileSync } from "node:fs";
-import { normalizeMockEndpointConfig } from "./packages/fliwright-core/dist/index.js";
-const cfg = JSON.parse(readFileSync(process.argv[1], "utf8"));
-console.log(JSON.stringify(normalizeMockEndpointConfig(cfg).rules, null, 2));
-' .fliwright/mocks/api/user-profile.example.json
-```
+~~~typescript
+import { resolveMockRuleSet } from '@fliwright/core';
 
-In downstream projects, import from the installed `@fliwright/core`. If a runtime is unavailable, at least check JSON validity and confirm every expanded rule has a status. Report the checks still pending.
+await resolveMockRuleSet({
+  sources: [{ name: 'check', directory: '.fliwright/mocks', files: ['api/user.json'] }],
+  rules: [],
+});
+~~~
+
+If Core is unavailable, check JSON syntax and the fields above and report structural validation as pending.
 
 Verify that the final response matches the confirmed contract and target branch. Check HTTP status, business code, envelope, required fields, types, enums, missing versus `null` fields, pagination, and relationships across endpoints. Separately verify business behavior after checking schema validity and rule selection.
 

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="418" viewBox="0 0 980 418" role="img" aria-labelledby="title">
+<title id="title">相同测试图在固定节点和等比节点中的形状对比</title>
+<defs><g id="marks"><circle r="97" cy="-111" fill="#33675e"/><rect x="-97" y="14" width="194" height="194" rx="12" fill="#7196ba"/></g></defs>
+<rect width="980" height="418" rx="16" fill="#f1f3f6"/>
+<g font-family="system-ui, sans-serif" fill="#1f2937" text-anchor="middle">
+<g transform="translate(135 206)"><text y="-163" font-size="19" font-weight="600">当前固定尺寸</text><g transform="scale(0.33 0.2899581589958159)"><rect x="-220" y="-478" width="440" height="956" rx="22" fill="#fff"/><use href="#marks"/></g><text y="181" font-size="16">440 × 956 → 220 × 420</text></g>
+<g transform="translate(368 206)"><text y="-163" font-size="19" font-weight="600">竖屏等比</text><g transform="scale(0.2899581589958159 0.2899581589958159)"><rect x="-220" y="-478" width="440" height="956" rx="22" fill="#fff"/><use href="#marks"/></g><text y="181" font-size="16">440 × 956 → 193.31 × 420</text></g>
+<g transform="translate(720 206)"><text y="-163" font-size="19" font-weight="600">横屏等比</text><g transform="scale(0.2899581589958159 0.2899581589958159)"><rect x="-478" y="-220" width="956" height="440" rx="22" fill="#fff"/><use href="#marks" transform="rotate(90)"/></g><text y="181" font-size="16">956 × 440 → 420 × 193.31</text></g>
+</g></svg>

@@ -61,6 +61,9 @@ export interface TestCycle {
 type Status = 'pending' | 'running' | 'passed' | 'failed' | 'blocked' | 'skipped' | 'interrupted';
 
 export interface PlanResult {
+  requestState?: import('@fliwright/cloud-protocol').RequestState;
+  assignedAt?: number;
+  finishedAt?: number;
   kind: 'automated' | 'manual' | 'carried';
   status: Status;
   author: string;
@@ -108,6 +111,7 @@ export interface PlanReport {
 
 /** One cycle's directory-facing result: conclusion plus pass counts for the list trend. */
 export interface PlanCycleHealth {
+  counts: CycleSummary['counts'];
   id: string;
   conclusion: 'passed' | 'failed' | 'incomplete';
   passed: number;

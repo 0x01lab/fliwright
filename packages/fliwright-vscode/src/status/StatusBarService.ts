@@ -1,3 +1,5 @@
+import { activeRun, type SharedRun } from '@fliwright/client';
+import { sharedRunLabel } from './sharedRun.js';
 import * as vscode from 'vscode';
 import type { DeviceConnectionState, RecordingSession, RunResult } from '../types.js';
 
@@ -5,6 +7,7 @@ export class StatusBarService implements vscode.Disposable {
   private readonly item: vscode.StatusBarItem;
   private state: DeviceConnectionState = { status: 'disconnected' };
   private recording: RecordingSession = { status: 'idle', rawEventCount: 0, operationCount: 0 };
+  private shared?: SharedRun;
   private lastRun: RunResult | undefined;
 
   constructor() {
@@ -25,7 +28,14 @@ export class StatusBarService implements vscode.Disposable {
   }
 
   setRunResult(result: RunResult): void {
+    this.shared = undefined;
     this.lastRun = result;
+    this.update();
+  }
+
+  setSharedRun(run?: SharedRun): void {
+    this.shared = run;
+    this.lastRun = undefined;
     this.update();
   }
 
@@ -34,6 +44,7 @@ export class StatusBarService implements vscode.Disposable {
   }
 
   private update(): void {
+    this.item.tooltip = undefined;
     if (this.recording.status === 'recording') {
       this.item.text = `$(record) Fliwright: Recording ${this.recording.operationCount}`;
       this.item.command = 'fliwright.stopRecording';
@@ -42,6 +53,14 @@ export class StatusBarService implements vscode.Disposable {
     if (this.state.status === 'running') {
       this.item.text = `$(loading~spin) Fliwright: Running ${this.state.label}`;
       this.item.command = 'fliwright.runWorkspaceTests';
+      return;
+    }
+    if (this.shared) {
+      const run = this.shared;
+      const icon = activeRun(run) ? 'loading~spin' : run.state === 'completed' && !run.failed ? 'pass' : 'error';
+      this.item.text = `$(${icon}) Fliwright: ${sharedRunLabel(run)}`;
+      this.item.tooltip = [run.title, run.taskId, this.state.deviceName].filter(Boolean).join('\n');
+      this.item.command = 'fliwright.openRunViewer';
       return;
     }
     if (this.lastRun) {

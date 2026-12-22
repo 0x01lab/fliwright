@@ -21,7 +21,7 @@ Inspect a test app or follow up on pending findings.
 - Grant only reviewed test actions from app discover. A whitebox app task with planId uses the matching build and scenario, captures aligned screenshots and can also accept allowCandidate for exact matched keys. Other actions await permission. Only tap and scroll are supported.
 - Use surface with surface scope, target with target scope, or branch with branch scope. Branch accepts an action ID or a whitebox association branch instanceId. Use mode whitebox with trustProject for the task and its controls. Optional surface selects a recorded starting point for target and branch. Impacted scope follows pending changes and neighboring paths. All inputs including replay count against maxSteps.
 - Robot uses rules. Agent and Hybrid require --agent on every start. Hybrid requests advice on tied or blocked choices. Agent can request advice on each decision. The adapter receives action ordinals and kinds. With shareScreenshots, Agent and Hybrid can compare the previous and current PNGs with visible regions and action refs. Only images up to 3 MiB are attached. Return JSON with suggestions containing ref, kind and optional value. Allowed kinds are prioritize, name, group, form-value, visual-review and scenario. Unavailable or invalid advice falls back to rules.
-- Reuse requestKey to look up the same task. Changed parameters conflict. Close the session when finished.
+- Reuse requestKey to look up the same task. Changed parameters conflict. Close only a session you created and no other client needs.
 
 ## Input
 
@@ -99,7 +99,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 | Data field / variant | Meaning |
 | --- | --- |
 | taskId | Persistent task ID for controls. |
-| sessionId | Connection worker owning this task. |
+| sessionId | Shared session running this task. |
 | state | Initial state. Poll explore status for results. |
 
 ## Effects and failure handling
@@ -278,5 +278,5 @@ Refresh the installed contract with `fliwright schema explore.start --json`. Tha
 - [app discover](./command-app.discover.md) — Read Flutter interaction capabilities and record local Discovery Overlay proposals.
 - [explore status](./command-explore.status.md) — Read a Robot task snapshot.
 - [explore stop](./command-explore.stop.md) — Cancel a Robot task.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

@@ -27,7 +27,7 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
     if (!body || body.projectId !== id) throw new CloudError(400, 'Project identity mismatch');
     const input = projectSubmissionSchema.parse(body);
     if (!input.catalogId) throw new CloudError(409, 'Scan the selected commit before submitting');
-    if (input.source.kind !== 'manual' || input.autoPolicyRevision) throw new CloudError(400, 'Push metadata is server owned');
+    if (input.source.kind !== 'manual' || input.autoPolicyRevision) throw new CloudError(400, 'Webhook metadata is server owned');
     const request = store.submitProject(input, who.name, String(req.headers['idempotency-key'] ?? ''), undefined, undefined, who.kind === 'ci' ? 'ci' : 'manual');
     reply.status(201);
     return { id: request.id, state: request.state, url: new URL(`/requests/${request.id}`, publicUrl).href };

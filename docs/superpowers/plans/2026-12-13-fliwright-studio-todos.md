@@ -52,7 +52,7 @@ A 提前验证画布，不提前承诺完整地图生成。样例仅用于开发
 
 ## B · v0.1 独立运行基础（PRD §7–9、§14–16）
 
-- [x] B01 确定 macOS 客户端与 Node Runtime Host 的归属、构建及分发方式。新增包、依赖和跨包调用先完成 Harness 审核；验证内置 Node 不依赖全局安装。[01 验收记录](../../studio/handoffs/01.md)（arm64 离线构建、Harness、空 PATH 内置 Node 握手）
+- [x] B01 确定 macOS 客户端与 Node Runtime Host 的归属、构建及分发方式。Studio 只检测本机 Node.js 并提示用户处理缺失或版本问题。分发规则见[当前架构](../../studio/ARCHITECTURE.md)，最初的验证环境见[01 验收记录](../../studio/handoffs/01.md)。
 - [ ] B02 实现项目信任和三层环境检查：Studio、所选平台、Flutter 项目。识别 Xcode、Android SDK、FVM、lockfile、项目 Vitest 与 Bridge；提供修复、重试和拒绝授权路径。未信任时不执行项目代码。
   - [x] P6 已接入项目根目录校验和窗口级信任。未信任时可查询任务和地图，禁止启动、控制、刷新设备与变更写入。
 - [x] B03 按 PF01 通过 Swift Runtime Coordinator 管理常驻 Host，在本地 Unix socket 上用 JSON-RPC 转接共享 Runtime。按项目、任务、运行 ID 和事件序号恢复快照；验证取消、断线重连、进程退出与资源回收。不逐步启动 CLI，不在 Swift 或 Host 复制队列。

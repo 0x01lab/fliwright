@@ -101,7 +101,7 @@ export class DeviceDiscovery {
           }
           return devices;
         }),
-        probe('ios-device', async () => array(json(await run(this.tools.xcrun, ['xcdevice', 'list', '--timeout', '3'])))
+        options.simulatorsOnly ? undefined : probe('ios-device', async () => array(json(await run(this.tools.xcrun, ['xcdevice', 'list', '--timeout', '3'])))
           .map(object).filter((d) => d.platform === 'com.apple.platform.iphoneos' && d.simulator === false && d.ignored !== true)
           .map((d): DiscoveredDevice => ({ id: required(d.identifier), name: required(d.name), platform: 'ios', kind: 'physical',
             state: d.available === true ? 'online' : 'unavailable', osVersion: text(d.operatingSystemVersion), model: text(d.modelName), detail: d.error ? text(object(d.error).description) : undefined }))),
@@ -120,7 +120,7 @@ export class DeviceDiscovery {
               const model = line.match(/\bmodel:(\S+)/)?.[1]?.replaceAll('_', ' ');
               return { id, name: model ?? id, model, platform: 'android', kind: id.startsWith('emulator-') ? 'simulator' : 'physical',
                 state: status === 'device' ? 'online' : status === 'offline' ? 'offline' : status === 'unauthorized' ? 'unauthorized' : status === 'no' ? 'unavailable' : 'unknown' };
-            });
+            }).filter(device => !options.simulatorsOnly || device.kind === 'simulator');
         }),
         probe('android-emulator', async () => {
           const lines = (await run(this.tools.emulator, ['-list-avds'])).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);

@@ -15,7 +15,7 @@ Use before choosing an interaction target or inspecting current UI state.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Refs belong to the app/isolate incarnation. Reacquire after restart; never persist opaque tokens as durable test selectors.
 - Use includeRects/includeProperties when geometry or debugging properties are needed.

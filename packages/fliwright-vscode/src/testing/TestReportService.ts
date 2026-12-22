@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import * as vscode from 'vscode';
-import { resolveProjectConfig } from '@fliwright/cli';
-import { artifactsReportCommand } from '@fliwright/cli/run';
+import { loadWorkspaceProjectConfig } from '../WorkspaceProjectConfig.js';
+import { projectJob } from '../session/ProjectJob.js';
+import type { artifactsReportCommand } from '@fliwright/cli/run';
 import { runManifestSchema } from '@fliwright/core';
 import type { TestCaseNode } from './types.js';
 
@@ -13,7 +14,7 @@ interface ReportRun extends vscode.QuickPickItem { runId: string; runDir: string
 export class TestReportService {
   async generateForTest(root: vscode.Uri, node: TestCaseNode) {
     try {
-      const config = await resolveProjectConfig(root.fsPath);
+      const config = await loadWorkspaceProjectConfig(root);
       const runsRoot = config.runsRoot;
       if (!runsRoot) throw new Error('Project run history could not be resolved.');
       const runs = await this.findRuns(root.fsPath, runsRoot, node);
@@ -68,7 +69,7 @@ export class TestReportService {
     if (!destination) return undefined;
     const reviewOptions = await reviewInput(join(runDir, 'release-review.review.json'), join(runDir, 'test-plan.json'));
     const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: 'Generating test report…' },
-      () => artifactsReportCommand({ cwd: projectRoot, runsRoot: dirname(runDir), runId,
+      () => projectJob<Awaited<ReturnType<typeof artifactsReportCommand>>>(projectRoot, 'artifacts.report', { runsRoot: dirname(runDir), runId,
         output: destination.fsPath, allowPartial: true, ...reviewOptions }));
     await vscode.env.openExternal(vscode.Uri.file(result.output));
     await vscode.window.showInformationMessage(result.releaseReady

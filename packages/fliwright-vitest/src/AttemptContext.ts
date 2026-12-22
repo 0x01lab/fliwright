@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
-  RunArtifactStore, RunProgressJournal, TimelineArtifactStore, TimelineRecorder, projectRunTrace, resolveFliwrightRunsRoot,
+  FLIWRIGHT_TEST_PROGRESS_FILE, RunArtifactStore, RunProgressJournal, TimelineArtifactStore, TimelineRecorder, projectRunTrace, resolveFliwrightRunsRoot,
   mergeFliwrightConfig, readFliwrightEnvironment,
 } from '@fliwright/core';
 import type { ParityReport, FliwrightLogger, RecordingMode, RunSession, RunSessionResult, TimelineRunMode, TimelineNode, TimelineData, ScenarioDevicePreparation } from '@fliwright/core';
@@ -168,6 +168,29 @@ export class AttemptContext {
     });
   }
 
+  private readonly progressPath = process.env[FLIWRIGHT_TEST_PROGRESS_FILE];
+  private readonly published = new Map<string, string>();
+
+  // Timeline nodes cover both RunSession actions and direct locator assertions.
+  // Only publish structured labels. Operation titles, input values, exceptions and evidence stay local.
+  private async publishSteps(timeline: TimelineData): Promise<void> {
+    if (!this.progressPath) return;
+    const updates: string[] = [];
+    for (const node of timeline.nodes) {
+      if (!['action', 'assertion'].includes(node.kind) || node.metadata?.kind === 'raw'
+          || this.published.get(node.id) === node.status) continue;
+      this.published.set(node.id, node.status);
+      const action = node.kind === 'assertion' ? 'expect' : node.metadata?.action;
+      const selector = node.metadata?.selector ?? node.metadata?.target;
+      const target = typeof selector === 'string' && /^(key|id|byType|role|ref|ancestorKey)=[\w.:-]{1,100}$/.test(selector) ? selector : undefined;
+      updates.push(JSON.stringify({ kind: 'operation', taskId: this.testId, attemptId: this.attemptId,
+        testName: timeline.testName.slice(0, 160), operationId: node.id, status: node.status,
+        action: typeof action === 'string' && /^[A-Za-z][\w.]{0,48}$/.test(action) ? action : node.kind,
+        target, startedAt: node.startedAt, endedAt: node.endedAt }));
+    }
+    if (updates.length) await appendFile(this.progressPath, updates.join('\n') + '\n').catch(() => {});
+  }
+
   private async persistNodeProgress(data: TimelineData): Promise<void> {
     if (this.recordingMode === 'off' || this.progressClosed) return;
     const result = this.session.snapshot();
@@ -176,7 +199,9 @@ export class AttemptContext {
     // boundary as RunSession operation snapshots before persisting any node.
     const timeline = this.session.redactReport(data);
     this.progressQueue = this.progressQueue.then(async () => {
-      if (!this.progressClosed) await this.appendJournal(result, timeline);
+      if (this.progressClosed) return;
+      await this.publishSteps(timeline);
+      await this.appendJournal(result, timeline);
     });
     await this.progressQueue;
   }

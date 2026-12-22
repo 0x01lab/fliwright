@@ -26,7 +26,7 @@ describe('StateInjectionService', () => {
     const state = {
       listProviders: vi.fn(async () => [{ key: 'counterProvider', name: 'counterProvider', type: 'int', value: 1, overridable: true }]),
       read: vi.fn(async () => 1),
-      override: vi.fn(async () => ({ provider: 'counterProvider', overridden: true, value: 2 })),
+      overrideWithResult: vi.fn(async () => ({ provider: 'counterProvider', overridden: true, value: 2 })),
     };
     const driver = { state } as any;
     const service = new StateInjectionService();
@@ -51,13 +51,13 @@ describe('StateInjectionService', () => {
       message: undefined,
     });
 
-    expect(state.override).toHaveBeenCalledWith('counterProvider', 2);
+    expect(state.overrideWithResult).toHaveBeenCalledWith('counterProvider', 2);
   });
 
   it('preserves override false results as warnings for callers', async () => {
     const driver = {
       state: {
-        override: vi.fn(async () => ({
+        overrideWithResult: vi.fn(async () => ({
           provider: 'readonlyProvider',
           overridden: false,
           message: 'Provider is not registered as overridable.',

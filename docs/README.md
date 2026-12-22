@@ -8,6 +8,7 @@ active question; this directory is not intended as a reading list.
 | Repository operating rules, memory, boundaries, or delivery process | [../harness/README.md](../harness/README.md) |
 | Product scope | [PRD.md](./PRD.md) |
 | Integrate Fliwright with Codex or an AI coding agent | [Codex integration guide](./codex-integration.md) (中文；开发者接入与 Agent 执行约定) |
+| Start, inspect or stop Fliwright Server and reuse a project session | [CLI lifecycle](../packages/fliwright-cli/README.md#shared-local-server) · [Codex 操作指南](./codex-integration.md#本机服务与共享会话) |
 | CLI command usage, examples and Skill workflows | [CLI task and command index](../.agents/skills/fliwright-cli-workflows/references/commands/index.md) (tracked and bundled with the Skill) |
 | Require Android or iOS, reuse a device or boot a simulator | [Platform selection](./codex-integration.md#指定测试平台与自动选择模拟器) · [Vitest declarations](../packages/fliwright-vitest/README.md#require-a-mobile-platform) |
 | Choose how VS Code tests connect to, launch, or close the app | [VS Code test app lifecycle](../packages/fliwright-vscode/README.md#test-app-lifecycle) |
@@ -20,7 +21,7 @@ active question; this directory is not intended as a reading list.
 | Compatibility and supported platforms | [release/compatibility.md](./release/compatibility.md) |
 | Migrating from earlier pre-release surfaces | [release/migration.md](./release/migration.md) |
 | Security model and safe deployment | [release/security.md](./release/security.md) |
-| Troubleshooting VM Service, bridge, artifacts, or CLI sessions | [release/troubleshooting.md](./release/troubleshooting.md) |
+| Troubleshooting VM Service, bridge, artifacts, or shared sessions | [release/troubleshooting.md](./release/troubleshooting.md) |
 
 ## Documentation States
 

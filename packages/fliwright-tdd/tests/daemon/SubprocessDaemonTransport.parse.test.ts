@@ -12,3 +12,9 @@ describe('parseDaemonLines', () => {
     expect(parseDaemonLines('not json')).toEqual([]);
   });
 });
+
+it('ignores JSON noise and malformed event payloads without losing a valid machine event', () => {
+  expect(parseDaemonLines('null')).toEqual([]);
+  expect(parseDaemonLines('[null,42,{"event":"app.progress","params":null},{"event":"app.started","params":{"appId":"a"}}]'))
+    .toEqual([{ event: 'app.started', params: { appId: 'a' } }]);
+});

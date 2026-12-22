@@ -71,7 +71,7 @@ it('retains pending interaction identity and projection across partial approval,
   const result = overlay.apply(scope, empty, plan.previewId, true);
   if (result.status !== 'applied') throw new Error(result.reason);
   for (const [file, content] of Object.entries(serializeAppMap(result.map))) {
-    const destination = join(workspace.projectRoot, '.fliwright', 'app-map', file);
+    const destination = join(scratch, 'runtime/app-map/reviewed', file);
     await mkdir(dirname(destination), { recursive: true });
     await writeFile(destination, content);
   }
@@ -128,7 +128,7 @@ it('keeps dynamic route arguments, device labels and input keys out of reviewed 
   expect(await run({ command: 'approve', approved: true, previewId: plan.previewId })).toMatchObject({ status: 'applied' });
   const { surfaceId } = observation.views[0].targets[0];
   for (const dir of ['surfaces', 'interactions']) {
-    const file = join(workspace.projectRoot, '.fliwright/app-map', dir, `${surfaceId}.json`);
+    const file = join(scratch, 'runtime/app-map/reviewed', dir, `${surfaceId}.json`);
     expect(await readFile(file, 'utf8')).not.toMatch(/private-|token|temporary-frame|observation-|trace-|artifact|runtime/);
   }
 });

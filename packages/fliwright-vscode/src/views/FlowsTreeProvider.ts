@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { FliwrightFlowDocument } from '@fliwright/core';
-import { loadWorkspaceConfig, resolveWorkspacePath } from '../config.js';
+import { projectOperation } from '../session/ProjectJob.js';
+import { loadWorkspaceConfig } from '../config.js';
 import type { FlowFileEntry, FlowTreeNode } from '../types.js';
 
 export class FlowsTreeProvider implements vscode.TreeDataProvider<FlowTreeNode> {
@@ -50,7 +51,7 @@ export class FlowsTreeProvider implements vscode.TreeDataProvider<FlowTreeNode> 
         return [{ kind: 'empty', label: 'Open a workspace to discover flows' }];
       }
       this.flowsPath = (await loadWorkspaceConfig(root)).paths.flows;
-      this.flows = await discoverFlows(root, this.flowsPath);
+      this.flows = await discoverFlows(root);
     }
 
     return this.flows.length > 0
@@ -67,21 +68,13 @@ export class FlowsTreeProvider implements vscode.TreeDataProvider<FlowTreeNode> 
   }
 }
 
-async function discoverFlows(workspaceRoot: vscode.Uri, flowsPath: string): Promise<FlowFileEntry[]> {
-  const flowsRoot = resolveWorkspacePath(workspaceRoot, flowsPath);
-  let entries: [string, unknown][];
-  try {
-    entries = await vscode.workspace.fs.readDirectory(flowsRoot) as [string, unknown][];
-  } catch {
-    return [];
-  }
-
+async function discoverFlows(workspaceRoot: vscode.Uri): Promise<FlowFileEntry[]> {
+  const {flows: entries} = await projectOperation<{flows:{path:string}[]}>(workspaceRoot.fsPath,'flow.list',{});
   const flows: FlowFileEntry[] = [];
-  for (const [name] of entries) {
-    if (!name.endsWith('.flow.json')) continue;
-    const uri = vscode.Uri.joinPath(flowsRoot, name);
+  for (const {path} of entries) {
+    const uri = vscode.Uri.file(path);
     try {
-      const flow = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8')) as FliwrightFlowDocument;
+      const {flow} = await projectOperation<{flow:FliwrightFlowDocument}>(workspaceRoot.fsPath,'flow.get',{path});
       if (!isFlowDocument(flow)) continue;
       flows.push({
         kind: 'flowFile',

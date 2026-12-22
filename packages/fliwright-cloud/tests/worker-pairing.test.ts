@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WorkerControlClient } from '@fliwright/cloud-protocol';
+import { workerPairingCreatedSchema, WorkerControlClient } from '@fliwright/cloud-protocol';
 import { CloudStore, digest } from '../src/CloudStore.js';
 import { createCloudServer } from '../src/server.js';
 const cleanups: Array<() => unknown> = [];
@@ -91,4 +91,11 @@ it('rotates a host credential atomically when pairing the same Worker again', as
   const secondToken = second.json().token as string;
   expect(store.workerForCredential(digest(firstToken))).toBeUndefined();
   expect(store.workerForCredential(digest(secondToken))).toBe('mac');
+});
+
+it('returns only enrollment data and exposes no private install artifact', async () => {
+  const { server, create } = await setup();
+  const first = workerPairingCreatedSchema.parse((await create()).json());
+  expect(first).not.toHaveProperty('installer');
+  expect((await server.inject({ url: `/api/worker/install/${first.id}.tgz` })).statusCode).toBe(404);
 });

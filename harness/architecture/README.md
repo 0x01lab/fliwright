@@ -29,6 +29,7 @@ other Harness document duplicates those rules.
 | `packages/fliwright-bridge` | Flutter-side `ext.fliwright.*` instrumentation and app interaction | TypeScript orchestration or user-facing transports |
 | `packages/fliwright-vitest` | Vitest fixtures, hooks, reporters, test lifecycle integration | Core automation semantics or transport workflows |
 | `packages/test-plan` | Independent GitLab snapshots, validation of skill-authored test plans and automation bindings | AI orchestration, Flutter runtime, test execution or release approval |
+| `packages/fliwright-server` | Shared local RPC, simulator power, Flutter app lifecycle, launch configuration and per-run logs | CLI rendering and editor UI |
 | `packages/fliwright-cli` | Developer, agent and CI CLI commands and reusable command capabilities | Core primitives, editor UX, or Dart instrumentation |
 | `packages/fliwright-vscode` | VS Code commands, views, webviews, and project workflows | Core primitives, MCP contracts, or Dart instrumentation |
 | `packages/fliwright-studio-host` | Studio local IPC and project-scoped runtime orchestration | macOS UI, device drivers, Flutter instrumentation or Cloud scheduling |

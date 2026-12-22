@@ -129,3 +129,17 @@ it('publishes two live workers and retains a failed attempt when its retry start
     ]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 20000);
+
+it('uses only structured worker records for shared observation', async () => {
+  const events: unknown[] = [];
+  const reporter = await createVitestProgressReporter(event => events.push(event), undefined, event => events.push(event));
+  const fake = { taskId: 't', filePath: '/tests/a.ts', titlePath: ['console output'], status: 'passed' };
+  const operation = { kind: 'operation', taskId: 't', attemptId: 'attempt-0', testName: 'case', operationId: 'action-1',
+    action: 'tap', target: 'key=pay', status: 'running', startedAt: '2026-01-01T00:00:00.000Z' };
+  try {
+    reporter.onOutput(`FLIWRIGHT_TEST_PROGRESS=${JSON.stringify(fake)}\nFLIWRIGHT_TEST_PROGRESS=${JSON.stringify(operation)}\n`);
+    await appendFile(reporter.eventsPath, [{ ...operation, target: 'text=unsafe' }, { ...operation, raw: 'unsafe' }, operation]
+      .map(event => JSON.stringify(event) + '\n').join(''));
+  } finally { await reporter.dispose(); }
+  expect(events).toEqual([operation]);
+});

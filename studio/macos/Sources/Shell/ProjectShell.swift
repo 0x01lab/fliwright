@@ -29,12 +29,11 @@ struct ProjectInfo {
 
 @MainActor @Observable
 final class ProjectShell {
-    let project: ProjectInfo
+    var project: ProjectInfo
     private(set) var source: any MapSource
     let canvas: any CanvasSurface
     private(set) var snapshot: MapSnapshot
-    var devices: [String]
-    var device: String?
+    let browser = ResourceBrowser()
     var resource = Resource.map {
         didSet { if resource != .map { interactionActive = false } }
     }
@@ -76,9 +75,28 @@ final class ProjectShell {
         canvas.perform(.reveal(edge.toId))
     }
 
+    private(set) var inspectorVisible = false
+
+    func showInspector() {
+        guard resource == .map, selection.kind != .none else { return }
+        inspectorVisible = true
+        if let page = selectedPage {
+            needsReveal = true
+            canvas.perform(.reveal(page.id))
+        }
+    }
+
+    func closeInspector() {
+        inspectorVisible = false
+        interactionActive = false
+        canvas.view.window?.makeFirstResponder(canvas.view)
+    }
+
     private(set) var selection: SelectionIntent
     private(set) var request: InspectorRequest?
-    private(set) var details: InspectorDetails?
+    private(set) var details: InspectorDetails? {
+        didSet { (canvas as? any PageLabelCanvas)?.selectedRoute = details?.route }
+    }
     private(set) var inspectionError: String?
     private(set) var anchor: SelectionAnchor?
     private(set) var zoomPercent = 100.0
@@ -87,11 +105,10 @@ final class ProjectShell {
     @ObservationIgnored private var needsReveal = false
 
     init(project: ProjectInfo, source: any MapSource, canvas: any CanvasSurface,
-         devices: [String] = [], actions: [MapAction] = []) {
+         actions: [MapAction] = []) {
         self.project = project
         self.source = source
         self.canvas = canvas
-        self.devices = devices
         self.actions = actions
         snapshot = source.snapshot
         selection = source.snapshot.selection(.none)
@@ -102,6 +119,26 @@ final class ProjectShell {
         canvas.update(snapshot: snapshot, selection: selection)
     }
 
+    private(set) var followingAgent = false
+    var agentTarget: MapSurface? { snapshot.surfaces.first { $0.exploring == true } }
+    func toggleFollow() {
+        followingAgent.toggle()
+        if followingAgent, let page = agentTarget { canvas.perform(.follow(page.id)) }
+    }
+
+    func restore(_ state: WorkspaceState) {
+        let candidate = snapshot.selection(state.kind, ids: state.ids)
+        guard candidate.isValid(in: snapshot) else { fitMap(); return }
+        selection = candidate
+        inspectorVisible = state.inspector && candidate.kind != .none
+        resetInspection()
+        canvas.update(snapshot: snapshot, selection: candidate)
+        if let position = state.viewport, position.isValid {
+            viewport = position
+            canvas.perform(.restore(position))
+        }
+    }
+
     func replaceMap(_ next: ProjectMap) {
         source = next
         snapshot = next.snapshot
@@ -110,6 +147,7 @@ final class ProjectShell {
         anchor = nil
         resetInspection()
         canvas.update(snapshot: snapshot, selection: selection)
+        if followingAgent, let page = agentTarget { canvas.perform(.follow(page.id)) }
     }
 
     var selectedPage: MapSurface? {
@@ -153,6 +191,7 @@ final class ProjectShell {
     }
 
     func resetInspection() {
+        if selection.kind == .none { inspectorVisible = false }
         details = nil
         inspectionError = nil
         request = selection.kind == .none ? nil : InspectorRequest(selection: selection, requestId: UUID().uuidString)
@@ -179,6 +218,7 @@ final class ProjectShell {
         if notice != nil { notice = nil }
         else if resource != .map { resource = .map }
         else if interactionActive { interactionActive = false }
+        else if inspectorVisible { closeInspector() }
         else { select(snapshot.selection(.none)) }
     }
 
@@ -190,7 +230,11 @@ final class ProjectShell {
         switch event {
         case .select(let intent):
             if intent.kind == .none && (notice != nil || interactionActive) { escape() }
-            else { select(intent) }
+            else { select(intent, reveal: inspectorVisible) }
+        case .inspect(let intent):
+            guard intent.kind != .none, intent.isValid(in: snapshot) else { return }
+            select(intent, reveal: false)
+            showInspector()
         case .selectInteractionTarget(let id):
             selectInteractionTarget(id)
         case .viewport(let position, let userInitiated):
@@ -199,6 +243,7 @@ final class ProjectShell {
             let percent = (position.zoom * 100).rounded()
             if zoomPercent != percent { zoomPercent = percent }
             if userInitiated {
+                followingAgent = false
                 browsing = position
                 needsReveal = false
             }

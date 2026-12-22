@@ -15,11 +15,11 @@ Use for an app task stored as a TypeScript script, such as data setup or a repea
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- Use a bridge-enabled Flutter app. It may already be running, or the CLI or a test fixture can launch it.
 - No persistent session required. See usage for finite/session variants.
 - file is required; it becomes the runner test pattern. Other runner flags have the same meaning as run.
 - The script can mutate arbitrary app state. Use a named scenario when a repeatable baseline is needed.
-- --session does not reuse the session driver for script execution.
+- The server resolves --session or a unique eligible project session to its endpoint and runs the script in an isolated job.
 
 ## Input
 
@@ -50,6 +50,12 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 ## Examples
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
+
+### Select a session endpoint
+
+```sh
+fliwright script '.fliwright/scripts/seed.script.ts' --session "$SESSION_ID" --json
+```
 
 ### Execute a project script
 

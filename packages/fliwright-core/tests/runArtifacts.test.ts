@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -7,6 +7,7 @@ import {
   legacyProjectRunsRoot,
   projectRunsRoot,
   projectRunsRootCandidates,
+  resolveFliwrightProjectRoot,
   resolveFliwrightRunsRoot,
   sanitizeProjectPathName,
   resolveFliwrightCacheRoot,
@@ -93,4 +94,16 @@ describe('run artifact root resolution', () => {
     expect(existsSync(runsDir)).toBe(true);
     expect(existsSync(join(project, '.fliwright/meta.json'))).toBe(false);
   });
+});
+
+it('a selected .fliwright directory takes priority over an ancestor configuration', () => {
+  const outer = mkdtempSync(join(tmpdir(), 'fw-marker-'));
+  try {
+    const inner = join(outer, 'mobile');
+    writeFileSync(join(outer, 'fliwright.config.ts'), '');
+    mkdirSync(join(inner, '.fliwright'), { recursive: true });
+    expect(resolveFliwrightProjectRoot(inner)).toBe(inner);
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
 });

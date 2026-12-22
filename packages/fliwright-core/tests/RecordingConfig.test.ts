@@ -101,6 +101,17 @@ describe('recording configuration contract', () => {
     }).recording).toMatchObject({ testFinalizationBudgetMs: 4000, failureCaptureBudgetMs: 2000 });
   });
 
+  it('keeps standalone screenshot deadlines independent of failure collection', () => {
+    expect(mergeFliwrightConfig().recording.screenshotTimeoutMs).toBe(30_000);
+    const environment = readFliwrightEnvironment({
+      FLIWRIGHT_CONFIG_PATH: writeFliwrightConfigSnapshot({ recording: { screenshotTimeoutMs: 7500 } }),
+    });
+    expect(mergeFliwrightConfig({ environment }).recording).toMatchObject({
+      screenshotTimeoutMs: 7500, failureCaptureBudgetMs: 3000, testFinalizationBudgetMs: 5000,
+    });
+    expect(() => fliwrightConfigSchema.parse({ recording: { screenshotTimeoutMs: 0 } })).toThrow();
+  });
+
   it.each([0, -1, 1.5, '5000', null, Infinity, NaN])('rejects invalid finalization budget %s', (value) => {
     expect(() => fliwrightConfigSchema.parse({ recording: { testFinalizationBudgetMs: value } })).toThrow();
   });

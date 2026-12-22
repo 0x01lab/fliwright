@@ -2,23 +2,30 @@ import { createServer } from 'node:net';
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { RunObserver } from './RunObservation.js';
 import { ConnectionHost } from './ConnectionHost.js';
+import { RecordingHost } from './RecordingHost.js';
 import { RobotHost } from './RobotHost.js';
 import { SESSION_VERSION, SESSION_PACKAGE_VERSION, sessionDirectory, sessionSocket } from './client.js';
-import { classifyError } from '../CommandRegistry.js';
+import { classifyError, CliError } from '../CommandRegistry.js';
 
 async function main(startup: string) {
   const options = JSON.parse(await readFile(startup, 'utf8'));
+  await rm(startup, { force: true });
   const directory = sessionDirectory(options.cwd, options.id);
   const socketPath = sessionSocket(options.cwd, options.id);
   const generation = randomUUID();
   const host = new ConnectionHost(options);
   const robots = new RobotHost(options.cwd, options.id, host);
+  const recordings = new RecordingHost(host, options.cwd, options.id);
   const active = new Map<string, AbortController>();
+  const observers = new Map<string, RunObserver>();
+  const progress = new Map<string, unknown[]>();
   const claimed = new Set<string>();
   let closing = false;
+  let recoveryTimer: NodeJS.Timeout | undefined;
   let idleTimer: NodeJS.Timeout;
-  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!active.size && !robots.busy) void close(); else touch(); }, 30 * 60 * 1000); };
+  const touch = () => { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!active.size && !robots.busy && !recordings.activeTaskIds.length) void close(); else touch(); }, 30 * 60 * 1000); };
   async function persist(id: string, value: unknown) {
     const path = join(directory, 'operations', `${id}.json`);
     await mkdir(join(directory, 'operations'), { recursive: true, mode: 0o700 });
@@ -28,9 +35,10 @@ async function main(startup: string) {
   async function close(keepAppAlive = false) {
     if (closing) return;
     closing = true;
+    clearInterval(recoveryTimer);
     clearTimeout(idleTimer);
     for (const controller of active.values()) controller.abort(new DOMException('Session closing.', 'AbortError'));
-    try { await robots.close(); await host.close(keepAppAlive); }
+    try { await recordings.close(); await robots.close(); await host.close(keepAppAlive); }
     finally { if (server.listening) server.close(); if (process.platform !== 'win32') await rm(socketPath, { force: true }); await rm(join(directory, 'control.json'), { force: true }); }
   }
   const server = createServer((socket) => {
@@ -47,14 +55,21 @@ async function main(startup: string) {
         try {
           request = JSON.parse(body.split('\n')[0]);
           if (request.generation !== generation || request.version !== SESSION_VERSION || request.packageVersion !== SESSION_PACKAGE_VERSION) throw new Error('Session generation/version mismatch.');
-          touch();
+          if (request.type !== 'status' && !(['robot','recording'].includes(request.type) && request.command === 'status')) touch();
           let data: unknown;
-          if (request.type === 'robot' && !closing) data = await robots.request(request);
+          if ((robots.busy || recordings.activeTaskIds.length) && ['execute', 'reconnect', 'close'].includes(request.type)) throw new CliError('RESOURCE_BUSY', 'A session task is active.', 4);
+          if ((request.type === 'recording' && request.input && (robots.busy || active.size)) ||
+            (request.type === 'robot' && request.command === 'start' && recordings.activeTaskIds.length)) throw new CliError('RESOURCE_BUSY', 'A session task is active.', 4);
+          if (request.type === 'recording' && !closing) data = await recordings.request(request);
+          else if (request.type === 'robot' && !closing) data = await robots.request(request);
           else if (request.type === 'status') {
             if (request.operationId) {
               if (!/^[a-zA-Z0-9-]{1,64}$/.test(request.operationId)) throw new Error('Invalid operationId.');
               data = JSON.parse(await readFile(join(directory, 'operations', `${request.operationId}.json`), 'utf8'));
-            } else data = { ...host.status(), sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION, operations: [...active.keys()] };
+              const observation = observers.get(request.operationId)?.snapshot;
+              if (request.includeObservation && observation) Object.assign(data as object, { observation });
+              if (progress.has(request.operationId)) Object.assign(data as object, {progress:progress.get(request.operationId)});
+            } else data = { ...options.identity, ...host.status(), sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION, operations: [...active.keys()], activeTaskIds: [...robots.activeTaskIds, ...recordings.activeTaskIds, ...(options.offline ? active.keys() : [])], leaseScope: options.offline ? 'none' : options.deviceId ? 'device' : 'endpoint' };
           } else if (request.type === 'cancel') {
             active.get(request.operationId)?.abort(new DOMException('Operation cancelled.', 'AbortError'));
             data = { operationId: request.operationId, cancellationRequested: active.has(request.operationId) };
@@ -69,9 +84,20 @@ async function main(startup: string) {
             const existing = await readFile(join(directory, 'operations', `${operationId}.json`), 'utf8').catch(() => undefined);
             if (existing) { data = JSON.parse(existing); socket.end(JSON.stringify({ data }) + '\n'); return; }
             const controller = new AbortController(); active.set(operationId, controller);
+            const observer = request.command === 'run' || request.command === 'script' ? new RunObserver() : undefined;
+            if (observer) observers.set(operationId, observer);
             await persist(operationId, { operationId, state: 'queued', command: request.command });
             try {
-              data = await host.execute(request.command, request.input, { requestId: operationId, signal: controller.signal, onStart: () => persist(operationId, { operationId, state: 'running', command: request.command }) });
+              data = await host.execute(request.command, request.input, { session: request.targetSession, requestId: operationId, signal: controller.signal,
+                onProgress: event => {
+                  observer?.receive(event);
+                  if (event.type === 'operation' || event.type === 'device') return;
+                  if ((event.type === 'test' || event.type === 'diagnostic') && !request.input?.editor) return;
+                  const events = progress.get(operationId) ?? [];
+                  events.push({ ...event, seq: ((events.at(-1) as {seq:number})?.seq ?? 0) + 1 });
+                  if (events.length > 128) events.shift();
+                  progress.set(operationId, events);
+                }, onStart: () => persist(operationId, { operationId, state: 'running', command: request.command }) });
               socket.end(JSON.stringify({ data }) + '\n');
               await host.whenIdle();
               await persist(operationId, { operationId, state: 'succeeded', data });
@@ -94,17 +120,23 @@ async function main(startup: string) {
   try {
     startupController.signal.throwIfAborted();
     if (options.deviceId) {
-      const { id: _id, cwd: _cwd, ...input } = options;
+      const { id: _id, cwd: _cwd, identity: _identity, ...input } = options;
       await host.execute('tdd.start', input, { requestId: generation, signal: startupController.signal });
     }
     startupController.signal.throwIfAborted();
-    await host.open(startupController.signal);
+    if (!options.offline) await host.open(startupController.signal);
     startupController.signal.throwIfAborted();
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(socketPath, resolve); });
     if (process.platform !== 'win32') await chmod(socketPath, 0o600);
     await writeFile(join(directory, 'control.json'), JSON.stringify({ id: options.id, cwd: options.cwd, socket: socketPath, generation, version: SESSION_VERSION, packageVersion: SESSION_PACKAGE_VERSION, pid: process.pid }), { mode: 0o600 });
-    await rm(startup, { force: true });
     active.delete(generation);
+    if (options.vmUrl && !options.offline && host.status().deviceId) {
+      recoveryTimer = setInterval(() => {
+        if (!closing && !active.size && !robots.busy && !recordings.activeTaskIds.length) {
+          void host.recoverSimulator().catch(() => {}); // The rebuilt bridge may still be starting.
+        }
+      }, 4000);
+    }
     touch();
   } catch (error) {
     await writeFile(join(directory, 'startup-error.json'), JSON.stringify({ message: error instanceof Error ? error.message : String(error) }));

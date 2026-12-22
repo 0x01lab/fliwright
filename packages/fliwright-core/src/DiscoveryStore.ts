@@ -126,6 +126,8 @@ export interface SavedDiscovery {
 export interface DiscoveryStore {
   workspace: DiscoveryWorkspace;
   context: AppMapContext;
+  runtimeRoot: string;
+  reviewRoot: string;
   partition: string;
   journal: string;
   signal?: AbortSignal;
@@ -134,8 +136,9 @@ export interface DiscoveryStore {
 export async function withDiscoveryStore<Result>(workspace: DiscoveryWorkspace, signal: AbortSignal | undefined,
   run: (store: DiscoveryStore) => Promise<Result>, appendLateEvidence?: (partition: string) => Promise<Result>): Promise<Result> {
   const { projectRoot, worktreeRoot, version } = workspace;
-  const root = await canonicalExistingParent(join(resolveFliwrightRuntimeRoot({ projectRoot }), 'discovery'));
-  if (within(worktreeRoot, root) || within(projectRoot, root)) throw new Error('Discovery runtime storage must be outside the project worktree.');
+  const runtimeRoot = await canonicalExistingParent(resolveFliwrightRuntimeRoot({ projectRoot }));
+  const root = await safePath(runtimeRoot, 'discovery', true);
+  if (within(worktreeRoot, runtimeRoot) || within(projectRoot, runtimeRoot)) throw new Error('Discovery runtime storage must be outside the project worktree.');
   const context: AppMapContext = { projectId: projectRoot, worktreeId: worktreeRoot, mode: workspace.mode, version };
   const contextKey = appMapContextKey(context);
   const partition = await safePath(root, contextKey, true);
@@ -152,14 +155,18 @@ export async function withDiscoveryStore<Result>(workspace: DiscoveryWorkspace, 
         if (appendLateEvidence) return appendLateEvidence(partition);
         throw new Error('Worktree version changed during discovery. Retry against the current build.');
       }
-      return run({ workspace, context, partition, journal, signal });
+      // Reuse a common base, then fork reviewed files on first modification of a Git version.
+      const reviewRoot = version.kind === 'git'
+        ? await safePath(runtimeRoot, `app-map/versions/${digest([version.ref, version.commit])}`, true) : runtimeRoot;
+      return run({ workspace, context, runtimeRoot, reviewRoot, partition, journal, signal });
     });
   } finally { await lease.release(); }
 }
 
-export async function loadDiscoveryStore({ workspace, context, partition, journal }: DiscoveryStore) {
+export async function loadDiscoveryStore({ runtimeRoot, reviewRoot, context, partition, journal }: DiscoveryStore) {
   if (await readJson(journal)) throw new Error('App Map recovery required. Retry the interrupted approval in its original worktree context.');
-  const files = await readMapFiles(workspace.projectRoot);
+  let files = await readMapFiles(reviewRoot);
+  if (reviewRoot !== runtimeRoot && !Object.keys(files).length) files = await readMapFiles(runtimeRoot);
   const project = decodeMap(files);
   const overlayPath = await safePath(partition, 'overlay.json');
   const stored = await readJson(overlayPath) as ConstructorParameters<typeof DiscoveryOverlay>[0];

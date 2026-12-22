@@ -1,3 +1,13 @@
+import { sharedOperation } from '../src/session/shared/operations.js';
+import { registerDevices } from '../src/registry/devices.js';
+import { CommandRegistry } from '../src/CommandRegistry.js';
+vi.mock('../src/session/shared/operations.js', () => ({ sharedOperation: vi.fn() }));
+const registry = new CommandRegistry();
+registerDevices(registry);
+vi.mocked(sharedOperation).mockImplementation(async (method, input, context) => {
+  expect(context.session).toBeUndefined();
+  return await registry.definitions.get(method)!.execute(input, context) as Record<string, unknown>;
+});
 import { afterEach, expect, it, vi } from 'vitest';
 import { DeviceDiscovery } from '@fliwright/devices';
 import { executeCli } from '../src/index.js';

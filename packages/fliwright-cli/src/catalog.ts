@@ -1,3 +1,4 @@
+import { cliVersion } from './version.js';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
@@ -156,7 +157,7 @@ export async function collectCatalog(options: { cwd: string; suites: Record<stri
     suites.push({ id, pattern, files: [...new Set(cases.map(item => item.file))], cases });
   }
   if (options.suiteMode === 'directories') suites.push(...await collectDirectorySuites(root, config.testDir, new Set(Object.keys(options.suites)), new Set(suites.flatMap(suite => suite.files))));
-  return { suites, scenarios, mocks, scannerVersion: 'vitest-collection-v1', fliwrightVersion: '0.1.1' };
+  return { suites, scenarios, mocks, scannerVersion: 'vitest-collection-v1', fliwrightVersion: cliVersion };
 }
 
 /** Root-level test files form a single suite; nested files group under their first directory. */

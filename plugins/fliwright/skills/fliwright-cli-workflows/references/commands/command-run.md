@@ -30,7 +30,7 @@ Use for finite verification and CI. Leave --vm-url and --device-id unset for aut
 - --timeout is the test timeout in milliseconds; --deadline bounds the whole command, including launch and finalization.
 - --output writes a JSON report; --junit-output writes XML independently. --json cannot be combined with a non-JSON --reporter.
 - A finite attach run releases its own connection and leaves the app on its final screen. VS Code test actions have their own home-reset setting. For an explicit CLI home reset, use app interact navigate with navigationAction=resetToHome after the run.
-- Managed apps stop by default. keepAppAlive requests detach after a completed run on supported managed launchers. Resolve the live endpoint again before follow-up interaction. --session does not route run through the connection host.
+- Managed apps stop by default. keepAppAlive requests detach after a completed run on supported managed launchers. Resolve the live endpoint again before follow-up interaction. An isolated run uses the endpoint selected by --session, or a unique eligible project session before automatic selection. Multiple matches require an explicit target.
 - Exit 1 means failed tests; exit 3 means runner/environment/finalization failure. Upload artifacts on every CI outcome.
 
 ## Input
@@ -55,6 +55,7 @@ Use for finite verification and CI. Leave --vm-url and --device-id unset for aut
 | `runsRoot` | `--runs-root` | string | no | — | Canonical run directory. Overrides config/FLIWRIGHT_RUNS_ROOT; default ~/.fliwright/<project-path>/runs. Relative paths use the project root. (minLength=1) |
 | `scenario` | `--scenario` | string | no | — | Named composed TestScenario in fliwright.config; resolve it before execution. (minLength=1) |
 | `release` | `--release` | object | no | — | JSON object with confirmed app/version/build/commit/platform/environment for the tested build. Unknown fields may be omitted. Preserved in real run results and exports; never inferred from source or independently attested. |
+| `testAppFinish` | `--test-app-finish` | "reset-home" \| "keep-alive" | no | — | Return a reusable app home after testing or keep its final screen. |
 | `buildId` | `--build-id` | string | no | — | Observed app build identifier for compatible replay evidence. (minLength=1) |
 | `mode` | `--mode` | "blackbox" \| "whitebox" | no | — | Command-specific execution/generation/synchronization mode; see conditions above. |
 | `trustProject` | `--trust-project` | boolean | no | — | Explicitly trust this project for this whitebox request. Repeat with mode whitebox for task controls and map reads. |
@@ -64,6 +65,12 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 ## Examples
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
+
+### Run against a shared session endpoint
+
+```sh
+fliwright run --test '.fliwright/tests/cart.test.ts' --session "$SESSION_ID" --json
+```
 
 ### Automatically select a target for a case declared with test.platform('android')
 
@@ -272,6 +279,14 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
         }
       },
       "additionalProperties": false
+    },
+    "testAppFinish": {
+      "type": "string",
+      "enum": [
+        "reset-home",
+        "keep-alive"
+      ],
+      "description": "Return a reusable app home after testing or keep its final screen."
     },
     "buildId": {
       "type": "string",

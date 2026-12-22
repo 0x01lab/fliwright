@@ -185,5 +185,5 @@ Refresh the installed contract with `fliwright schema explore.delegate --json`. 
 - [explore plan](./command-explore.plan.md) — Build a page and entry inventory from trusted Dart sources.
 - [map plan](./command-map.plan.md) — Compare a reviewed source plan with actual Robot observations.
 - [explore path](./command-explore.path.md) — Verify one ordered sequence of source entry IDs.
-- [session open](./command-session.open.md) — Create a reusable local worker connected to an attached or managed Flutter app.
+- [session open](./command-session.open.md) — Reuse a project session or connect a Flutter app.
 - [Command index](./index.md)

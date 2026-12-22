@@ -47,7 +47,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| session | With --session: host status containing connected/endpoint/tdd/closed. |
+| session | With --session, inspect connected, state and the tdd snapshot when present. |
 | finite | Without --session: persisted RuntimeSnapshot or null. |
 
 ## Effects and failure handling
@@ -71,7 +71,7 @@ Refresh the installed contract with `fliwright schema tdd.status --json`. That c
 
 ## Related commands
 
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
 - [tdd focus](./command-tdd.focus.md) — Select the file and optional test name for persistent TDD cycles.
 - [tdd cycle](./command-tdd.cycle.md) — Sync the app, restore test state and rerun a focused test once.
 - [Command index](./index.md)

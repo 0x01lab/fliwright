@@ -603,29 +603,34 @@ function configureRunSessionEvidence(timeline: FliwrightTimelineContext, page: P
   const mode: RecordingMode = config.recording?.mode ?? parseRecordingMode(process.env.FLIWRIGHT_RECORDING_MODE) ?? 'standard';
   const budget = config.recording?.failureCaptureBudgetMs ?? DEFAULT_FLIWRIGHT_CONFIG.recording.failureCaptureBudgetMs;
   const capture = new EvidenceCapture({ totalBudgetMs: budget, channelTimeoutMs: budget / 3 });
+  // A standalone screenshot may span a route transition and a cold Flutter frame.
+  const timeout = config.recording?.screenshotTimeoutMs ?? DEFAULT_FLIWRIGHT_CONFIG.recording.screenshotTimeoutMs;
+  const screenshots = new EvidenceCapture({ totalBudgetMs: timeout, channelTimeoutMs: timeout });
   session.registerEvidenceProvider('flutter', async (request: EvidenceRequest): Promise<EvidenceResult> => {
       if (mode === 'off' && request.reason !== 'explicit') return { status: 'disabled' };
       const signal = getFinalizationSignal();
       const suffix = `${request.operationId ?? 'checkpoint'}-${request.reason}`;
       const sources = {
-        screenshot: async () => {
+        screenshot: async (channel: AbortSignal) => {
           const screenshot = await page.screenshot({ pixelRatio: 1, waitForAnimations: true });
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeScreenshot(suffix, screenshot);
         },
-        snapshot: async () => {
+        snapshot: async (channel: AbortSignal) => {
           const snapshot = await page.snapshot();
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeSnapshot(suffix, snapshot);
         },
-        diagnostics: async () => {
+        diagnostics: async (channel: AbortSignal) => {
           const frame = await page.captureFrame({ screenshot: false, snapshot: false, diagnostics: true });
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeDiagnostics(suffix, frame.diagnostics ?? frame);
         },
       };
-      const result = await capture.capture(request.reason === 'failure' ? suffix : `${suffix}-${request.kind}`,
-        request.reason === 'failure' ? sources : { [request.kind]: sources[request.kind] }, { signal });
+      const standalone = request.kind === 'screenshot' ? screenshots : capture;
+      const result = request.reason === 'failure'
+        ? await capture.capture(suffix, sources, { signal })
+        : await standalone.capture(`${suffix}-${request.kind}`, { [request.kind]: sources[request.kind] }, { signal });
       const channel = result.channels[request.kind];
       const artifact = channel.value as { path: string } | undefined;
       return { status: channel.status, ...(artifact ? { artifactPaths: [artifact.path] } : {}),

@@ -25,7 +25,7 @@ Use with an HTTP mock adapter that sends structured mock requests to the control
 | JSON field | CLI syntax | Type / values | Required | Schema default | Meaning |
 | --- | --- | --- | --- | --- | --- |
 | `host` | `--host` | string | no | — | Local HTTP listener bind host; default 127.0.0.1. (minLength=1) |
-| `port` | `--port` | integer | no | — | Local HTTP port; default 0 chooses an available port. (minimum=0, maximum=65535) |
+| `port` | `--port` | integer | no | — | Local HTTP port. Cloud defaults to 4780 on initial setup. The mock listener uses 0 to choose an available port. (minimum=0, maximum=65535) |
 | `mockDir` | `--mock-dir` | string | no | — | Local mock rule directory; default .fliwright/mocks. (minLength=1) |
 
 Requiredness/defaults above come from the input schema. Conditional requirements and effective implementation defaults are explained above; “—” means no Zod default. Every command also accepts [common options](./common.md#common-options). JSON keys use camelCase; flags use kebab-case. Positional fields are supplied positionally or in --input, not as flags.

@@ -13,7 +13,7 @@ import { join, resolve as resolvePath } from 'node:path';
 import { rm } from 'node:fs/promises';
 import type { ManagedNativeGrant } from '@fliwright/cli/run';
 import { setTimeout as delay } from 'node:timers/promises';
-import { writeJournal } from './WorkerAgent.js';
+import { writeJournal, type PlanSimulator } from './WorkerAgent.js';
 import type { ExecutionLease } from '@fliwright/cloud-protocol';
 import type { WorkerTimelineRecorder } from './WorkerTimelineRecorder.js';
 import { recordWorkerTimelineMessage } from './worker-timeline-ipc.js';
@@ -75,6 +75,18 @@ function groupExists(pid: number) {
     throw e;
   }
 }
+async function waitForGroupExit(pid: number) {
+  for (let i = 0; i < 30; i++) {
+    await delay(100);
+    try {
+      if (!groupExists(pid)) return true;
+    } catch (error) {
+      // An inaccessible group is never proof of exit. Only ESRCH clears it.
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+    }
+  }
+  return false;
+}
 function journalPredatesBoot(path: string): boolean {
   try {
     let bootSeconds: string | undefined;
@@ -115,6 +127,9 @@ async function stopGroup(path: string) {
   try {
     if (!groupExists(owned.pid)) return;
     const actual = startIdentity(owned.pid);
+    // The executor can exit before its last Flutter helper. Only observe a
+    // leaderless group, and keep the slot fenced if it does not disappear.
+    if (!actual && await waitForGroupExit(owned.pid)) return;
     if (!actual || !owned.start || actual !== owned.start)
       throw new Error(
         'Ambiguous owned process group; inspect locally before recovery',
@@ -122,13 +137,21 @@ async function stopGroup(path: string) {
   } catch (error) {
     // Process groups cannot survive a host reboot, even when the new group at this PID is inaccessible.
     if (journalPredatesBoot(path)) return;
+    if ((error as NodeJS.ErrnoException).code === 'EPERM' && await waitForGroupExit(owned.pid)) return;
     throw error;
   }
   // Give the executor a chance to abort its runner and export partial evidence.
   // The supervisor still owns every descendant and force-reaps the entire group.
   process.kill(owned.pid, 'SIGTERM');
   for (let i = 0; i < 150; i++) {
-    if (!groupExists(owned.pid)) return;
+    try {
+      if (!groupExists(owned.pid)) return;
+    } catch (error) {
+      // macOS can briefly deny probes while reaping the group. Wait for
+      // ESRCH without sending further signals to an inaccessible group.
+      if ((error as NodeJS.ErrnoException).code === 'EPERM' && await waitForGroupExit(owned.pid)) return;
+      throw error;
+    }
     try {
       process.kill(owned.pid, 0);
     } catch {
@@ -137,11 +160,7 @@ async function stopGroup(path: string) {
     await delay(100);
   }
   process.kill(-owned.pid, 'SIGKILL');
-  for (let i = 0; i < 30; i++) {
-    if (!groupExists(owned.pid)) return;
-    await delay(100);
-  }
-  throw new Error('Owned process group did not terminate');
+  if (!await waitForGroupExit(owned.pid)) throw new Error('Owned process group did not terminate');
 }
 export function sanitizedEnvironment(extraKeys: string[] = []) {
   const keys = [
@@ -219,6 +238,7 @@ export async function spawnExecution(
     mainFile: string;
     catalogRoot: string;
     flutterBin: string;
+    simulator?: PlanSimulator;
     resetCommands: Array<{
       program: string;
       args: string[];
@@ -238,6 +258,7 @@ export async function spawnExecution(
     directory,
     catalogRoot: options.catalogRoot,
     flutterBin: options.flutterBin,
+    simulator: options.simulator,
     resetCommands: options.resetCommands,
     nativeSupervisor: true,
   });

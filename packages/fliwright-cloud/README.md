@@ -2,6 +2,10 @@
 
 私有团队平台，Server 与 Worker 分包独立部署。`@fliwright/cloud` 运行管理页面、队列和报告服务；设备电脑部署 [`@fliwright/cloud-worker`](../fliwright-cloud-worker/README.md)，通过 WebSocket 控制通道和 HTTP 报告上传连接同一个 Server。双方共享 `@fliwright/cloud-protocol`，本机扫描由 Worker 调用 `@fliwright/devices`。SQLite 保存持久化 FIFO、请求、执行尝试、槽位租约、事件、报告索引和分享；证据放本地磁盘。GitLab 和网页向同一个队列提交，GitLab Runner 不再直接占用平台设备。
 
+## Mac mini 快速启动
+
+在已登录桌面的 Apple Silicon Mac 上安装 Node.js 26+，运行 `npx --yes @fliwright/cli@0.1.2 cloud start`。打开 [Worker 主机](http://127.0.0.1:4780/workers)，添加主机后复制命令到同一台 Mac 的终端执行。服务在后台运行。跨机器部署请先配置 HTTPS 和身份代理。
+
 ## 前端 UI
 
 云测控制台使用 React、Tailwind CSS 4 和本地维护的 shadcn/ui（radix-mira）组件。
@@ -66,19 +70,19 @@ Worker 复用独立公共包 `@fliwright/devices`，启动及 WS 重连后立即
 - 新任务仅分配给已纳管、启用、授权该应用、发现在线且未过期、主机未暂停、槽位空闲并有匹配运行进程的设备。运行进程联系 30 秒后失效；发现结果 90 秒后失效。未启动模拟器需人工在主机启动。
 - 暂停单台设备仅阻止新分配，不取消当前租约。占用/隔离状态禁止换绑和更改应用范围，保持已有 fencing/recover 流程。
 
-管理员可以在 `/workers` 页面为新主机生成一次性配对码。配对码有效 10 分钟且只能使用一次；在打包机创建一个新目录并运行：
+管理员在 `/workers` 页面为新主机生成配对码，复制「安装并启动命令」即可在 Mac 上配对。配对码有效 10 分钟。使用前台模式时也可手动运行以下命令，指定一个尚未创建的新目录。
 
 ```sh
 fliwright-worker pair https://cloud.example.com /PRIVATE/PATH/cloud-worker
 ```
 
-CLI 会安全地提示输入配对码，保存 `credentials.json` 与 `worker.json`（目录 `0700`，文件 `0600`），不会打印凭据。然后启动设备发现：
+CLI 会安全地提示输入配对码，保存 `credentials.json` 与 `worker.json`（目录 `0700`，文件 `0600`），不会打印凭据。手动配对后运行以下命令启动服务。
 
 ```sh
-fliwright-worker discover /PRIVATE/PATH/cloud-worker/worker.json
+fliwright-worker run /PRIVATE/PATH/cloud-worker/worker.json
 ```
 
-发现设备后在网页登记执行设备和应用，再为槽位配置完整 `run` 文件。撤销配对会使已建立的 Worker WebSocket 连接失效。配对接口只接受 HTTPS；本地开发可使用 loopback HTTP。
+发现设备后在网页绑定项目、纳管并启用设备。撤销配对会使已建立的 Worker WebSocket 连接失效。配对接口只接受 HTTPS；本地开发可使用 loopback HTTP。
 
 已有静态部署也可以使用初始配置登记 `{ "id": "mac-02", "slots": [] }` 和对应 Worker token，然后使用仅检测配置启动：
 
@@ -224,7 +228,7 @@ recover 检查原 Worker 已退出，核对并终止原进程组，执行配置�
 
 从项目的「测试计划」创建迭代、发版或持续回归计划。可导入 GitLab 的 schema v2 `plan.json`，或者手动建立需求、缺陷和验收标准。打开已绑定分支的计划后，点击「查看测试用例」查看该分支的提交、扫描时间和用例。推送新提交后，操作员或管理员可在这里点击「同步此分支」。
 
-点击「运行测试」，确认提交和执行项数，再点击「启动测试」。绑定分支的计划默认选择与当前项目配置和运行场景匹配的最新成功扫描，并为每个运行配置纳入该提交的全部自动化用例。创建时固定计划修订、提交和验证清单。计划中的人工验证与验收绑定会纳入该轮次。同一配置下，一个用例关联多条验收记录时共用一次执行。Worker 使用所选提交构建应用，并按配置中的平台匹配设备。
+点击「运行测试」，确认提交和执行项数，再点击「启动测试」。绑定分支的计划默认选择与当前项目配置和运行场景匹配的最新成功扫描，并为每个运行配置纳入该提交中已启用且平台匹配的自动化用例。通用用例在各配置下运行，显式绑定到禁用或平台不匹配的用例时，轮次保留该验证项和阻塞原因。创建时固定计划修订、提交和验证清单。计划中的人工验证与验收绑定会纳入该轮次。同一配置下，一个用例关联多条验收记录时共用一次执行。Worker 使用所选提交构建应用，并按配置中的平台匹配设备。
 
 需要固定子集时，可从「回归集」管理入口维护集合，在编辑计划时选用回归集修订，并在运行测试的「高级选项」选用「计划用例与已选回归集」。这一范围也适用于未绑定分支的计划，只需为有验证项的配置提供候选版本。纯人工配置填写实际构建标识与完整 Git SHA。高级选项还支持自定义名称和构建标识、沿用同构建同范围的通过项，以及只创建轮次。
 
@@ -248,7 +252,7 @@ GitLab CI 可配置在主干 Pipeline 或定时 Pipeline 中使用 Cloud CI Toke
 
 ## GitLab 接入
 
-参见 `deploy/gitlab-ci.example.yml`。CI 服务账户只能提交、读取/取消自己的任务，不能控制设备或管理应用。submit 返回稳定执行 URL；wait 在 completed + passed + clean + 最新执行报告 published 时成功，失败退出 1，等待超时退出 2。客户端超时/断开不默认取消平台任务。
+参见 `deploy/gitlab-ci.example.yml`。设置 `CLOUD_PROJECT_ID`、`CLOUD_SUITE` 和可选的 `CLOUD_SCENARIO`。`submit` 以完整提交 SHA 请求扫描，复用当前项目修订下已就绪的目录，或等待 Worker 完成扫描后向项目提交套件。扫描失败、取消或超时时不会提交任务。CI 服务账户可发起固定 SHA 扫描并提交、读取和取消自己的任务，不能控制设备或管理应用。submit 返回稳定执行 URL；wait 在 completed + passed + clean + 最新执行报告 published 时成功，失败退出 1，等待超时退出 2。客户端超时/断开不默认取消平台任务。
 
 ```sh
 node packages/fliwright-cloud/dist/main.js submit /PRIVATE/PATH/client.json request.json unique-request-key
@@ -288,11 +292,24 @@ node packages/fliwright-cloud/dist/main.js backup /PRIVATE/PATH/server.json /NEW
 
 管理员可在「项目设置 → 安全文件」上传 Flutter 构建配置。项目内路径与 `--dart-define-from-file` 参数一致，例如 `.env/sentry.dev.json`。每个项目最多 25 个文件，每个文件最多 1 MiB。同一站点的 Cloud Server 和 Worker 需要一起升级。Cloud 在 SQLite 中加密保存文件，备份恢复时保留 `reports/.project-secure-files.key`。提交时锁定文件 ID，存在待处理任务时文件无法移除。Worker 使用执行租约下载、验证 SHA-256，并在确认进程停止后清理私有临时文件。Git checkout 与目录扫描沿用各自的仓库凭据。Flutter 会将 Dart defines 编入构建产物，请将需在运行时保密的凭据保留在服务端。
 
-运行场景不是就绪或提交的必需条件。手动运行默认「直接运行（无场景）」，自动运行也可仅选择套件。请求省略 `scenario` 时，Worker 不应用仓库或环境中的默认场景、不自动加载 Mock 规则；测试自身仍可声明场景或按需设置 Mock。显式选择命名场景时继续校验它存在于选定 Catalog，并按原有规则准备环境。
+运行场景不是就绪或提交的必需条件。手动运行默认「直接运行（无场景）」，MR 自动运行沿用计划中的场景配置。请求省略 `scenario` 时，Worker 不应用仓库或环境中的默认场景、不自动加载 Mock 规则；测试自身仍可声明场景或按需设置 Mock。显式选择命名场景时继续校验它存在于选定 Catalog，并按原有规则准备环境。
 
-GitLab 自动运行默认关闭。管理员在项目设置选择分支和 suite，可选配命名 scenario并生成一次性 Secret Token；GitLab Webhook 使用 Push events 和显示的 endpoint。重复 delivery 去重；事件 SHA 先扫描，Worker 用只读 Git 凭据核对分支当前 HEAD，再按事件 SHA 固定 Catalog。旧排队自动任务标记 superseded 并关联新任务；已领取任务和手动请求保留。失联扫描租约在 30 秒后过期，单项目最多排队 100 个扫描。扫描进程的模块顶层副作用仍可能执行，因此仅绑定团队授权仓库；部署主机还应使用网络防火墙限制出站 Git 主机。
+### GitLab MR 合并自动运行
 
-运行记录包含来源、固定 commit、selection、config/catalog revision 和自动策略 revision。真实 GitLab 凭据、仓库主机 allowlist、出站网络策略以及专用设备上的 push 到报告链路必须在部署环境单独验收。
+每个项目可绑定一个目标分支和一个本项目的测试计划，默认关闭。升级时旧 Push 策略会停用，既有 Webhook 地址与密钥仍可使用。旧 Push 的待处理扫描会取消，已提交的任务保留。
+
+1. 在「测试计划」确认计划的默认运行范围和平台配置。绑定了分支的计划必须与目标分支一致。选择「指定用例与回归集」可限制执行范围，选择「分支全部用例」会包含该分支目录中符合平台要求的用例。
+2. 管理员在「项目设置 → MR 合并自动运行 → 配置自动运行」启用策略，填写目标分支（例如 `develop`），选择计划并保存。新建连接时生成一次性 Secret Token。
+3. 在 GitLab 项目的 Settings → Webhooks 填入显示的 URL 和 Secret Token，勾选 **Merge request events**，取消勾选 **Push events**。确保代理转发 `X-Gitlab-Token`、`X-Gitlab-Event` 和 `X-Gitlab-Event-UUID`。
+4. 合并一个 MR 后，在扫描记录查看扫描结果，在计划的测试轮次中查找 `GitLab MR !编号`。项目需绑定在线 Worker，执行任务还需有符合平台配置的设备。
+
+`POST /api/webhooks/gitlab/:projectId` 仅在 `action=merge`、`state=merged` 且目标分支完全匹配时入队。普通 Push、创建、更新或关闭 MR 均不会触发。每个仓库的同一 MR 重复投递只执行一次。独立配置的 GitLab CI 提交任务仍按其自身规则运行，若仅需 MR 触发，请移除 CI 中重复提交的作业。
+
+Cloud 固定收到事件时的计划版本，优先使用 `merge_commit_sha`，其次使用 `squash_commit_sha`，快进合并可使用 `last_commit.id`。Worker 校验提交属于目标分支后扫描该提交。扫描成功后按计划创建一轮测试，自动执行可解析的用例，手工检查保留在轮次中。扫描期间停用 Webhook、修改自动运行策略或项目配置会阻止该次自动执行。
+
+失联扫描租约在 30 秒后过期，单项目最多排队 100 个扫描。扫描进程可能执行模块顶层代码，仅绑定团队授权仓库，并在部署主机限制出站 Git 主机。
+
+运行记录包含来源、固定 commit、selection、config/catalog revision 和自动策略 revision。真实 GitLab 凭据、仓库主机 allowlist、出站网络策略以及专用设备上的 MR 合并到报告链路必须在部署环境单独验收。
 
 自动化覆盖队列、租约、权限、上传、分享和 Worker 故障行为。当前 macOS 主机已用专用 iOS 模拟器验证真实 Flutter 成功、断言失败、运行中取消及设备重置；浏览器验证报告截图、分享与撤销。删除 checkout、停止服务后执行备份并恢复到独立目录，三类历史报告仍可读取。
 

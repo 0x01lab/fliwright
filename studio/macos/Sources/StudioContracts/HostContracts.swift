@@ -17,7 +17,7 @@ enum HostProtocol {
     }
 
     struct Hello: Codable, Sendable {
-        let protocolVersion: Int
+        let protocolVersions: [Int]
         let capabilities: [String]
     }
 
@@ -33,7 +33,7 @@ enum HostProtocol {
             case findingReview = "finding-review"
         }
 
-        let projectId: String
+        var projectId: String? = nil
         let taskId: String
         let runId: String
         let seq: Int

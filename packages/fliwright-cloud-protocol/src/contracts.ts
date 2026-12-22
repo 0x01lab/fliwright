@@ -123,6 +123,17 @@ export const targetSchema = z
     timeoutMs: z.number().int().min(1000).max(7200000).default(1800000),
   })
   .strict();
+const catalogBranchSchema = z.string().trim().min(1).max(200).refine(branch =>
+  branch !== 'HEAD' && branch !== '@' && !branch.startsWith('-') && !branch.endsWith('.') &&
+  !/[\u0000-\u0020\u007f~^:?*\[\\]|\.\.|@\{/.test(branch) &&
+  branch.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock')),
+  'Enter a valid Git branch name',
+);
+export const autoRunInputSchema = z.object({
+  enabled: z.boolean(),
+  branch: catalogBranchSchema,
+  planId: idSchema.optional(),
+}).strict();
 export const projectSchema = targetSchema
   .extend({
     defaultBranch: z.string().trim().min(1).max(200).default('main'),
@@ -131,31 +142,16 @@ export const projectSchema = targetSchema
     repositoryCredentialRef: z.string().trim().min(1).max(200).nullable().default(null),
     webhookSecretDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable().default(null),
     webhookStatus: z.enum(['disabled', 'configured', 'active']).default('disabled'),
-    autoRun: z
-      .object({
-        enabled: z.boolean().default(false),
-        branch: z.string().trim().min(1).max(200).default('main'),
-        selections: z
-          .array(
-            z.object({ suite: z.string().min(1).max(100), scenario: z.string().min(1).max(100).optional() }).strict(),
-          )
-          .max(100)
-          .default([]),
-        revision: z.number().int().positive().default(1),
-      })
-      .strict()
-      .default({ enabled: false, branch: 'main', selections: [], revision: 1 }),
+    autoRun: autoRunInputSchema.extend({
+      enabled: z.boolean().default(false),
+      branch: z.string().trim().min(1).max(200).default('main'),
+      revision: z.number().int().positive().default(1),
+    }).default({}),
   })
   .strict()
-  .superRefine((project, ctx) => {
-    if (project.autoRun.enabled && !project.autoRun.selections.length)
-      ctx.addIssue({ code: 'custom', path: ['autoRun', 'selections'], message: 'Select at least one suite/scenario' });
-    if (project.suiteMode === 'patterns') for (const selection of project.autoRun.selections) {
-      if (!Object.hasOwn(project.suites, selection.suite))
-        ctx.addIssue({ code: 'custom', path: ['autoRun', 'selections'], message: `Unknown suite ${selection.suite}` });
-      if (selection.scenario && !project.scenarios.includes(selection.scenario))
-        ctx.addIssue({ code: 'custom', path: ['autoRun', 'selections'], message: `Unknown scenario ${selection.scenario}` });
-    }
+  .superRefine(({ autoRun }, ctx) => {
+    if (autoRun.enabled && !autoRun.planId)
+      ctx.addIssue({ code: 'custom', path: ['autoRun', 'planId'], message: 'Select a test plan' });
   });
 export const workerSchema = z
   .object({
@@ -197,7 +193,7 @@ export const projectSubmissionSchema = z.object({
   caseId: z.string().regex(/^[a-zA-Z0-9._:/-]{1,300}$/).optional(),
   catalogId: idSchema.optional(),
   source: z.object({
-    kind: z.enum(['manual', 'push']).default('manual'),
+    kind: z.enum(['manual', 'push', 'merge_request']).default('manual'),
     branch: z.string().max(200).optional(),
     deliveryId: z.string().max(300).optional(),
     submitter: z.string().max(200).optional(),
@@ -281,12 +277,6 @@ export const catalogMockDirectorySchema = z.object({
 }).strict();
 export const unresolvedCatalogCommit = '0'.repeat(40);
 export const catalogCommitSchema = z.string().regex(/^[0-9a-f]{40}$/).refine(commit => commit !== unresolvedCatalogCommit, 'A nonzero commit SHA is required');
-const catalogBranchSchema = z.string().trim().min(1).max(200).refine(branch =>
-  branch !== 'HEAD' && branch !== '@' && !branch.startsWith('-') && !branch.endsWith('.') &&
-  !/[\u0000-\u0020\u007f~^:?*\[\\]|\.\.|@\{/.test(branch) &&
-  branch.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock')),
-  'Enter a valid Git branch name',
-);
 export const catalogScanInputSchema = z.object({
   branch: catalogBranchSchema.optional(),
   commit: catalogCommitSchema.optional(),
@@ -324,17 +314,20 @@ export const catalogResultSchema = z.object({
   scanId: idSchema,
   catalog: catalogSchema,
 }).strict();
-export const webhookPushSchema = z.object({
-  object_kind: z.literal('push'),
-  ref: z.string().regex(/^refs\/heads\/[^\s]{1,180}$/),
-  checkout_sha: z.string().regex(/^[0-9a-f]{40}$/).nullable(),
-  before: z.string().regex(/^[0-9a-f]{40}$/),
-  after: z.string().regex(/^[0-9a-f]{40}$/),
-  event_created_at: z.string().datetime().optional(),
-  project: z.object({ id: z.union([z.string(), z.number()]), web_url: z.string().url().optional(), path_with_namespace: z.string().max(300).optional() }).passthrough(),
-  user_username: z.string().max(200).optional(),
-}).passthrough();
-export type WebhookPush = z.infer<typeof webhookPushSchema>;
+export const webhookMergeRequestSchema = z.object({
+  object_kind: z.literal('merge_request'),
+  project: z.object({ web_url: z.string().url() }),
+  object_attributes: z.object({
+    iid: z.number().int().positive(),
+    action: z.string(),
+    state: z.string(),
+    target_branch: catalogBranchSchema,
+    merge_commit_sha: catalogCommitSchema.nullish(),
+    squash_commit_sha: catalogCommitSchema.nullish(),
+    squash: z.boolean().optional(),
+    last_commit: z.object({ id: catalogCommitSchema }).nullish(),
+  }),
+});
 export type WorkerConfig = z.infer<typeof workerSchema>;
 export type Submission = z.infer<typeof submissionSchema>;
 export type Outcome = z.infer<typeof outcomeSchema>;
@@ -368,7 +361,7 @@ export interface TestRequest {
   selection?: { mode: 'suite' | 'case'; suite: string; platform?: 'ios' | 'android'; pattern?: string; scenario?: string; caseId?: string; file?: string; titlePath?: string[]; duplicateIndex?: number };
   source?: ProjectSubmission['source'];
   autoPolicyRevision?: number;
-  trigger?: 'manual' | 'ci';
+  trigger?: 'manual' | 'ci' | 'merge_request';
   planExecution?: { platform: 'ios' | 'android'; cycleId: string; groupId?: string };
   supersededBy?: string;
 }
@@ -432,6 +425,5 @@ export interface CatalogScanLease {
   token: string;
   expiresAt: number;
   verifyBranch?: true;
-  push?: { branch: string; deliveryId: string; policyRevision: number };
 }
 export const scanLeaseKeySchema = z.object({ scanId: idSchema, token: z.string().uuid() }).strict();

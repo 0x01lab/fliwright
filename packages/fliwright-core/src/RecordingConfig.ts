@@ -19,6 +19,8 @@ export interface FliwrightPathsConfig {
 export interface FliwrightRecordingConfig {
   mode: RecordingMode;
   requireAssertions: boolean;
+  /** Standalone Flutter screenshots. Teardown is also bounded by testFinalizationBudgetMs. */
+  screenshotTimeoutMs: number;
   failureCaptureBudgetMs: number;
   /** Total time for Fliwright-owned attempt finalization; project hooks retain Vitest's hookTimeout. */
   testFinalizationBudgetMs: number;
@@ -53,6 +55,7 @@ export const DEFAULT_FLIWRIGHT_CONFIG: Omit<ResolvedFliwrightConfig, 'paths'> & 
   recording: {
     mode: 'standard',
     requireAssertions: true,
+    screenshotTimeoutMs: 30_000,
     failureCaptureBudgetMs: 3000,
     testFinalizationBudgetMs: 5000,
     testFinalScreenshots: true,
@@ -67,6 +70,7 @@ export const DEFAULT_FLIWRIGHT_CONFIG: Omit<ResolvedFliwrightConfig, 'paths'> & 
 const recordingSchema = z.object({
   mode: z.enum(['standard', 'full', 'off']),
   requireAssertions: z.boolean(),
+  screenshotTimeoutMs: z.number().int().positive(),
   failureCaptureBudgetMs: z.number().int().positive(),
   testFinalizationBudgetMs: z.number().int().positive(),
   testFinalScreenshots: z.boolean(),

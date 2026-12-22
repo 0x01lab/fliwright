@@ -4,7 +4,8 @@ import { reviewExploration, explorationHandoff, createSourcePlan, projectSourceP
 import { z } from 'zod';
 import { CliError, type CommandContext } from '../CommandRegistry.js';
 import { loadConfig } from '../config.js';
-import { readRecord, start, submit, taskId } from '../session/RobotSession.js';
+import { startRobot } from '../session/shared/robot.js';
+import { readRecord, start, taskId } from '../session/RobotSession.js';
 import { agentFlags, explorationAgent } from './exploration-agent.js';
 import { checkedAccess, discoveryFlags, discoveryWorkspace } from './discovery-access.js';
 
@@ -77,7 +78,7 @@ export async function explorationReviewCommand(input: z.infer<typeof reviewInput
   if (!result.candidates.some(item => item.scenario === scenario && allowCandidate?.includes(item.candidateId))) {
     return { ...result, reason: 'no-approved-new-step' };
   }
-  const robot = await submit(start.parse({ ...checkedAccess(input, true), planId: result.planId,
+  const robot = await startRobot(start.parse({ ...checkedAccess(input, true), planId: result.planId,
     ...(input.shareScreenshots && { agent: input.agent, agentModel: input.agentModel,
       agentCommand: input.agentCommand, agentArg: input.agentArg, strategy: 'agent', shareScreenshots: true, shareResults: true,
       modelBudget: input.modelBudget, modelTimeoutMs: input.modelTimeoutMs }),

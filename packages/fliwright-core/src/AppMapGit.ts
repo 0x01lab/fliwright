@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { relative, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { decodeMap, mapDirectory, readMapFiles } from './AppMapFiles.js';
+import { decodeMap, readMapFiles } from './AppMapFiles.js';
 import { blackboxMap, type DiscoveryWorkspace } from './DiscoveryStore.js';
 import { sourceRoots } from './SourceAnalysis.js';
 import { appMapEntityFile, appMapEntityKey, appMapEntityRevision, appMapRevision, stableId, type AppMap, type AppMapEntity } from './LivingAppMap.js';
@@ -37,6 +37,8 @@ function semanticDiff(before: AppMap, after: AppMap) {
   });
 }
 
+// Git history queries only inspect explicitly versioned snapshots.
+const mapDirectory = '.fliwright/app-map';
 export class AppMapGit {
   private readonly projectPrefix: string;
   private readonly prefix: string;
@@ -175,7 +177,7 @@ export class AppMapGit {
     if (endpoints.status !== 'available') return endpoints;
     const { from, to, base } = endpoints;
     const before = await this.tree(from);
-    const after = to ? await this.tree(to) : working ?? decodeMap(await readMapFiles(this.workspace.projectRoot));
+    const after = to ? await this.tree(to) : working ?? decodeMap(await readMapFiles(this.workspace.projectRoot, mapDirectory));
     const files = await this.fileChanges(before, after, from, to);
     return { status: 'available', from, to: to ?? 'worktree', ...(base && { base }), files,
       baselineRevision: appMapRevision(blackboxMap(before)), changes: semanticDiff(before, after) } as const;

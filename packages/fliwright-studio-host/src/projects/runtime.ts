@@ -4,7 +4,7 @@ import { ProjectResources } from './resources.js';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { appDiscoverCommand, controlRobot, planInput, planMapCommand, replayRobot, sourcePlanCommand, startRobot, type RobotSnapshot } from '@fliwright/cli/capabilities/robot';
+import { appDiscoverCommand, controlRobot, watchRobot, planInput, planMapCommand, replayRobot, sourcePlanCommand, startRobot, type RobotSnapshot } from '@fliwright/cli/capabilities/robot';
 import { normalizeVmServiceUrl, resolveFliwrightProjectRoot, runAppMap, type AppMapRequest } from '@fliwright/core';
 import type { TaskEvent } from '../ipc/protocol.js';
 
@@ -40,7 +40,7 @@ export class ProjectRuntime {
   private cwd = '';
   private projectId = '';
   private trusted = false;
-  private timer?: NodeJS.Timeout;
+  private subscription?: AbortController;
   private generation = 0;
   private closed = false;
 
@@ -50,38 +50,24 @@ export class ProjectRuntime {
     this.closed = true;
     this.agent.close();
     this.actions.close();
-    clearTimeout(this.timer);
+    this.subscription?.abort();
     this.generation++;
   }
 
   private watch(snapshot: RobotSnapshot) {
-    clearTimeout(this.timer);
+    this.subscription?.abort();
     const generation = ++this.generation;
     if (this.closed || terminal.has(snapshot.state)) return;
-    const { taskId, runId, sessionId } = snapshot;
+    const { taskId, runId } = snapshot;
     const projectId = this.projectId;
-    const access = { mode: snapshot.mode, trustProject: this.trusted };
-    let seq = snapshot.seq;
-    const poll = async () => {
-      try {
-        const next = await controlRobot('status', taskId, {
-          cwd: this.cwd, session: sessionId, requestId: taskId, signal: AbortSignal.timeout(5000),
-        }, access);
-        if (generation !== this.generation || next.runId !== runId || next.taskId !== taskId) return;
-        if (next.seq > seq || next.state === 'lost') {
-          seq = Math.max(seq, next.seq);
-          this.notify({ projectId, taskId, runId, seq, state: next.state as TaskEvent['state'],
-            kind: 'snapshot', artifactRef: next.attempts.at(-1)?.evidenceId });
-        }
-        if (terminal.has(next.state)) return;
-      } catch {
-        if (generation !== this.generation) return;
-        this.notify({ projectId, taskId, runId, seq, state: 'lost', kind: 'resync' });
-        return;
-      }
-      this.timer = setTimeout(poll, 500);
-    };
-    this.timer = setTimeout(poll, 500);
+    this.subscription = new AbortController();
+    void watchRobot(this.cwd, snapshot, next => {
+      if (generation !== this.generation) return;
+      this.notify({ projectId, taskId, runId, seq: next.seq, state: next.state as TaskEvent['state'],
+        kind: 'snapshot', artifactRef: next.attempts.at(-1)?.evidenceId });
+    }, this.subscription.signal).catch(() => {
+      if (generation === this.generation) this.notify({ projectId, taskId, runId, seq: snapshot.seq, state: snapshot.state as TaskEvent['state'], kind: 'resync' });
+    });
   }
 
   async call(method: string, params: Record<string, unknown>, requestId: string): Promise<unknown> {
@@ -101,7 +87,7 @@ export class ProjectRuntime {
         this.actions = new ResourceActions();
       }
       this.trusted = params.trusted === true;
-      if (!this.trusted) { clearTimeout(this.timer); this.generation++; }
+      if (!this.trusted) { this.subscription?.abort(); this.generation++; }
       return { projectId: this.projectId, trusted: this.trusted };
     }
     if (!this.cwd || params.projectId !== this.projectId) throw new Rejected('project-mismatch');

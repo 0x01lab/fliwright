@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "08abab93cf2c8fc4865f829c37cd0ef1feb4627fdfc64146fc5e434398d791c3"
+source_fingerprint: "b1b5a87365696e9baaaa3bb0b0ba7e99562a8c5f4ba2645e37c0fa227475738f"
 generated: true
 ---
 
@@ -100,6 +100,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/ListTable.tsx`
 - `packages/fliwright-cloud/src/web/OverviewCharts.tsx`
 - `packages/fliwright-cloud/src/web/PageBreadcrumb.tsx`
+- `packages/fliwright-cloud/src/web/PlanCases.tsx`
 - `packages/fliwright-cloud/src/web/ProjectNavigation.tsx`
 - `packages/fliwright-cloud/src/web/ProjectSecureFiles.tsx`
 - `packages/fliwright-cloud/src/web/ProjectWorkers.tsx`
@@ -130,6 +131,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/WorkspaceHeader.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceReturn.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceSplit.tsx`
+- `packages/fliwright-cloud/src/web/WorkspaceStatus.tsx`
 - `packages/fliwright-cloud/src/web/api-contracts.ts`
 - `packages/fliwright-cloud/src/web/app.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/alert.tsx`
@@ -162,6 +164,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/replay-model.ts`
 - `packages/fliwright-cloud/src/web/request-activity.ts`
 - `packages/fliwright-cloud/src/web/run-source.ts`
+- `packages/fliwright-cloud/src/web/scan-activity.ts`
 - `packages/fliwright-cloud/src/web/scenario-builder.ts`
 - `packages/fliwright-cloud/src/web/ui.tsx`
 - `packages/fliwright-cloud/src/web/useRequestEvents.ts`

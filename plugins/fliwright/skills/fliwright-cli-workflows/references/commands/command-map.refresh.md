@@ -15,7 +15,7 @@ Refresh local evidence before targeted exploration.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - No gestures or scenario setup. A missing surface stays unresolved.
 

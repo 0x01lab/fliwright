@@ -2,7 +2,7 @@ import type { TestCatalog } from '@fliwright/cloud-protocol';
 import type { PlannedCheck, PlanRevision } from './PlanScope.js';
 
 export function cycleScope(plan: PlanRevision, scope?: 'catalog' | 'plan') {
-  const fullCatalog = Boolean(plan.branch && scope !== 'plan');
+  const fullCatalog = Boolean(plan.branch && (scope ?? plan.scope) !== 'plan');
   const checks = fullCatalog ? plan.checks.filter(check => check.sources.some(source => source.kind !== 'regression')) : plan.checks;
   const active = configurationsWithChecks(checks);
   const configurations = fullCatalog ? plan.configurations : plan.configurations.filter(config => active.has(config.id));
@@ -10,8 +10,16 @@ export function cycleScope(plan: PlanRevision, scope?: 'catalog' | 'plan') {
   return { fullCatalog, checks, configurations, requiredCatalogs };
 }
 
+type CatalogCase = TestCatalog['suites'][number]['cases'][number];
+type Platform = PlanRevision['configurations'][number]['platform'];
+
+export function caseBindingIssue(entry: CatalogCase, platform?: Platform) {
+  if (entry.disabled) return 'Test is disabled in the candidate catalog';
+  if (entry.platform && platform && entry.platform !== platform) return `Test requires ${entry.platform}, but the plan specifies ${platform}.`;
+}
+
 export function catalogCases(catalog: TestCatalog) {
-  const cases = new Map<string, { suite: string; entry: TestCatalog['suites'][number]['cases'][number] }>();
+  const cases = new Map<string, { suite: string; entry: CatalogCase }>();
   for (const suite of catalog.suites) {
     for (const entry of suite.cases) {
       if (!cases.has(entry.caseId)) cases.set(entry.caseId, { suite: suite.id, entry });
@@ -35,23 +43,29 @@ export interface ResolvedCheck {
   issue?: string;
 }
 
-export function resolvePlanCheck(check: Pick<PlannedCheck, 'id' | 'method' | 'binding'>, catalog?: TestCatalog): ResolvedCheck {
+export function resolvePlanCheck(check: Pick<PlannedCheck, 'id' | 'method' | 'binding'>, catalog?: TestCatalog, platform?: Platform): ResolvedCheck {
   if (check.method === 'manual') return { id: check.id };
   const binding = check.binding;
   if (!binding) return { id: check.id, issue: 'No automated test binding' };
   if (!catalog) return { id: check.id, issue: 'Candidate catalog is unavailable' };
+  const resolve = (entry: CatalogCase, suite: string): ResolvedCheck => {
+    const issue = caseBindingIssue(entry, platform);
+    return issue ? { id: check.id, issue } : { id: check.id, selection: { suite, caseId: entry.caseId } };
+  };
   if ('caseId' in binding) {
-    const suite = catalog.suites.find(suite => suite.cases.some(entry => entry.caseId === binding.caseId));
-    return suite ? { id: check.id, selection: { suite: suite.id, caseId: binding.caseId } }
-      : { id: check.id, issue: 'Test binding is absent from the candidate catalog' };
+    for (const suite of catalog.suites) {
+      const entry = suite.cases.find(entry => entry.caseId === binding.caseId);
+      if (entry) return resolve(entry, suite.id);
+    }
+    return { id: check.id, issue: 'Test binding is absent from the candidate catalog' };
   }
-  let selection: ResolvedCheck['selection'];
+  let match: { entry: CatalogCase; suite: string } | undefined;
   for (const suite of catalog.suites) {
     for (const entry of suite.cases) {
       if (entry.file !== binding.file || entry.titlePath.join(' ') !== binding.title) continue;
-      if (selection && selection.caseId !== entry.caseId) return { id: check.id, issue: 'Test binding is ambiguous' };
-      selection ??= { suite: suite.id, caseId: entry.caseId };
+      if (match && match.entry.caseId !== entry.caseId) return { id: check.id, issue: 'Test binding is ambiguous' };
+      match ??= { entry, suite: suite.id };
     }
   }
-  return selection ? { id: check.id, selection } : { id: check.id, issue: 'Test binding is absent from the candidate catalog' };
+  return match ? resolve(match.entry, match.suite) : { id: check.id, issue: 'Test binding is absent from the candidate catalog' };
 }

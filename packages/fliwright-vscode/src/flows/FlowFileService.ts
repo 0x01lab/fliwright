@@ -1,3 +1,4 @@
+import { writeResource } from '../session/Resources.js';
 import * as vscode from 'vscode';
 import { flowFileName, sanitizeFlowFileId, type FliwrightFlowDocument } from '@fliwright/core';
 import { loadWorkspaceConfig, resolveWorkspacePath } from '../config.js';
@@ -30,8 +31,7 @@ export class FlowFileService {
       viewport: { x: 0, y: 0, zoom: 1 },
     };
     const uri = vscode.Uri.joinPath(flowsRoot, flowFileName(id));
-    await vscode.workspace.fs.createDirectory(flowsRoot);
-    await vscode.workspace.fs.writeFile(uri, Buffer.from(`${JSON.stringify(flow, null, 2)}\n`, 'utf8'));
+    await writeResource(workspaceRoot, uri, flow);
     return { uri, flow };
   }
 }

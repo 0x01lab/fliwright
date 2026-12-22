@@ -15,6 +15,8 @@ vi.mock('../src/processes.js', () => ({ runCommandProcess: mocks.command }));
 vi.mock('../src/worker-timeline-ipc.js', () => ({ executorTimeline: () => ({ channel: new WorkerTimelineChannel(async () => true), dispose() {} }) }));
 vi.mock('@fliwright/core', async original => ({ ...await original<object>(), waitForVmServiceEndpoint: mocks.health }));
 vi.mock('@fliwright/cli/run', async original => ({ ...await original<object>(), runCommand: mocks.run, prepareNativeRun: mocks.native }));
+import { PlanSimulatorApp } from '../src/PlanSimulatorApp.js';
+import type { PlanSimulator } from '../src/WorkerAgent.js';
 import { executeJob } from '../src/executor.js';
 
 let directory: string, checkout: string;
@@ -59,13 +61,13 @@ function file(path: string, content = '') {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
-async function execute(projectPath: string, entry: string, selection?: ExecutionLease['request']['selection']) {
+async function execute(projectPath: string, entry: string, selection?: ExecutionLease['request']['selection'], simulator?: PlanSimulator) {
   const lease = { deviceId: 'phone', request: { catalogId, configRevision: workspaceIdentity.configRevision, input: { projectId: 'app', commit: workspaceIdentity.commit, suite: selection?.suite ?? 'smoke' },
     ...(selection ? { selection } : {}),
     target: { repository: '/registered/repository', projectPath, entry, flutterArgs: [], install: [], requiredCapabilities: [], suites: { smoke: '.fliwright/tests/*.test.ts' } },
   } } as unknown as ExecutionLease;
   const path = join(directory, 'job.json');
-  writeFileSync(path, JSON.stringify({ lease, directory, catalogRoot: directory, flutterBin: 'flutter', resetCommands: [] }));
+  writeFileSync(path, JSON.stringify({ lease, directory, simulator, catalogRoot: directory, flutterBin: 'flutter', resetCommands: [] }));
   return executeJob(path, new AbortController().signal);
 }
 
@@ -130,4 +132,36 @@ it('confirms each old Flutter process exits before starting the next managed dev
   expect(result,readFileSync(join(directory,'commands.log'),'utf8')).toMatchObject({verdict:'passed'});
   expect(mocks.spawn).toHaveBeenCalledTimes(2);
   expect(previous!.signalCode).not.toBeNull();
+});
+
+
+it('runs two checks with one flutter run and verifies the second VM before running tests', async () => {
+  file(join(checkout, 'pubspec.yaml'), 'name: app\n');
+  file(join(checkout, 'lib/main.dart'));
+  file(join(checkout, 'ios/Runner/Info.plist'));
+  const installed = { bundleId: 'com.example.app', container: '/sim/Runner.app', args: [] };
+  const remember = vi.spyOn(PlanSimulatorApp.prototype, 'remember').mockImplementation(async function (this: PlanSimulatorApp) {
+    this.installed = installed;
+  });
+  const launch = vi.spyOn(PlanSimulatorApp.prototype, 'launch').mockResolvedValue({
+    url: 'ws://localhost:2222/app/ws', kind: 'direct-vm', scope: 'execution-worker', source: 'simctl', acquiredAt: new Date().toISOString(),
+  });
+  const stop = vi.spyOn(PlanSimulatorApp.prototype, 'stop');
+  mocks.run.mockResolvedValue({ passed: true, status: 'passed' });
+  try {
+    const first = await execute('.', 'lib/main.dart', undefined, { xcrun: 'xcrun' });
+    expect(first.simulatorApp).toEqual(installed);
+    const next = await execute('.', 'lib/main.dart', undefined, { xcrun: 'xcrun', installed: first.simulatorApp });
+    expect(next.verdict).toBe('passed');
+    expect(mocks.spawn).toHaveBeenCalledTimes(1);
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(mocks.health).toHaveBeenCalledTimes(2);
+    expect(mocks.run).toHaveBeenLastCalledWith(expect.objectContaining({ vmUrl: 'ws://localhost:2222/app/ws' }));
+    expect(stop).toHaveBeenCalledTimes(2);
+    launch.mockRejectedValueOnce(new Error('installation replaced'));
+    const fallback = await execute('.', 'lib/main.dart', undefined, { xcrun: 'xcrun', installed });
+    expect(fallback.verdict).toBe('passed');
+    expect(mocks.spawn).toHaveBeenCalledTimes(2);
+    expect(remember).toHaveBeenCalledTimes(2);
+  } finally { vi.restoreAllMocks(); }
 });

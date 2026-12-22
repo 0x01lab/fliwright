@@ -9,4 +9,4 @@ Use the `fliwright-cli-workflows` Skill for command discovery and session/CI wor
 5. Diagnose through offline `artifacts failures`, `artifacts timeline`, and `artifacts show`.
 6. Read readiness and evidence before accepting generated tests; retain CI artifacts on failure.
 
-Use `session open` and explicit `--session` for repeated exploration or persistent TDD, and close it when done.
+Fliwright Server can reuse sessions across clients. Check `session list --json` before `session open`, pin the target with `--session` and close only your own unused sessions. See [shared sessions](../../fliwright-cli-workflows/references/run-lifecycle.md#shared-sessions).

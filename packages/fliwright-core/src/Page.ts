@@ -513,6 +513,11 @@ export class Page {
    * @returns A Buffer containing the PNG image data
    */
   async screenshot(options?: {
+    /** Logical dimensions and display settings of the captured viewport. */
+    onCapture?: (capture: { viewportWidth: number; viewportHeight: number; captureScale: number;
+      environment?: Record<string, unknown> }) => void;
+    /** Observe the visible navigation selection in the same viewport frame. */
+    onNavigation?: (selection: { index: number; count: number }) => void;
     pixelRatio?: number;
     /** Capture the full vertical scroll content, excluding fixed page chrome. */
     fullPage?: boolean;
@@ -544,6 +549,7 @@ export class Page {
     const params: Record<string, unknown> = {
       pixelRatio: options?.pixelRatio?.toString() ?? '1.0',
     };
+    if (options?.onNavigation && !options.fullPage && !options.rect) params.includeNavigation = 'true';
     if (options?.fullPage) params.fullPage = 'true';
     if (options?.scrollable != null) params.scrollable = options.scrollable;
     if (options?.maxHeight != null) params.maxHeight = options.maxHeight.toString();
@@ -555,6 +561,9 @@ export class Page {
       success: boolean;
       format?: string;
       screenshot?: string;
+      pixelRatio?: number;
+      environment?: Record<string, unknown>;
+      navigation?: { index: number; count: number };
       width?: number;
       height?: number;
       error?: string;
@@ -564,6 +573,11 @@ export class Page {
       throw new Error(`Screenshot failed: ${result.error ?? 'unknown error'}`);
     }
 
+    if (!options?.fullPage && !options?.rect && result.width && result.height) {
+      options?.onCapture?.({ viewportWidth: result.width, viewportHeight: result.height,
+        captureScale: result.pixelRatio ?? options?.pixelRatio ?? 1, environment: result.environment });
+    }
+    if (params.includeNavigation && result.navigation) options?.onNavigation?.(result.navigation);
     return Buffer.from(result.screenshot, 'base64');
   }
 

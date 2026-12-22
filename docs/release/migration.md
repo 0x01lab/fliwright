@@ -13,6 +13,24 @@ E2E runtime; the change is which adapter owns the public workflow.
 - Import Design QA from `fliwright_design_qa`; it is no longer exported by the
   base bridge.
 
+## Shared local server
+
+Use the project CLI and compatible VS Code or Studio builds. They start
+Fliwright Server on demand. The CLI package provides the server entry point.
+Remove any assumption that a terminal command owns a private connection.
+
+1. Use `fliwright server status --json` for a passive probe. Run
+   `fliwright session list --json` to inspect this project's sessions.
+2. Reuse a matching session or call `session open`. Pass the chosen ID with
+   `--session`. Read device identity and connectivity from session status
+   and inspect the runtime with `tdd status --session "$SESSION_ID" --json`.
+3. Update wrappers that ignored `--session` on `run`, `script` or `record`.
+   Runs and scripts can use the selected endpoint for isolated jobs.
+   Recordings use shared tasks. Keep task IDs separate from artifact run IDs.
+4. Remove unconditional session and server shutdown from cleanup. Close only
+   sessions created for this task that no other client needs. See
+   [server troubleshooting](./troubleshooting.md) for busy or older instances.
+
 ## Vitest 5 migration
 
 - Pin Vitest to `5.0.5` across consumer projects and use a supported Node version.
@@ -35,7 +53,7 @@ E2E runtime; the change is which adapter owns the public workflow.
 | screenshots as inline base64 | `app screenshot --output <file>` returns the image path. |
 | mock tools | `mock list`, `mock status`, `mock calls`, `mock apply`, `mock clear-calls`, `mock reset`. |
 | run / failure resource / timeline tools | `run --json`, `artifacts show`, `artifacts failures`, `artifacts timeline`, `artifacts diagnose`. |
-| persistent TDD tool state | `session open` then `tdd start/focus/cycle/stop --session <id>`. |
+| persistent TDD tool state | Check `tdd status --session <id>` first. Start TDD only when needed, then focus and cycle. |
 | unbounded recording | `record --duration <seconds>` for CI and automated captures. |
 | `--reporter ai-json` | `--json`; read the result from `data` in the versioned envelope. |
 | `mock:start` | `mock start`. |

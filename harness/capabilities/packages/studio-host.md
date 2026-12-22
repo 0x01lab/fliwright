@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/studio-host"
 path: "packages/fliwright-studio-host"
-source_fingerprint: "af3ac1b0f644108f9fdac7dc197bbbefe37d17b1032db14619937def46d5f69e"
+source_fingerprint: "a9eab818af96982f80b0d3183c28b63bc433cafda631a9348221ec5218abcd15"
 generated: true
 ---
 

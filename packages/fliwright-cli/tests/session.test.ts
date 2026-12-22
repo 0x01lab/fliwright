@@ -85,3 +85,39 @@ it('exposes a starting runtime to cancellation and releases it after failed star
   expect(host.status().tdd).toBeUndefined();
   await host.close();
 });
+
+it.each(['timeout', 'cancel'])('reconnects a queued handshake after home reset %s', async reason => {
+  let rejectReset!: (error: Error) => void;
+  const resetToHome = vi.fn(() => new Promise<void>((_, reject) => { rejectReset = reject; }));
+  const driver = {
+    connect: vi.fn(async () => {}),
+    dispose: vi.fn(async ({ signal }: { signal?: AbortSignal } = {}) => {
+      rejectReset?.(new Error('VM Service disconnected'));
+      signal?.throwIfAborted();
+    }),
+    page: { resetToHome },
+  };
+  const fresh = { connect: vi.fn(async () => {}), dispose: vi.fn(async () => {}), sendRequest: vi.fn(async () => ({ status: 'ok' })) };
+  const host = new ConnectionHost({ cwd: '/tmp', resolveVmUrl: async () => 'ws://reset-test/ws',
+    driverFactory: vi.fn().mockReturnValueOnce(driver).mockReturnValue(fresh) });
+  const cancellation = new AbortController();
+  const timeout = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+  try {
+    const reset = host.execute('app.resetHome', {}, { signal: cancellation.signal }).catch(error => error);
+    await vi.waitFor(() => expect(resetToHome).toHaveBeenCalledOnce());
+    deadline.mockRestore();
+    const handshake = host.execute('app.handshake', {}).catch(error => error);
+    expect(fresh.connect).not.toHaveBeenCalled();
+    if (reason === 'timeout') timeout.abort(new DOMException('Reset timed out', 'TimeoutError'));
+    else cancellation.abort();
+    await vi.waitFor(() => expect(driver.dispose).toHaveBeenCalled(), { timeout: 500 });
+    expect(await reset).toMatchObject(reason === 'timeout' ? { name: 'TimeoutError' } : { message: 'VM Service disconnected' });
+    await expect(handshake).resolves.toEqual({ status: 'ok' });
+    expect(fresh.connect).toHaveBeenCalledOnce();
+  } finally {
+    deadline.mockRestore();
+    rejectReset?.(new Error('Test cleanup'));
+    await host.close();
+  }
+});

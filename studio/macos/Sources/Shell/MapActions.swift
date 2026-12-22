@@ -43,7 +43,7 @@ struct MapAction {
 
 extension ProjectShell {
     var context: ActionContext {
-        ActionContext(selection: selection, requestID: request?.requestId, device: device)
+        ActionContext(selection: selection, requestID: request?.requestId, device: browser.deviceID)
     }
 
     var availableActions: [ActionDescriptor] {
@@ -91,6 +91,10 @@ extension ProjectShell {
     func installMapCommands(on canvas: any ContextMenuCanvas) {
         canvas.menuForHit = { [weak self] hit in self?.contextMenu(for: hit) }
         actions += [
+            MapAction(id: "details", title: "Show details", icon: "sidebar.right", placement: .more,
+                      availability: { [weak self] context in
+                          context.selection.kind == .none || self?.inspectorVisible == true ? .hidden : .enabled
+                      }, perform: { [weak self] _ in self?.showInspector(); return nil }),
             MapAction(id: "focus", title: "Zoom to selection", icon: "scope", placement: .more,
                       availability: { $0.selection.kind == .none ? .hidden : .enabled },
                       perform: { [weak canvas] _ in canvas?.perform(.focusSelection); return nil }),
@@ -117,8 +121,9 @@ extension ProjectShell {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let items = availableActions.filter { hit.kind != .none || $0.id == "fit" }
+        let firstMapCommand = items.first { $0.id == "details" || $0.id == "focus" }
         for item in items {
-            if item.id == "focus" && !menu.items.isEmpty { menu.addItem(.separator()) }
+            if item.id == firstMapCommand?.id && !menu.items.isEmpty { menu.addItem(.separator()) }
             let command = MapMenuItem(title: item.hint, action: #selector(MapMenuItem.invoke), keyEquivalent: "")
             command.identifier = NSUserInterfaceItemIdentifier(item.id)
             command.image = NSImage(systemSymbolName: item.icon, accessibilityDescription: item.title)

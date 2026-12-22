@@ -17,6 +17,8 @@
 !packages/fliwright-native/runners/**
 !.agents/skills/fliwright-agent-memory/**
 !.agents/skills/fliwright-cli-workflows/**
+!.agents/skills/fliwright-exploration/**
+!.agents/skills/fliwright-tdd/**
 !.agents/skills/write-fliwright-mock-rules/**
 !.agents/skills/write-fliwright-tests/**
 

@@ -3,20 +3,12 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { bundledSkillNames, pluginOnlySkillNames } from './codex-plugin-skills.mjs';
 
 const root = process.cwd();
 const defaultPluginPath = path.join(root, 'plugins/fliwright');
 const pluginCreatorRoot = path.join(os.homedir(), '.codex/skills/.system/plugin-creator');
 const skillCreatorRoot = path.join(os.homedir(), '.codex/skills/.system/skill-creator');
-const bundledSkillNames = [
-  'gitlab-test-plan',
-  'fliwright-cli-workflows',
-  'fliwright-exploration',
-  'fliwright-agent-memory',
-  'fliwright-tdd',
-  'write-fliwright-mock-rules',
-  'write-fliwright-tests',
-];
 const semverPattern = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const skillNamePattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 let cachedPythonHasYaml;
@@ -227,6 +219,11 @@ function validateBundledSkills(pluginRoot) {
   const sourceRoot = path.join(root, '.agents/skills');
   const bundledRoot = path.join(pluginRoot, 'skills');
 
+  const expected = [...bundledSkillNames, ...pluginOnlySkillNames].sort();
+  const actual = fs.existsSync(bundledRoot) ? fs.readdirSync(bundledRoot).filter(name => fs.existsSync(path.join(bundledRoot, name, 'SKILL.md'))).sort() : [];
+  if (actual.join('\n') !== expected.join('\n')) {
+    fail('Plugin skill inventory', 'Expected ' + expected.join(', ') + '. Found ' + actual.join(', '));
+  }
   for (const skillName of bundledSkillNames) {
     const sourceDir = path.join(sourceRoot, skillName);
     const bundledDir = path.join(bundledRoot, skillName);

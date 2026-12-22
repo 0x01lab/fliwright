@@ -1,6 +1,6 @@
 {
   "name": "@fliwright/devices",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Host device discovery for iOS and Android physical devices and simulators.",
   "license": "MIT",
   "repository": {

@@ -136,6 +136,15 @@ export async function indexDiscoverySource(workspace: DiscoveryWorkspace, buildI
   if (!fileCount) throw new Error('No Dart sources found in lib/ or declared workspace members. Check the project root and pubspec.yaml.');
   const revision = fileRevision(files);
   const [{ symbols, incomplete, candidates, routes, unresolvedRoutes }] = await analyzeSources(workspace, [files], signal);
+  // Only send layout hints and hashes to the map. Keep Dart bodies inside the indexer.
+  const layouts = symbols.flatMap(symbol => {
+    const locations = symbol.surfaces.filter(location => location.startsWith('/'));
+    if (!locations.length && /(?:Page|Screen)$/.test(symbol.name) && /\bbuild\s*\(/.test(symbol.body)) {
+      locations.push(`widget:${symbol.name}`);
+    }
+    const widgets = [...new Set([...symbol.body.matchAll(/\b(AppBar|TabBar|ListView|GridView|NavigationBar|BottomNavigationBar|TextField|ElevatedButton|TextButton|FilledButton)\b/g)].map(match => match[1]))];
+    return locations.map(location => ({ location, title: symbol.name, widgets, visual: digest(symbol.body) }));
+  });
   const occurrences = new Map<string, number>();
   function unique(prefix: string, identity: unknown) {
     const hash = digest(identity);
@@ -159,7 +168,7 @@ export async function indexDiscoverySource(workspace: DiscoveryWorkspace, buildI
     const previous = bindings.get(key);
     if (!previous || item.bindings.length > previous.bindings.length) bindings.set(key, item);
   }
-  return { mode: workspace.mode, revision, version, roots, fileCount, incomplete, routes, unresolvedRoutes, candidates: [...bindings.values()].map(item => {
+  return { mode: workspace.mode, revision, version, roots, fileCount, layouts, incomplete, routes, unresolvedRoutes, candidates: [...bindings.values()].map(item => {
     const id = unique('source', [item.path, item.symbol, item.widget, item.parameter, item.key, item.action, item.conditions]);
     const locations = surfacesBySymbol.get(`${item.path}#${item.symbol}`) ?? [];
     const surfaces = locations.flatMap(location => aliases.has(location) ? [location, aliases.get(location)!] : [location]);

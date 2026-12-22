@@ -75,6 +75,9 @@ it('reports a real idle Worker service to Cloud and retains its fatal log after 
     first = launch(config, ['--import', preload]);
     for (let i = 0; i < 100 && !store.listWorkers()[0].service; i++) await delay(20);
     expect(store.listWorkers()[0].service?.status).toBe('healthy');
+    const service = () => JSON.parse(readFileSync(join(root, 'logs', 'service.json'), 'utf8'));
+    for (let i = 0; i < 30 && service().components.control !== 'running'; i++) await delay(20);
+    expect(service()).toMatchObject({ pid: first.pid, components: { control: 'running' } });
     await new Promise(resolve => first!.once('exit', resolve));
     second = launch(config);
     for (let i = 0; i < 100 && !store.workerDiagnostics.view('mac').logs.some(log => log.event === 'service.uncaught_exception'); i++) await delay(20);

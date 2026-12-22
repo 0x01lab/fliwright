@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('../../.agents/skills/fliwright-exploration/scripts/map.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../../packages/fliwright-cli/src/session/shared/notebook/map.mjs', import.meta.url));
 const scope = { scenario: 'guest', revision: 'build-a' };
 
 function fixture(t) {

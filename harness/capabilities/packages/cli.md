@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cli"
 path: "packages/fliwright-cli"
-source_fingerprint: "ccf84ec9136814fb2229533bffa3dba99e87a6f0fdb0e76072286b7e1826f976"
+source_fingerprint: "de8624b040ea0c8e93e20a3dffeb1c60cc8256f3be699b7fb1cc622d2510831b"
 generated: true
 ---
 
@@ -21,6 +21,10 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `@fliwright/target-playwright`
 - `@fliwright/devices`
 - `@fliwright/native`
+- `@fliwright/protocol`
+- `@fliwright/client`
+- `@fliwright/server`
+- `@fliwright/plugin-riverpod`
 
 ### Must Not Own
 
@@ -55,6 +59,7 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `createVitestProgressReporter`
 - `FlutterAndroidApk`
 - `FlutterAndroidBuildOptions`
+- `GoHomeContext`
 - `ManagedNativeGrant`
 - `ManagedNativeLaunch`
 - `ManagedNativeRun`
@@ -87,10 +92,13 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `init`
 - `mock-management`
 - `mock`
+- `navigation-png`
 - `path-test`
 - `record`
 - `run`
 - `scenario`
+- `service-runtime`
+- `services`
 - `tdd`
 
 ## CLI Capabilities
@@ -147,13 +155,17 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `packages/fliwright-cli/src/commands/init.ts`
 - `packages/fliwright-cli/src/commands/mock-management.ts`
 - `packages/fliwright-cli/src/commands/mock.ts`
+- `packages/fliwright-cli/src/commands/navigation-png.ts`
 - `packages/fliwright-cli/src/commands/path-test.ts`
 - `packages/fliwright-cli/src/commands/record.ts`
 - `packages/fliwright-cli/src/commands/run.ts`
 - `packages/fliwright-cli/src/commands/scenario.ts`
+- `packages/fliwright-cli/src/commands/service-runtime.ts`
+- `packages/fliwright-cli/src/commands/services.ts`
 - `packages/fliwright-cli/src/commands/tdd.ts`
 - `packages/fliwright-cli/src/config.ts`
 - `packages/fliwright-cli/src/index.ts`
+- `packages/fliwright-cli/src/registry/apps.ts`
 - `packages/fliwright-cli/src/registry/devices.ts`
 - `packages/fliwright-cli/src/registry/explore.ts`
 - `packages/fliwright-cli/src/registry/finite.ts`
@@ -163,13 +175,38 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `packages/fliwright-cli/src/registry/map.ts`
 - `packages/fliwright-cli/src/registry/native.ts`
 - `packages/fliwright-cli/src/registry/notebook.ts`
+- `packages/fliwright-cli/src/registry/services.ts`
 - `packages/fliwright-cli/src/registry/session.ts`
 - `packages/fliwright-cli/src/registry/tdd.ts`
 - `packages/fliwright-cli/src/reporter.ts`
 - `packages/fliwright-cli/src/run.ts`
 - `packages/fliwright-cli/src/session/ConnectionHost.ts`
+- `packages/fliwright-cli/src/session/GoHome.ts`
+- `packages/fliwright-cli/src/session/ProfileActions.ts`
+- `packages/fliwright-cli/src/session/ProjectExecution.ts`
+- `packages/fliwright-cli/src/session/RecordingHost.ts`
+- `packages/fliwright-cli/src/session/RecordingStore.ts`
 - `packages/fliwright-cli/src/session/RobotHost.ts`
 - `packages/fliwright-cli/src/session/RobotSession.ts`
+- `packages/fliwright-cli/src/session/RunObservation.ts`
+- `packages/fliwright-cli/src/session/SimulatorIdentity.ts`
+- `packages/fliwright-cli/src/session/TaskControl.ts`
+- `packages/fliwright-cli/src/session/VitestRunner.ts`
+- `packages/fliwright-cli/src/session/VitestScriptConfig.ts`
 - `packages/fliwright-cli/src/session/client.ts`
+- `packages/fliwright-cli/src/session/shared/capture.ts`
+- `packages/fliwright-cli/src/session/shared/client.ts`
+- `packages/fliwright-cli/src/session/shared/domain.ts`
+- `packages/fliwright-cli/src/session/shared/job-client.ts`
+- `packages/fliwright-cli/src/session/shared/jobs.ts`
+- `packages/fliwright-cli/src/session/shared/live-map.ts`
+- `packages/fliwright-cli/src/session/shared/operations.ts`
+- `packages/fliwright-cli/src/session/shared/proposal.ts`
+- `packages/fliwright-cli/src/session/shared/recordings.ts`
+- `packages/fliwright-cli/src/session/shared/resources.ts`
+- `packages/fliwright-cli/src/session/shared/robot.ts`
+- `packages/fliwright-cli/src/session/shared/server.ts`
+- `packages/fliwright-cli/src/session/shared/sessions.ts`
 - `packages/fliwright-cli/src/session/worker.ts`
+- `packages/fliwright-cli/src/version.ts`
 - `packages/fliwright-cli/src/vm-discovery.ts`

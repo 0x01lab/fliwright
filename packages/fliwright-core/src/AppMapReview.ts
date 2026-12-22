@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { checkMapPath, decodeMap, fileRevision, mapDirectory, optionalText, readMapFiles, safePath } from './AppMapFiles.js';
-import { AppMapGit } from './AppMapGit.js';
 import { loadDiscoveryStore, readDiscoveryWorkspace, readJson, visibleProject, writeAtomic, writeJson, type DiscoveryStore } from './DiscoveryStore.js';
 import { appMapContextKey, digest, serializeAppMap } from './LivingAppMap.js';
 import type { CoverageBaseline, CoverageEvidence } from './AppMapCoverage.js';
@@ -53,12 +52,11 @@ async function finishApproval(store: DiscoveryStore, journal: Journal) {
 async function checkWorkspace(store: DiscoveryStore) {
   const current = await readDiscoveryWorkspace(store.workspace.projectRoot, store.signal, store.workspace);
   if (digest(current) !== digest(store.workspace)) throw new Error('Worktree version changed during review.');
-  await new AppMapGit(current).assertMerged();
 }
 
 async function destination(store: DiscoveryStore, file: AppMapFileDiff) {
   checkMapPath(file.path);
-  return safePath(store.workspace.projectRoot, `${mapDirectory}/${file.path}`);
+  return safePath(store.reviewRoot, `${mapDirectory}/${file.path}`);
 }
 
 async function recover(store: DiscoveryStore, previewId: string) {
@@ -75,7 +73,7 @@ async function recover(store: DiscoveryStore, previewId: string) {
     const conflicts = [];
     for (const [index, file] of [...journal.files.entries()].reverse()) {
       const path = await destination(store, file);
-      const temporary = await safePath(store.workspace.projectRoot, `${mapDirectory}/${file.path}.${journal.token}.tmp`);
+      const temporary = await safePath(store.reviewRoot, `${mapDirectory}/${file.path}.${journal.token}.tmp`);
       const staged = await optionalText(temporary);
       if (staged !== undefined) {
         if (!file.after?.startsWith(staged) && !file.before?.startsWith(staged)) {
@@ -109,6 +107,13 @@ async function commit(store: DiscoveryStore, state: Awaited<ReturnType<typeof lo
   const { files, overlay, overlayPath, project, stored } = state;
   const result = overlay.apply(store.context, project, plan.previewId, true);
   if (result.status !== 'applied') return result;
+  if (store.reviewRoot !== store.runtimeRoot && !Object.keys(await readMapFiles(store.reviewRoot)).length) {
+    for (const [name, contents] of Object.entries(files)) {
+      const target = await safePath(store.reviewRoot, `${mapDirectory}/${name}`);
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      await writeAtomic(target, contents);
+    }
+  }
   const expected = { ...files };
   const journal: Journal = { token: randomUUID(), contextKey: plan.contextKey, previewId: plan.previewId, files: plan.files, attempted: 0 };
   const retirement = plan.changes.find(change => change.after.retired && !change.before?.retired);
@@ -119,7 +124,7 @@ async function commit(store: DiscoveryStore, state: Awaited<ReturnType<typeof lo
   const verify = async () => {
     store.signal?.throwIfAborted();
     await checkWorkspace(store);
-    const actual = await readMapFiles(store.workspace.projectRoot);
+    const actual = await readMapFiles(store.reviewRoot);
     if (fileRevision(actual) !== fileRevision(expected) || digest(await readJson(overlayPath)) !== digest(stored)) {
       throw new Error('stale-preview');
     }

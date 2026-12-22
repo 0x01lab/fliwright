@@ -80,7 +80,14 @@ export async function runHostWorker(config: HostConfig, configPath: string, sign
       stop.abort();
     });
   };
-  const connected = control.onConnected(() => diagnostics?.record('info', 'control.connected', 'Host control connection established'));
+  const connected = control.onConnected(() => {
+    diagnostics?.component('control', 'running');
+    diagnostics?.record('info', 'control.connected', 'Host control connection established');
+  });
+  const disconnected = control.onDisconnected(() => {
+    diagnostics?.component('control', 'stopped');
+    diagnostics?.record('warn', 'control.disconnected', 'Host control connection lost');
+  });
   try {
     await control.ready(runningSignal);
     inventory = supervise('inventory', reportWorkerDevices(control, { signal: runningSignal, tools: config.deviceTools,
@@ -171,8 +178,9 @@ export async function runHostWorker(config: HostConfig, configPath: string, sign
   } finally {
     stop.abort();
     await Promise.allSettled([inventory, scans, ...[...executors.values()].map(executor => executor.done)]);
-    control.close();
     connected();
+    disconnected();
+    control.close();
   }
   if (backgroundError) throw backgroundError;
 }

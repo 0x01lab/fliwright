@@ -1,3 +1,4 @@
+import { recordingTarget } from './helpers/recordingTarget.js';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Uri, window, __setShowInputBoxResult, __setShowQuickPickResult, __setShowSaveDialogResult, __setWorkspaceRoot } from 'vscode';
@@ -101,7 +102,7 @@ describe('Recording command integration', () => {
       const testName = await resolveRecordingTestName(recorderService.getSession());
       if (!testName) throw new Error('Expected a recording name');
       session.setRecording();
-      const recording = await recorderService.start(session.connectedDriver, {
+      const recording = await recorderService.start(recordingTarget(recorder), {
         testName,
         onDidChange: updateRecordingViews,
       });
@@ -123,7 +124,7 @@ describe('Recording command integration', () => {
       session.setRecording();
 
       // Simulate: recorderService.start() with callback (extension.ts line 380-383)
-      const recording = await recorderService.start(session.connectedDriver, {
+      const recording = await recorderService.start(recordingTarget(recorder), {
         testName: 'login test',
         onDidChange: updateRecordingViews,
       });
@@ -157,7 +158,7 @@ describe('Recording command integration', () => {
 
       let error: Error | undefined;
       try {
-        await recorderService.start(session.connectedDriver, {
+        await recorderService.start(recordingTarget(recorder), {
           testName: 'failed test',
           onDidChange: updateRecordingViews,
         });
@@ -211,13 +212,13 @@ describe('Recording command integration', () => {
 
       // Start recording first
       session.setRecording();
-      await recorderService.start(session.connectedDriver, {
+      await recorderService.start(recordingTarget(recorder), {
         testName: 'checkout',
         onDidChange: updateRecordingViews,
       });
 
       // Simulate: stopRecording command (extension.ts line 394-410)
-      const recording = await recorderService.stop(session.connectedDriver);
+      const recording = await recorderService.stop();
       updateRecordingViews(recording);
       session.setConnectedIdle();
 
@@ -237,11 +238,11 @@ describe('Recording command integration', () => {
       connectSession(recorder);
 
       session.setRecording();
-      await recorderService.start(session.connectedDriver);
+      await recorderService.start(recordingTarget(recorder));
 
       let error: Error | undefined;
       try {
-        await recorderService.stop(session.connectedDriver);
+        await recorderService.stop();
       } catch (e) {
         error = e as Error;
         // Simulate: extension.ts error handler (line 405-407)
@@ -263,8 +264,8 @@ describe('Recording command integration', () => {
 
       // Start → Stop recording
       session.setRecording();
-      await recorderService.start(session.connectedDriver);
-      await recorderService.stop(session.connectedDriver);
+      await recorderService.start(recordingTarget(recorder));
+      await recorderService.stop();
 
       // Simulate: user picks "Save as New Test File"
       __setShowQuickPickResult((_items: unknown[]) => ({ label: 'Save as New Test File', action: 'save' }));
@@ -288,8 +289,8 @@ describe('Recording command integration', () => {
       connectSession(recorder);
 
       session.setRecording();
-      await recorderService.start(session.connectedDriver);
-      await recorderService.stop(session.connectedDriver);
+      await recorderService.start(recordingTarget(recorder));
+      await recorderService.stop();
 
       // Mock activeTextEditor for insert
       const inserted = vi.fn(async () => true);
@@ -315,8 +316,8 @@ describe('Recording command integration', () => {
       connectSession(recorder);
 
       session.setRecording();
-      await recorderService.start(session.connectedDriver);
-      const before = await recorderService.stop(session.connectedDriver);
+      await recorderService.start(recordingTarget(recorder));
+      const before = await recorderService.stop();
 
       // User cancels quick pick (returns undefined)
       __setShowQuickPickResult(() => undefined);
@@ -356,7 +357,7 @@ describe('Recording command integration', () => {
 
       // Step 1: Start recording
       session.setRecording();
-      const recordingStart = await recorderService.start(session.connectedDriver, {
+      const recordingStart = await recorderService.start(recordingTarget(recorder), {
         testName: 'full flow',
         onDidChange: (s) => {
           changes.push(s.status);
@@ -370,7 +371,7 @@ describe('Recording command integration', () => {
       expect(recorderService.getSession().operationCount).toBe(2);
 
       // Step 2: Stop recording
-      const recordingStop = await recorderService.stop(session.connectedDriver);
+      const recordingStop = await recorderService.stop();
       updateRecordingViews(recordingStop);
       session.setConnectedIdle();
 

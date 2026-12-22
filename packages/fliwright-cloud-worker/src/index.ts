@@ -3,6 +3,8 @@ export {
   type WorkerAgentOptions,
   type WorkerDependencies,
   type ExecutionResult,
+  type SimulatorApp,
+  type PlanSimulator,
 } from './WorkerAgent.js';
 export { createWorker, retrySpool } from './worker.js';
 export { type SpoolRetention, defaultSpoolRetention } from './spool.js';

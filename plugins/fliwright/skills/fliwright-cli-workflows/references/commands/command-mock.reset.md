@@ -15,7 +15,7 @@ Use to return HTTP requests to their real destinations after a mock exploration.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Changes network behavior and removes all installed routes. It does not delete local rule files. Use scenario reset to restore a named app baseline.
 

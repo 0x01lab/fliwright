@@ -13,13 +13,15 @@ it('uses a real worker, reuses its connection, journals commands, cancels blocke
   const vm = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await new Promise<void>((resolve) => vm.once('listening', resolve));
   cleanups.push(() => new Promise<void>((resolve) => { for (const client of vm.clients) client.terminate(); vm.close(() => resolve()); }));
-  let connections = 0, snaps = 0, block = false;
+  let connections = 0, snaps = 0, block = false, paused = false;
   vm.on('connection', (socket) => {
     connections++;
     socket.on('message', (raw) => {
       const request = JSON.parse(String(raw));
       let result: unknown = {};
       if (request.method === 'getVM') result = { isolates: [{ id: 'isolates/1' }] };
+      if (request.method === 'getIsolate') result = { pauseEvent: { kind: paused ? 'PauseException' : 'Resume' } };
+      if (paused && request.method.startsWith('ext.')) return;
       if (request.method === 'ext.fliwright.handshake') result = { protocolVersion: 2, dartSdkVersion: '3.test' };
       if (request.method === 'ext.fliwright.snap') {
         snaps++; if (block) return;
@@ -36,6 +38,13 @@ it('uses a real worker, reuses its connection, journals commands, cancels blocke
   await sessionRequest(root, id, { type: 'execute', operationId: 'two', command: 'app.snapshot', input: {} });
   expect(connections).toBe(1);
   expect(snaps).toBe(2);
+  paused = true;
+  await expect(sessionRequest(root, id, { type: 'execute', operationId: 'reset', command: 'app.resetHome', input: {} }))
+    .rejects.toMatchObject({ code: 'APP_DEBUGGER_PAUSED' });
+  paused = false;
+  await expect(sessionRequest(root, id, { type: 'execute', operationId: 'resumed', command: 'app.handshake', input: {} }))
+    .resolves.toMatchObject({ protocolVersion: 2 });
+  expect(connections).toBe(1);
   await sessionRequest(root, id, { type: 'execute', operationId: 'one', command: 'app.snapshot', input: {} });
   expect(snaps).toBe(2);
   block = true;

@@ -17,7 +17,17 @@ import { WorkerTimelineRecorder } from './WorkerTimelineRecorder.js';
 import type { WorkerTimelineChannel } from './WorkerTimelineChannel.js';
 import { compactSpoolAttempt, pruneSpool, type SpoolRetention } from './spool.js';
 
+export interface SimulatorApp {
+  bundleId: string;
+  container: string;
+  args: string[];
+}
+export interface PlanSimulator {
+  xcrun: string;
+  installed?: SimulatorApp;
+}
 export interface ExecutionResult {
+  simulatorApp?: SimulatorApp;
   verdict: Outcome['verdict'];
   bundleDir?: string;
   infrastructure?: Outcome['infrastructure'];
@@ -40,6 +50,7 @@ export interface WorkerDependencies {
     onStage: (stage: string) => void,
     timeline: WorkerTimelineRecorder,
     resetBefore: boolean,
+    simulator?: PlanSimulator,
   ): Promise<ExecutionResult>;
   stopOwned(directory: string): Promise<void>;
   releaseNative?(): Promise<void>;
@@ -61,6 +72,7 @@ export interface WorkerAgentOptions {
   heartbeatMs?: number;
   spoolRetention?: Partial<SpoolRetention>;
   reusePlanSimulator?: boolean;
+  deviceTools?: { xcrun?: string };
 }
 interface Journal {
   pid: number;
@@ -89,7 +101,7 @@ export function writeJournal(path: string, value: unknown) {
 
 /** Runs one slot. A retained lock always requires explicit local recovery. */
 export class WorkerAgent {
-  private preparedPlan?: { groupId: string; generation: number };
+  private preparedPlan?: { groupId: string; generation: number; build: string; installed?: SimulatorApp };
 
   constructor(
     readonly options: WorkerAgentOptions,
@@ -130,6 +142,14 @@ export class WorkerAgent {
     const groupId = this.options.reusePlanSimulator && releaseNative ? lease.request.planExecution?.groupId : undefined;
     const reuseSimulator = groupId !== undefined && this.preparedPlan?.groupId === groupId
       && this.preparedPlan.generation + 1 === lease.generation;
+    const { input, target, catalogId, configRevision, planExecution, secureFiles } = lease.request;
+    // Compare the original secure file references before per-attempt staging changes their paths.
+    const build = JSON.stringify([catalogId, configRevision, input?.projectId, input?.commit, target.projectPath,
+      target.entry, target.flutterArgs, secureFiles, planExecution?.cycleId]);
+    const simulator = groupId && planExecution?.platform === 'ios' && catalogId ? {
+      xcrun: this.options.deviceTools?.xcrun ?? 'xcrun',
+      installed: reuseSimulator && this.preparedPlan?.build === build ? this.preparedPlan.installed : undefined,
+    } : undefined;
     this.preparedPlan = undefined;
     const directory = join(this.options.root, 'spool', lease.attemptId);
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -215,6 +235,7 @@ export class WorkerAgent {
         recordStage,
         recording,
         !reuseSimulator,
+        simulator,
       );
     } catch {
       result = {
@@ -312,7 +333,8 @@ export class WorkerAgent {
     await pruneSpool(this.options.root, this.options.spoolRetention, directory => this.deps.stopOwned(directory));
     rmSync(lock, { force: true });
     if (groupId && (reuseSimulator || result.deviceReset === 'succeeded')) {
-      this.preparedPlan = { groupId, generation: lease.generation };
+      const reusable = !controller.signal.aborted && !result.infrastructure && ['passed', 'failed'].includes(result.verdict);
+      this.preparedPlan = { groupId, generation: lease.generation, build, installed: reusable ? result.simulatorApp : undefined };
     }
     return true;
     } finally { recording.close(); }

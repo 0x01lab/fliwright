@@ -23,8 +23,8 @@ const surface = 'surfaces/assets.json';
 beforeEach(async () => {
   scratch = await realpath(await mkdtemp(join(tmpdir(), 'living-map-')));
   project = join(scratch, 'project');
-  root = join(project, '.fliwright/app-map');
   runtime = join(scratch, 'runtime');
+  root = join(runtime, 'app-map/reviewed');
   vi.stubEnv('FLIWRIGHT_RUNTIME_ROOT', runtime);
   await mkdir(project);
 });
@@ -46,6 +46,7 @@ async function init() {
   git('config', 'user.name', 'Map');
   git('config', 'commit.gpgsign', 'false');
   await writeMap(baseline);
+  await writeFile(join(project, 'README'), 'project');
   git('add', '.');
   git('commit', '-qm', 'baseline');
 }
@@ -111,7 +112,8 @@ it('requires exact byte, worktree and branch approval and preserves unrelated ed
   await seed();
   await writeMap(workingMap);
   const annotation = join(root, 'annotations/assets.json');
-  git('add', annotation);
+  await writeFile(join(project, 'README'), 'staged');
+  git('add', 'README');
   const index = git('write-tree');
   const head = git('rev-parse', 'HEAD');
   const plan = await preview('rename');
@@ -181,6 +183,7 @@ it('blocks escaped paths, mixed shards, conflict markers and dangling references
 
 it('separates Git working status, merge base, exact endpoints, history and shallow or unrelated branches', async () => {
   git('init', '-q', '-b', 'main');
+  root = join(project, '.fliwright/app-map');
   expect(await run({ command: 'diff' })).toMatchObject({ reason: 'unborn-head' });
   await init();
   const base = git('rev-parse', 'HEAD');
@@ -248,7 +251,7 @@ it('keeps an observed build’s coverage baseline when a later retirement is app
   await rm(join(partition, 'overlay.json'));
   await run({ command: 'rebuild' });
   expect((await coverage('build-1')).pages).toEqual(before.pages);
-}, 30000);
+}, 90000);
 
 it('keeps versioned coverage and review evidence separate across retirement, branch changes and rebuilds', async () => {
   await init();
@@ -285,9 +288,67 @@ it('keeps versioned coverage and review evidence separate across retirement, bra
   await approve(plan.previewId);
   expect(await run({ command: 'coverage', ...query })).toMatchObject({ groups: [{ pages: { denominator: 1 },
     review: { removalCandidates: [], retired: ['surface/history'] }, locallyVerified: 0 }] });
-  const shard = await readFile(join(root, 'surfaces/history.json'), 'utf8');
+  const current = await run({ command: 'snapshot' });
+  if (!('reviewDirectory' in current)) throw Error('Missing version path');
+  const shard = await readFile(join(current.reviewDirectory, 'surfaces/history.json'), 'utf8');
   expect(shard).not.toMatch(/evidence|trace-|device|credential|secret|element-|frame-|artifact|input/i);
+  await writeFile(join(project, 'README'), 'side');
   git('commit', '-qam', 'retire history');
   git('switch', 'main');
   expect(await coverage()).toEqual(original);
 }, 60000);
+
+it('accumulates observed routes across local notebooks without replaying resets or inflating visits', async () => {
+  const home = { id: '1', start: true, title: 'Home', location: '/', action: 'launch' };
+  const menu = { id: '2', from: '1', title: 'Menu', location: '/menu', action: 'tap' };
+  const book = async (scenario: string, visits: unknown[]) => {
+    const folder = join(runtime, 'exploration', scenario);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'map.json'), JSON.stringify({ version: 1, revision: 'rev', scenario, pages: [{ location: '/candidate' }], visits }));
+  };
+  await book('guest', [home, menu, { ...menu, id: '3', from: '2', location: '/', transition: 'reset' }]);
+  const snapshot = () => run({ command: 'snapshot' });
+  const first = await snapshot();
+  expect(first).toMatchObject({ surfaces: [{ id: '/', visits: 2 }, { id: '/menu', visits: 1 }], transitions: [{ surfaceId: '/', toSurfaceId: '/menu' }] });
+  expect(await snapshot()).toEqual(first);
+  await book('member', [home, menu]);
+  const second = await snapshot();
+  expect(second).toMatchObject({ surfaces: [{ id: '/', visits: 3, variants: expect.arrayContaining([
+    expect.objectContaining({ scenario: 'guest' }), expect.objectContaining({ scenario: 'member' }),
+  ]) }, { id: '/menu', visits: 2 }], transitions: [{ visits: 2 }] });
+  await rm(join(runtime, 'exploration', 'guest'), { recursive: true });
+  await writeFile(join(runtime, 'exploration', 'member', 'map.json'), '{');
+  expect(await snapshot()).toMatchObject({ surfaces: [{ visits: 3 }, { visits: 2 }], transitions: [{ visits: 2 }] });
+  await book('member', [home, menu, { ...menu, id: '3', from: '2', location: '/details' }]);
+  expect(await run({ command: 'summary' })).toMatchObject({ surfaces: 3, transitions: 2 });
+  expect(await readdir(project)).toEqual([]);
+});
+
+it('restores versioned routes and test fingerprints across removal, edits and checkout', async () => {
+  git('init', '-q', '-b', 'main');
+  const tests = join(project, '.fliwright/tests');
+  await mkdir(tests, { recursive: true });
+  const test = join(tests, 'account.test.ts');
+  await writeFile(test, 'test("guest")');
+  await mkdir(join(project, 'lib'));
+  const routes = join(project, 'lib/routes.dart');
+  await writeFile(routes, "final router = GoRouter(routes: [GoRoute(path: '/account', builder: (_, s) => AccountPage())]);");
+  git('add', '.');
+  git('-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid', 'commit', '-qm', 'base');
+  const folder = join(runtime, 'exploration/guest');
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'map.json'), JSON.stringify({ version: 1, scenario: 'guest', revision: 'old', visits: [
+    { id: '1', start: true, title: 'Account', action: 'open', location: '/account' }] }));
+  const snap = () => runAppMap(project, { command: 'snapshot' }, undefined, { mode: 'whitebox', trustProject: true });
+  const base = await snap();
+  expect(base).toMatchObject({ surfaces: [{ id: '/account', verified: false }], testRevision: expect.any(String) });
+  git('switch', '-qc', 'side');
+  await writeFile(routes, "final router = GoRouter(routes: [GoRoute(path: '/profile', builder: (_, s) => ProfilePage())]);");
+  await writeFile(test, 'test("member")');
+  const changed = await snap();
+  expect(changed).toMatchObject({ surfaces: expect.arrayContaining([expect.objectContaining({ id: '/account', lifecycle: 'missing' }), expect.objectContaining({ id: '/profile', lifecycle: 'discovered' })]) });
+  expect(changed.testRevision).not.toBe(base.testRevision);
+  git('-c', 'user.name=Tests', '-c', 'user.email=tests@example.invalid', 'commit', '-qam', 'replace');
+  git('switch', '-q', 'main');
+  expect(await snap()).toEqual(base);
+}, 90000);

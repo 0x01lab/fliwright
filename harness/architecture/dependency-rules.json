@@ -85,15 +85,29 @@
         "@fliwright/vitest",
         "@fliwright/target-playwright",
         "@fliwright/devices",
-        "@fliwright/native"
+        "@fliwright/native",
+        "@fliwright/protocol",
+        "@fliwright/client",
+        "@fliwright/server",
+        "@fliwright/plugin-riverpod"
       ]
     },
     "@fliwright/studio-host": {
       "path": "packages/fliwright-studio-host",
-      "capabilities": ["Studio local runtime IPC"],
+      "capabilities": [
+        "Studio local runtime IPC"
+      ],
       "responsibility": "Serve the Studio desktop coordinator over a local socket and own project-scoped runtime orchestration.",
-      "doesNotOwn": ["macOS UI and rendering", "device drivers", "Flutter instrumentation", "Cloud scheduling"],
-      "mayDependOn": ["@fliwright/cli", "@fliwright/core"]
+      "doesNotOwn": [
+        "macOS UI and rendering",
+        "device drivers",
+        "Flutter instrumentation",
+        "Cloud scheduling"
+      ],
+      "mayDependOn": [
+        "@fliwright/cli",
+        "@fliwright/core"
+      ]
     },
     "fliwright-vscode": {
       "path": "packages/fliwright-vscode",
@@ -109,6 +123,7 @@
       ],
       "mayDependOn": [
         "@fliwright/core",
+        "@fliwright/client",
         "@fliwright/cli",
         "@fliwright/plugin-riverpod",
         "@fliwright/tdd"
@@ -252,14 +267,63 @@
       "mayDependOn": [
         "@fliwright/core"
       ]
+    },
+    "@fliwright/protocol": {
+      "path": "packages/fliwright-protocol",
+      "capabilities": [
+        "local RPC protocol"
+      ],
+      "responsibility": "Define the versioned local RPC wire contract.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": []
+    },
+    "@fliwright/client": {
+      "path": "packages/fliwright-client",
+      "capabilities": [
+        "local RPC client"
+      ],
+      "responsibility": "Discover and connect to the shared local server.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": [
+        "@fliwright/protocol"
+      ]
+    },
+    "@fliwright/server": {
+      "path": "packages/fliwright-server",
+      "capabilities": [
+        "local RPC server",
+        "Flutter app lifecycle and launch logs"
+      ],
+      "responsibility": "Coordinate project access, simulator power, Flutter app lifecycle, logs and subscriptions.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": [
+        "@fliwright/protocol",
+        "@fliwright/core",
+        "@fliwright/tdd"
+      ]
     }
   },
   "dartPackages": {
     "fliwright_source_analysis": {
       "path": "packages/fliwright-core",
-      "capabilities": ["whitebox Dart source analysis"],
+      "capabilities": [
+        "whitebox Dart source analysis"
+      ],
       "responsibility": "Parse project source snapshots for discovery candidates and dependency evidence in a standalone tool.",
-      "doesNotOwn": ["Flutter app instrumentation", "device input", "task authorization"],
+      "doesNotOwn": [
+        "Flutter app instrumentation",
+        "device input",
+        "task authorization"
+      ],
       "mayDependOn": []
     },
     "fliwright_bridge": {

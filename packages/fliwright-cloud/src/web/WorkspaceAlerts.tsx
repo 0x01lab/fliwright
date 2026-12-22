@@ -5,9 +5,17 @@ import { Button } from './components/ui/button.js';
 import { Toaster } from './components/ui/sonner.js';
 import { Icon } from './ui.js';
 
+const AlertHeight = createContext(0);
+
+export function useAlertOffset() {
+  const height = useContext(AlertHeight);
+  return height ? height + 20 : 6;
+}
+
 const WorkspaceAlertTarget = createContext<HTMLDivElement | null>(null);
 
-export function WorkspaceAlerts({ children, workerWarning, theme }: {
+export function WorkspaceAlerts({ children, workerWarning, theme, statusHeight }: {
+  statusHeight: number;
   children: ReactNode;
   workerWarning: ReactNode;
   theme: 'light' | 'dark';
@@ -26,11 +34,12 @@ export function WorkspaceAlerts({ children, workerWarning, theme }: {
     return () => observer.disconnect();
   }, []);
 
+  const bottom = statusHeight ? statusHeight + 12 : 16;
   return <WorkspaceAlertTarget.Provider value={target}>
-    {children}
+    <AlertHeight.Provider value={height}>{children}</AlertHeight.Provider>
     {createPortal(<>
-      <Toaster theme={theme} bottomOffset={height ? 24 + height : 16} />
-      <div ref={alertGroup} className="pointer-events-none fixed right-4 bottom-4 z-30 flex max-w-[calc(100%-2rem)] flex-col items-end gap-2" data-ui="workspace-alerts">
+      <Toaster theme={theme} bottomOffset={bottom + (height ? 8 + height : 0)} />
+      <div ref={alertGroup} style={{ bottom }} className="pointer-events-none fixed right-4 z-30 flex max-w-[calc(100%-2rem)] flex-col items-end gap-2" data-ui="workspace-alerts">
         <div ref={setTarget} className="contents" />
         {workerWarning}
       </div>

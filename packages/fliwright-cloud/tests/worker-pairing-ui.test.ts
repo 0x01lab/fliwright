@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -11,6 +12,7 @@ afterEach(async () => {
   for (const fn of cleanups.splice(0).reverse()) await fn();
   vi.unstubAllGlobals(); vi.useRealTimers();
 });
+const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
 const code = 'ABCD-1234-ABCD-1234-ABCD';
 async function render(role = 'admin') {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -49,7 +51,7 @@ async function generate() {
   });
   await click('生成配对码');
 }
-it('copies the npx command and advances after redemption', async () => {
+it('copies a one-line npm installation command and advances after redemption', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   const { records, calls } = await render();
   expect(dialog()).toBeNull();
@@ -57,8 +59,8 @@ it('copies the npx command and advances after redemption', async () => {
   expect(dialog().textContent).toContain(code);
   const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
   try {
-    await click('复制配对并启动命令');
-    const command = `npx --yes @fliwright/cloud-worker pair '${window.location.origin}' ./cloud-worker --code '${code}' --start`;
+    await click('复制安装并启动命令');
+    const command = `printf '%s\\n' '${code}' | npx --yes @fliwright/cli@${version} worker start --server '${window.location.origin}' --code-stdin`;
     expect(writeText).toHaveBeenCalledWith(command);
     expect(dialog().querySelector('code.select-all')?.textContent).toBe(command);
   } finally { writeText.mockRestore(); }
@@ -103,4 +105,11 @@ it.each(['member', 'operator'])('hides enrollment and history from %s', async ro
   const { calls } = await render(role);
   expect(document.querySelector('button')).toBeNull();
   expect(calls).toEqual([]);
+});
+
+it('never puts the pairing code in npm arguments', async () => {
+  await render();
+  await generate();
+  const command = dialog().querySelector('code.select-all')!.textContent!;
+  expect(command.split(' | npx ')[1]).not.toContain(code);
 });

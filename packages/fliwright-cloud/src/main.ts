@@ -13,6 +13,7 @@ import {
 import { initializeCloud } from './deployment.js';
 import {
   CloudClient,
+  type CatalogScan,
   passesGitLabGate,
   submissionSchema,
   type GitLabGateRequest,
@@ -128,15 +129,30 @@ init enables loopback-only local access. For a team deployment, remove localUser
   if (command === 'submit') {
     if (!args[0] || !args[1])
       throw new Error('submit requires request.json and idempotency key');
-    console.log(
-      JSON.stringify(
-        await client.request('/api/requests', {
-          method: 'POST',
-          body: submissionSchema.parse(loadJson(args[0])),
-          key: args[1],
-        }),
-      ),
-    );
+    const input = submissionSchema.parse(loadJson(args[0]));
+    const project = `/api/projects/${input.projectId}`;
+    const deadline = Date.now() + config.waitTimeoutMs;
+    let scan = await client.request<CatalogScan>(`${project}/scans`, { method: 'POST', body: { commit: input.commit } });
+    while (scan.status === 'queued' || scan.status === 'running') {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        console.error(`Catalog scan ${scan.scanId} timed out. No request submitted.`);
+        process.exitCode = 2;
+        return;
+      }
+      await delay(Math.min(config.pollMs, remaining));
+      scan = await client.request<CatalogScan>(`${project}/scans/${encodeURIComponent(scan.scanId)}`);
+    }
+    if (scan.status !== 'ready') {
+      console.error(`Catalog scan ${scan.scanId} ${scan.status}. No request submitted.`);
+      process.exitCode = 1;
+      return;
+    }
+    const request = await client.request(`${project}/requests`, {
+      method: 'POST', key: args[1],
+      body: { ...input, mode: 'suite', catalogId: scan.scanId },
+    });
+    console.log(JSON.stringify(request));
     return;
   }
   if (command === 'cancel') {

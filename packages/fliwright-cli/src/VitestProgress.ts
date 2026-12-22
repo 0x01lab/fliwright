@@ -1,5 +1,6 @@
 import type { TestDiagnosticProgress } from '@fliwright/core';
 import { watchFile, unwatchFile } from 'node:fs';
+import { z } from 'zod';
 import { StringDecoder } from 'node:string_decoder';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,11 +17,21 @@ export interface TestProgress {
   error?: string;
 }
 
+const operation = z.object({
+  kind: z.literal('operation'), taskId: z.string().min(1).max(256), attemptId: z.string().regex(/^attempt-\d+$/),
+  testName: z.string().max(160), operationId: z.string().regex(/^(action|assertion|step)-\d+$/),
+  status: z.enum(['running','passed','failed','skipped','interrupted']), action: z.string().regex(/^[A-Za-z][\w.]{0,48}$/),
+  target: z.string().regex(/^(key|id|byType|role|ref|ancestorKey)=[\w.:-]{1,100}$/).optional(),
+  startedAt: z.string().datetime(), endedAt: z.string().datetime().optional(),
+}).strict();
+export type OperationProgress = z.infer<typeof operation>;
+
 const marker = 'FLIWRIGHT_TEST_PROGRESS=';
 
 /** Create a standalone reporter usable by both CLI and editor subprocesses. Dispose after stdio closes. */
 export async function createVitestProgressReporter(onProgress?: (progress: TestProgress) => void,
-  onDiagnostic?: (progress: TestDiagnosticProgress) => void): Promise<{
+  onDiagnostic?: (progress: TestDiagnosticProgress) => void,
+  onOperation?: (progress: OperationProgress) => void): Promise<{
   path: string;
   eventsPath: string;
   onOutput: (chunk: string) => void;
@@ -58,14 +69,20 @@ export async function createVitestProgressReporter(onProgress?: (progress: TestP
     await rm(directory, { recursive: true, force: true });
     throw error;
   }
-  const deliver = (line: string): void => {
+  const deliver = (line: string, fromWorker = false): void => {
     let event: unknown;
     try { event = JSON.parse(line); } catch { return; }
     if (isTestProgress(event)) onProgress?.(event);
     else if (isDiagnosticProgress(event)) onDiagnostic?.(event);
+    else if (fromWorker && onOperation) {
+      const parsed = operation.safeParse(event);
+      if (parsed.success) onOperation(parsed.data);
+    }
   };
   let pending = '';
   const onOutput = (chunk: string): void => {
+    // A shared run has a dedicated event file. Console text is never authoritative for its viewers.
+    if (onOperation) return;
     pending += chunk;
     let end: number;
     while ((end = pending.indexOf('\n')) >= 0) {
@@ -92,7 +109,7 @@ export async function createVitestProgressReporter(onProgress?: (progress: TestP
       while ((end = filePending.indexOf('\n')) >= 0) {
         const line = filePending.slice(0, end);
         filePending = filePending.slice(end + 1);
-        deliver(line);
+        deliver(line, true);
       }
     }).catch(() => {});
     return reading;

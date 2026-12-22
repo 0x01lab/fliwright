@@ -10,8 +10,9 @@ import type { ProjectDirectory } from './WorkspaceHeader.js';
 import { gitLabCaseLinks, repoPath } from './project-identity.js';
 import { FolderGit2, GitBranch, GitCommitHorizontal, Plus, Play, ScanLine, Settings2, ArrowUpRight, LoaderCircle, Trash2 } from 'lucide-react';
 import type { CatalogScan, Project, TestCatalog } from '@fliwright/cloud-protocol';
-import type { CatalogScanQueueReason, CatalogScanRecord } from '../catalog-scan-status.js';
-import type { CaseRuns } from './api-contracts.js';
+import { scanQueueLabels, useRefreshScanActivity } from './scan-activity.js';
+import type { CatalogScanRecord } from '../catalog-scan-status.js';
+import type { CaseRuns, PlanListEntry } from './api-contracts.js';
 import { ProjectWorkerEditor, ProjectWorkers, useProjectWorkers } from './ProjectWorkers.js';
 import { TestPlans } from './TestPlans.js';
 import { ProjectSecureFiles } from './ProjectSecureFiles.js';
@@ -35,7 +36,7 @@ import { WorkspaceAlertPortal, WorkspaceWarning } from './WorkspaceAlerts.js';
 import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
 import { toast } from 'sonner';
 
-const emptyProject = (): Project => ({ ...projectSetupDefaults, id: '', name: '', repository: '', configRevision: 1, webhookSecretDigest: null, webhookStatus: 'disabled', autoRun: { enabled: false, branch: 'main', selections: [], revision: 1 } });
+const emptyProject = (): Project => ({ ...projectSetupDefaults, id: '', name: '', repository: '', configRevision: 1, webhookSecretDigest: null, webhookStatus: 'disabled', autoRun: { enabled: false, branch: 'main', revision: 1 } });
 type ProjectStatus = { ready: boolean; blockers: string[]; head?: { commit: string }; latestScan: CatalogScan | null };
 const catalogVersionLabel = (catalog: TestCatalog) => [catalog.branch, catalog.commit.slice(0, 10), dateTime(catalog.createdAt)].filter(Boolean).join(' · ');
 function Field({ label, value, change, type = 'text' }: { label: string; value: string; change: (value: string) => void; type?: string }) {
@@ -108,8 +109,10 @@ function ProjectEditor({ project, creating, saved, cancel, busyChanged }: { proj
     <DialogFooter className="sticky bottom-0 z-10 flex items-center justify-end gap-2 border-t border-border bg-card px-4 py-3"><Button variant="ghost" disabled={busy} onClick={cancel}>取消</Button><Button disabled={busy || (creating && !repositoryDetails)} type="submit">{busy ? '保存中…' : creating ? '创建项目' : '保存项目配置'}</Button></DialogFooter>
   </form>;
 }
-function AutoRunSettings({ project, suites, changed, busyChanged }: { project: Project; suites: string[]; changed: () => void; busyChanged: (busy: boolean) => void }) {
+function AutoRunSettings({ project, plans, changed, busyChanged }: { project: Project; plans: ReturnType<typeof useResource<PlanListEntry[]>>; changed: () => void; busyChanged: (busy: boolean) => void }) {
   const [policy, setPolicy] = useState(project.autoRun);
+  const selected = plans.data?.find(plan => plan.id === policy.planId);
+  const mismatch = Boolean(selected?.branch && selected.branch !== policy.branch.trim());
   const [secret, setSecret] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -124,17 +127,26 @@ function AutoRunSettings({ project, suites, changed, busyChanged }: { project: P
     {error && <Alert asChild variant="destructive"><p role="alert">{error}</p></Alert>}
     <fieldset disabled={busy} className="space-y-4">
       <label className="flex items-center gap-2"><Checkbox checked={policy.enabled} onCheckedChange={value => setPolicy({ ...policy, enabled: value === true })} />启用自动运行</label>
-      <Field label="自动运行分支" value={policy.branch} change={branch => setPolicy({ ...policy, branch })} />
-      <div><h3 className="mb-2">运行组合</h3><div className="grid gap-2 rounded-md bg-muted/40 p-3">{suites.flatMap(suite => [undefined, ...project.scenarios].map(scenario => {
-        const checked = policy.selections.some(item => item.suite === suite && item.scenario === scenario);
-        return <label key={`${suite}:${scenario}`} className="flex items-center gap-2"><Checkbox checked={checked} onCheckedChange={value => setPolicy({ ...policy, selections: value === true ? [...policy.selections, { suite, ...(scenario ? { scenario } : {}) }] : policy.selections.filter(item => item.suite !== suite || item.scenario !== scenario) })} />{suite} / {scenario ?? '直接运行（无场景）'}</label>;
-      }))}{!suites.length && <p className="text-xs leading-[1.45] text-muted-foreground">{project.suiteMode === 'directories' ? '尚未扫描出测试套件，请先在测试用例页扫描仓库。' : '请先在项目配置中添加测试套件。'}</p>}</div></div>
-      <Button onClick={() => void action(async () => { const { revision: _revision, ...body } = policy; await api(`/api/projects/${project.id}/auto-run`, 'PUT', body); }, '自动运行策略已保存。')}>保存策略</Button>
-      <div className="space-y-3 border-t pt-4"><h3>Webhook 连接</h3><p className="text-xs leading-[1.45] text-muted-foreground">策略版本 {project.autoRun.revision} · {project.webhookStatus === 'configured' ? '已配置' : '未启用'}</p>
+      <p className="text-xs text-muted-foreground">仅在 MR 合并到目标分支后执行所选计划。普通 Push 不触发测试。</p>
+      <Field label="目标分支" value={policy.branch} change={branch => setPolicy({ ...policy, branch })} />
+      <label className="grid gap-1 text-sm"><span>测试计划</span>
+        <NativeSelect aria-label="测试计划" value={policy.planId ?? ''} disabled={!plans.data?.length}
+          onChange={event => setPolicy({ ...policy, planId: event.target.value || undefined })}>
+          <option value="">{plans.data ? '选择测试计划' : '正在加载计划…'}</option>
+          {plans.data?.map(plan => <option key={plan.id} value={plan.id} disabled={Boolean(plan.branch && plan.branch !== policy.branch.trim())}>
+            {plan.name}{plan.branch ? ` · ${plan.branch}` : ''}
+          </option>)}
+        </NativeSelect>
+      </label>
+      {plans.error && <p role="alert" className="text-sm text-destructive">{plans.error}</p>}
+      {plans.data?.length === 0 && <p className="text-xs text-muted-foreground">请先在本项目中创建测试计划。</p>}
+      {mismatch && <p role="alert" className="text-xs text-destructive">所选计划绑定了 {selected?.branch} 分支，请修改目标分支或更换计划。</p>}
+      <Button disabled={!policy.branch.trim() || (policy.enabled && (!selected || mismatch))} onClick={() => void action(async () => { const { revision: _revision, ...body } = policy; await api(`/api/projects/${project.id}/auto-run`, 'PUT', body); }, '自动运行策略已保存。')}>保存策略</Button>
+      <div className="space-y-3 border-t pt-4"><h3>Webhook 连接</h3><p className="text-xs leading-[1.45] text-muted-foreground">{project.webhookStatus === 'active' ? 'Webhook 已启用' : 'Webhook 未启用，生成 Secret Token 后即可接收合并事件。'}</p>
         <label className="grid gap-2"><span>Webhook URL</span><Input readOnly value={`${window.location.origin}/api/webhooks/gitlab/${project.id}`} aria-label="Webhook URL" /></label>
-        <p className="text-xs leading-[1.45] text-muted-foreground">在 GitLab 中选择 Push events，并配置上面的分支。Secret Token 仅显示一次。</p>
+        <p className="text-xs leading-[1.45] text-muted-foreground">在 GitLab 的 Webhooks 中勾选 Merge request events，取消勾选 Push events。Secret Token 仅显示一次。</p>
         <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => void action(async () => { const result = await api<{ token: string }>(`/api/projects/${project.id}/webhook-secret`, 'POST', {}); setSecret(result.token); }, 'Secret Token 已生成，请立即复制。')}>生成 / 轮换 Secret Token</Button><Button variant="ghost" onClick={() => void action(async () => { await api(`/api/projects/${project.id}/webhook-secret`, 'DELETE'); setSecret(''); }, 'Webhook 已停用。')}>停用 Webhook</Button></div>
-        {secret && <label className="grid gap-2 rounded-md bg-muted p-3"><span>请立即复制 Secret Token；关闭面板后不可回读。</span><Input readOnly aria-label="一次性 Webhook Secret Token" value={secret} /><Button variant="ghost" onClick={() => setSecret('')}>隐藏 Token</Button></label>}
+        {secret && <label className="grid gap-2 rounded-md bg-muted p-3"><span>请立即复制 Secret Token，关闭面板后无法再次查看。</span><Input readOnly aria-label="一次性 Webhook Secret Token" value={secret} /><Button variant="ghost" onClick={() => setSecret('')}>隐藏 Token</Button></label>}
       </div>
     </fieldset>
   </section>;
@@ -342,6 +354,7 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   const [selection, setSelection] = useState<RunSelection | null>(null);
   const [scenarioCatalog, setScenarioCatalog] = useState<TestCatalog>();
   const { data: status, error: statusError, reload: reloadStatus } = useResource<ProjectStatus>(`/api/projects/${project.id}/status`, 5000);
+  const refreshActivity = useRefreshScanActivity();
   const { data: scans, error: scansError, reload: reloadScans } = useResource<CatalogScanRecord[]>(`/api/projects/${project.id}/scans`, 5000);
   const { data: catalogs, error: catalogsError, reload: reloadCatalogs } = useResource<TestCatalog[]>(`/api/projects/${project.id}/catalogs`, 5000);
   const readyCatalogs = [...(catalogs?.filter(item => item.configRevision === project.configRevision && item.status === 'ready') ?? [])].sort((a, b) => b.createdAt - a.createdAt);
@@ -429,11 +442,11 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
           </>}
       </div>
     </WorkspaceSplit> : tab === 'settings' ? <ProjectSettings project={project} editable={role === 'admin'} status={status}
-      statusAlert={statusAlert} reloadStatus={reloadStatus} suites={readyCatalogs[0]?.suites.map(suite => suite.id) ?? Object.keys(project.suites)}
+      statusAlert={statusAlert} reloadStatus={reloadStatus}
       changed={changed} saved={() => { changed(); refresh(); }} onDelete={() => setDialog('delete')} />
     : tab === 'regression' ? <TestPlans projectId={project.id} regression={{ project, version: catalogId }} />
     : tab === 'scans' ? <ScanHistory scans={scans} error={scansError} canCancel={canScan} project={project} version={catalogId}
-      changed={refresh} retry={reloadScans} createScan={canScan ? () => setDialog('scan') : undefined} />
+      changed={() => { refresh(); void refreshActivity(); }} retry={reloadScans} createScan={canScan ? () => setDialog('scan') : undefined} />
     : <div className="project-workbody" data-scroll-restoration-id={`project-${project.id}-${tab}`}>
       {statusAlert}
       <ListCard
@@ -457,7 +470,7 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
         />
       </ListCard>
     </div>}
-    {dialog === 'scan' && <ScanDialog project={project} scans={scans} close={() => setDialog(null)} submitted={() => { refresh(); setDialog(null); setTab('scans'); toast.success('仓库扫描已排队。'); }} />}
+    {dialog === 'scan' && <ScanDialog project={project} scans={scans} close={() => setDialog(null)} submitted={() => { refresh(); setDialog(null); setTab('scans'); void refreshActivity(); toast.success('仓库扫描已排队。'); }} />}
     {dialog === 'delete' && <DeleteProjectDialog project={project} close={() => setDialog(null)} deleted={() => { setDialog(null); changed(); toast.success('项目已删除。'); }} />}
     {dialog === 'scenario' && <ScenarioBuilder catalog={scenarioCatalog} close={() => setDialog(null)} />}
     {selection && runCatalog && <RunDialog key={`${runCatalog.catalogId}:${selection.caseId ?? selection.suite}`} project={project} catalog={runCatalog} selection={selection} ready={Boolean(status?.ready)} close={() => setSelection(null)} submitted={id => { setSelection(null); toast.success(`任务已提交：${id}`); void navigate(runHistoryDestination(project.id)); }} />}
@@ -468,25 +481,26 @@ const settingsSections = [
   { value: 'config', label: '仓库与运行配置' },
   { value: 'workers', label: '绑定 Worker' },
   { value: 'files', label: '安全文件', adminOnly: true },
-  { value: 'auto', label: 'Push 自动运行' },
+  { value: 'auto', label: 'MR 合并自动运行' },
   { value: 'readiness', label: '项目就绪检查' },
   { value: 'delete', label: '归档与删除', adminOnly: true },
 ];
 const settingsEditorTitles = { config: '编辑项目', workers: '选择 Worker', auto: '配置自动运行' } as const;
 type SettingsEditor = keyof typeof settingsEditorTitles;
 
-function ProjectSettings({ project, editable, status, statusAlert, reloadStatus, suites, changed, saved, onDelete }: {
+function ProjectSettings({ project, editable, status, statusAlert, reloadStatus, changed, saved, onDelete }: {
   project: Project;
   editable: boolean;
   status?: ProjectStatus;
   statusAlert: ReactNode;
   reloadStatus: () => void;
-  suites: string[];
   changed: () => void;
   saved: () => void;
   onDelete: () => void;
 }) {
   const workers = useProjectWorkers(project.id);
+  const plans = useResource<PlanListEntry[]>(`/api/projects/${project.id}/test-plans`);
+  const boundPlan = plans.data?.find(plan => plan.id === project.autoRun.planId);
   const archived = project.archivedAt !== undefined;
   const [changingArchive, setChangingArchive] = useState(false);
   async function changeArchive() {
@@ -524,7 +538,7 @@ function ProjectSettings({ project, editable, status, statusAlert, reloadStatus,
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {editor === 'config' && <ProjectEditor project={project} creating={false} saved={() => { saved(); close(); }} cancel={close} busyChanged={setBusy} />}
       {editor === 'workers' && <ProjectWorkerEditor workers={workers.data ?? []} saveBindings={workers.save} close={close} busy={busy} busyChanged={setBusy} />}
-      {editor === 'auto' && <div className="p-4"><AutoRunSettings project={project} suites={suites} changed={changed} busyChanged={setBusy} /></div>}
+      {editor === 'auto' && <div className="p-4"><AutoRunSettings project={project} plans={plans} changed={changed} busyChanged={setBusy} /></div>}
     </div>
     {editor === 'auto' && <div className="flex shrink-0 justify-end border-t bg-card px-4 py-3"><Button variant="outline" disabled={busy} onClick={close}>完成</Button></div>}
   </div>;
@@ -552,7 +566,7 @@ function ProjectSettings({ project, editable, status, statusAlert, reloadStatus,
         <ProjectSecureFiles projectId={project.id} />
       </TabsContent>}
       <TabsContent value="auto" className="@container mt-0 min-w-0">
-        <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>Push 自动运行</h3>{editable && <Button variant="outline" size="sm" disabled={busy} onClick={event => open('auto', event.currentTarget)}>配置自动运行</Button>}</div><dl className="grid gap-x-3 gap-y-1 @xs:gap-y-3 @xs:grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>当前策略</dt><dd>{project.autoRun.enabled ? '已启用' : '未启用'}</dd><dt>触发分支</dt><dd>{project.autoRun.branch}</dd><dt>运行组合</dt><dd>{project.autoRun.selections.length} 个</dd><dt>Webhook</dt><dd>{project.webhookStatus === 'configured' ? '已配置' : project.webhookStatus === 'disabled' ? '未启用' : project.webhookStatus}</dd></dl></section></Card>
+        <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>MR 合并自动运行</h3>{editable && <Button variant="outline" size="sm" disabled={busy} onClick={event => open('auto', event.currentTarget)}>配置自动运行</Button>}</div><dl className="grid gap-x-3 gap-y-1 @xs:gap-y-3 @xs:grid-cols-[88px_minmax(0,1fr)] [&_dt]:text-muted-foreground [&_dd]:m-0 [&_dd]:break-words"><dt>当前策略</dt><dd>{project.autoRun.enabled ? '已启用' : '未启用'}</dd><dt>目标分支</dt><dd>{project.autoRun.branch}</dd><dt>测试计划</dt><dd>{boundPlan?.name ?? project.autoRun.planId ?? '未选择'}</dd><dt>Webhook</dt><dd>{project.webhookStatus === 'active' ? '已启用' : '未启用'}</dd></dl></section></Card>
       </TabsContent>
       <TabsContent value="readiness" className="@container mt-0 min-w-0">
         <Card asChild><section className="overflow-hidden p-4"><div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h3>项目就绪检查</h3><Badge variant="secondary">{status ? status.ready ? '已就绪' : '待处理' : '加载中'}</Badge></div>{status?.blockers.length ? <ul className="list-disc pl-4 space-y-2 text-muted-foreground">{status.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul> : null}{editable && status && !status.ready && <Button className="mt-3" variant="outline" onClick={async () => { try { await api(`/api/projects/${project.id}/ready`, 'POST', {}); reloadStatus(); toast.success('项目已确认就绪。'); } catch (error) { toast.error((error as Error).message); } }}>重新检查并确认就绪</Button>}</section></Card>
@@ -599,15 +613,6 @@ function ScanDialog({ project, scans, close, submitted }: { project: Project; sc
     </form>
   </Dialog>;
 }
-const scanQueueLabels: Record<CatalogScanQueueReason, string> = {
-  no_worker: '尚未注册 Worker 主机',
-  project_not_assigned: '尚无 Worker 获得此项目的扫描权限',
-  scanner_disconnected: '扫描服务未连接',
-  project_busy: '此项目已有扫描在运行',
-  workers_busy: '可用 Worker 正在扫描其他项目',
-  waiting: '等待 Worker 领取',
-};
-
 function ScanHistory({ scans, error, canCancel, project, version, changed, retry, createScan }: {
   scans?: CatalogScanRecord[]; error: string; canCancel: boolean; project: Project; version?: string;
   changed: () => void; retry: () => void; createScan?: () => void;

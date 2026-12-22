@@ -15,7 +15,7 @@ Use when the desired target is known but its current ref is not.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Multiple filters narrow the query. Check count and disambiguate before mutating the app.
 - text matches exactly; containsText performs substring matching.

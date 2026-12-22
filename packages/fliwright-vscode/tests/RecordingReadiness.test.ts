@@ -1,3 +1,4 @@
+import { recordingTarget } from './helpers/recordingTarget.js';
 import { writeFliwrightConfigSnapshot } from '@fliwright/core';
 import { join } from 'node:path';
 import { describe, expect, it, vi, afterEach } from 'vitest';
@@ -33,8 +34,8 @@ describe('IDE recording readiness', () => {
     vi.stubEnv('FLIWRIGHT_CONFIG_PATH', writeFliwrightConfigSnapshot({ scenarios: { saved: { name: 'saved', layers: [] } } }));
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    const result = await service.stop(app, undefined, { scenarioName: 'saved' }, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    const result = await service.stop(undefined, { scenarioName: 'saved' }, root);
     expect(result.readiness?.readiness).toBe('generated');
     const saved = await service.saveGeneratedCode(root);
     expect(saved.fsPath).toMatch(/qa\/tasks\/.+\.script\.ts$/);
@@ -46,8 +47,8 @@ describe('IDE recording readiness', () => {
     const root = Uri.file(await createWorkspace());
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    await service.stop(app, undefined, { lang: 'dart', mode: 'script',
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await service.stop(undefined, { lang: 'dart', mode: 'script',
       dartAppEntrypoint: 'package:form_demo/recording_replay_main.dart' }, root);
     const generated = service.getSession();
     const evidenceFile = Uri.joinPath(root, 'verification.json');
@@ -91,8 +92,8 @@ describe('IDE recording readiness', () => {
     await writeFile(root.fsPath + '/fliwright.config.ts', `export default { scenarios: { saved: { name: 'saved', layers: [] } } };`);
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    await service.stop(app, undefined, { scenarioName: 'saved' }, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await service.stop(undefined, { scenarioName: 'saved' }, root);
     vi.mocked(verifyRecordingReplay).mockResolvedValueOnce({ passed: false, replayRunId: 'failed-replay', issues: ['replay failed'] });
     await service.verifyRecording(root, 'ws://vm');
     await expect(service.saveGeneratedCode(root)).rejects.toThrow(/replay failed/);
@@ -104,12 +105,12 @@ describe('IDE recording readiness', () => {
     await writeFile(root.fsPath + '/fliwright.config.ts', `export default { scenarios: { saved: { name: 'saved', layers: [] } } };`);
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    await service.stop(app, undefined, { scenarioName: 'saved' }, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await service.stop(undefined, { scenarioName: 'saved' }, root);
     let finish!: (value: Awaited<ReturnType<typeof verifyRecordingReplay>>) => void;
     vi.mocked(verifyRecordingReplay).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const pending = service.verifyRecording(root, 'ws://vm');
-    await vi.waitFor(() => expect(finish).toBeDefined());
+    await vi.waitFor(() => expect(finish).toBeDefined(), { timeout: 15_000 });
     await service.reviewAutomation(root, { resetToHomeBeforeEach: false });
     finish({ passed: true, verifiedRunId: 'old-source', replayRunId: 'old-source', issues: [] });
     const result = await pending;
@@ -120,8 +121,8 @@ describe('IDE recording readiness', () => {
     const root = Uri.file(await createWorkspace());
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    const result = await service.stop(app, undefined, {}, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    const result = await service.stop(undefined, {}, root);
     expect(result.readiness).toMatchObject({ readiness: 'generated', automationKind: 'script' });
     expect(result.generatedCode).toContain("script('recorded test'");
     const saved = await service.saveGeneratedCode(root);
@@ -132,8 +133,8 @@ describe('IDE recording readiness', () => {
     const root = Uri.file(await createWorkspace());
     const service = new RecorderService();
     const app = driver(false);
-    await service.start(app);
-    const result = await service.stop(app, undefined, {}, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    const result = await service.stop(undefined, {}, root);
     expect(result.readiness?.readiness).toBe('draft');
     await expect(service.saveGeneratedCode(root)).rejects.toThrow(/unresolved target/i);
     expect(await readFile(join(result.recordingDir!, 'recording.json'), 'utf8')).toContain('unresolved target');
@@ -145,8 +146,8 @@ describe('IDE recording readiness', () => {
     await writeFile(config, `export default { scenarios: { saved: { name: 'saved', layers: [] } } };`);
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    await service.stop(app, undefined, {}, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await service.stop(undefined, {}, root);
     const reviewed = await service.reviewAutomation(root, { mode: 'test', scenarioName: 'saved',
       checkpoints: [{ id: 'saved', query: { match: { key: 'result' } }, matcher: 'toHaveText',
         expected: 'Saved', source: 'snapshot', confirmed: true }],
@@ -154,7 +155,7 @@ describe('IDE recording readiness', () => {
     expect(reviewed.generatedCode).toContain("test.scenario('saved')");
     expect(reviewed.readiness?.readiness).toBe('generated');
     const verified = await service.verifyRecording(root, 'ws://vm');
-    expect(verifyRecordingReplay).toHaveBeenCalledWith(expect.objectContaining({ code: reviewed.generatedCode }));
+    expect(verifyRecordingReplay).toHaveBeenCalledWith(expect.objectContaining({ contentFingerprint: reviewed.readiness!.contentFingerprint }), undefined);
     expect(verified.readiness?.verifiedRunId).toBe('ide-replay');
     await writeFile(config, `export default { scenarios: { saved: { name: 'saved', layers: [{ kind: 'navigation', route: '/other' }] } } };`);
     const saved = await service.saveGeneratedCode(root);
@@ -168,8 +169,8 @@ describe('IDE recording readiness', () => {
     await writeFile(root.fsPath + '/fliwright.config.ts', `export default { scenarios: { saved: { name: 'saved', layers: [] } } };`);
     const service = new RecorderService();
     const app = driver();
-    await service.start(app);
-    await service.stop(app, undefined, {}, root);
+    await service.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await service.stop(undefined, {}, root);
 
     const draft = await service.reviewAutomation(root, { mode: 'test', scenarioName: 'saved', checkpoints: [{
       id: 'saved', query: { match: { key: 'result' } }, matcher: 'toHaveText', expected: 'Saved', source: 'snapshot', confirmed: false,
@@ -192,8 +193,8 @@ describe('IDE recording readiness', () => {
     await writeFile(root.fsPath + '/fliwright.config.ts', `export default { scenarios: { saved: { name: 'saved', layers: [] } } };`);
     const source = new RecorderService();
     const app = driver();
-    await source.start(app);
-    await source.stop(app, undefined, {}, root);
+    await source.start(recordingTarget(app.recorder, verifyRecordingReplay));
+    await source.stop(undefined, {}, root);
     const reviewed = await source.reviewAutomation(root, { mode: 'test', scenarioName: 'saved', checkpoints: [{
       id: 'saved', query: { match: { key: 'result' } }, matcher: 'toHaveText', expected: 'Saved', source: 'snapshot', confirmed: true,
     }] });

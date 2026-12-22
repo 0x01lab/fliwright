@@ -50,6 +50,7 @@ export const regressionSetSchema = z.object({ name: text, cases: z.array(planCas
 export const testPlanDefinitionSchema = z.object({
   name: text,
   kind: z.enum(['sprint', 'release', 'regression']),
+  scope: z.enum(['catalog', 'plan']).optional(),
   branch: z.string().trim().min(1).max(200).optional(),
   configurations: z.array(configurationSchema).min(1).max(20),
   sources: z.array(sourceSchema).max(300).default([]),

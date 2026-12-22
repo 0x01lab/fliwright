@@ -5,6 +5,12 @@ import { FormRuleService } from '../src/form/FormRuleService.js';
 import { createWorkspace, readText, writeJson } from './helpers/workspace.js';
 
 describe('FormRuleService', () => {
+  it('rejects creating a rule file over an existing resource', async () => {
+    const root = await createWorkspace();
+    await writeJson(root,'.fliwright/forms/keep.json',{version:1,rules:[]});
+    await expect(new FormRuleService().createTemplate(Uri.file(root),'keep.json')).rejects.toThrow(/REVISION_CONFLICT/);
+    expect(JSON.parse(await readText(root,'.fliwright/forms/keep.json')).rules).toEqual([]);
+  });
   it('discovers valid rules files', async () => {
     const root = await createWorkspace();
     await writeJson(root, '.fliwright/forms/login.json', rulesFile());
@@ -272,7 +278,7 @@ describe('FormRuleService', () => {
         selector: 'name=phone',
         name: 'phone',
       },
-    ]);
+    ], Uri.file(root));
     const raw = await readText(root, '.fliwright/forms/login.json');
 
     expect(added).toBe(1);

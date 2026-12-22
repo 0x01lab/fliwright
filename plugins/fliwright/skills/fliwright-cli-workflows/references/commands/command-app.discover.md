@@ -15,7 +15,7 @@ Use to inventory the current Flutter view before reviewing app map changes.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Select blackbox or whitebox and attach by VM URL, environment endpoint or session. Whitebox requires trustProject and returns source candidates and associations. An unavailable or incompatible discovery bridge exits 3.
 - Discovery observes the current frame. The command saves evidence and pending proposals in machine-local runtime storage.

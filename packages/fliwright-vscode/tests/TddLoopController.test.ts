@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { __setConfiguration } from 'vscode';
-import { TddLoopController, TDD_LOOP_TAKE_OVER_ENABLED_CONFIG } from '../src/tddloop/TddLoopController.js';
+import { TddLoopController } from '../src/tddloop/TddLoopController.js';
 import type { TddLoopSnapshot, TddLoopStatusSource } from '../src/tddloop/index.js';
 
 /** In-memory source so the controller test does not touch the filesystem. */
@@ -23,7 +23,7 @@ describe('TddLoopController', () => {
   });
 
   it('isTakeOverEnabled reflects the config flag', () => {
-    __setConfiguration({ [TDD_LOOP_TAKE_OVER_ENABLED_CONFIG]: true });
+    __setConfiguration({ tddTakeOverEnabled: true });
     const controller = new TddLoopController(new FakeSource(), undefined);
     expect(controller.isTakeOverEnabled()).toBe(true);
     controller.dispose();

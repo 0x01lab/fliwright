@@ -102,7 +102,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       ...checks,
       items: checks.items.map(({ check, result, issue }) => ({
         checkId: check.id, title: text(check.title), configurationId: check.configurationId, required: check.required,
-        status: result.status, method: check.method, issue: text(issue), requestId: result.requestId,
+        status: result.status, requestState: result.requestState, method: check.method, issue: text(issue), requestId: result.requestId,
         replayUrl: result.replay && replayUrl(result.replay.id, result.replay.testId, result.replay.attemptId),
       })),
       url: cycleUrl(filter.projectId, plan.id, cycle.id),

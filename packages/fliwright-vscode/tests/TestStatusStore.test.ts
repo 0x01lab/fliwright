@@ -191,3 +191,20 @@ it('loads only the latest canonical attempt for the indexed source identity', as
     expect(await store.loadAssertions(testId)).toEqual([]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it('merges shared results without replacing newer local outcomes or writing external artifacts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fw-observed-'));
+  try {
+    const store = new TestStatusStore(dir);
+    const sample = {file:'/repo/tests/a.test.ts', name:'suite > case', duration:10, passed:true};
+    store.observeReport('external', 123, fakeRoot('/repo'), [sample]);
+    const id = 'tests/a.test.ts::suite/case';
+    expect((await store.loadIndex()).get(id)).toMatchObject({status:'passed',resultRunId:'external'});
+    expect(existsSync(join(dir,'index.json'))).toBe(false);
+    store.observeReport('stale', 100, fakeRoot('/repo'), [{...sample,passed:false}]);
+    expect((await store.loadIndex()).get(id)?.status).toBe('passed');
+    await store.recordRun('local', 200, fakeRoot('/repo'), {passed:false,passedTests:0,failedTests:1,totalTests:1,duration:10,
+      results:[{...sample,passed:false}]}, 'tests/a.test.ts');
+    expect((await store.loadIndex()).get(id)?.status).toBe('failed');
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

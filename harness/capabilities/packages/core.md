@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "38bb0e82d0b723728add8ffe7a428999487f11ceb8fd77c691318bf08abff82e"
+source_fingerprint: "eee98ce57cff46d1f7bdda049561b755e9061137ac6f711f4a9e84b69b3262c5"
 generated: true
 ---
 
@@ -766,6 +766,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `WidgetInfo`
 - `WidgetMatch`
 - `WidgetSnapshot`
+- `withRuntimeRoot`
 - `workspaceConfigPath`
 - `WorkspaceEndpointOwner`
 - `WorkspaceEndpointOwnerLease`
@@ -812,6 +813,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/FormHelper.ts`
 - `packages/fliwright-core/src/JsonRuleLoader.ts`
 - `packages/fliwright-core/src/LivingAppMap.ts`
+- `packages/fliwright-core/src/LocalAppMap.ts`
 - `packages/fliwright-core/src/Locator.ts`
 - `packages/fliwright-core/src/ManagedAppLifecycle.ts`
 - `packages/fliwright-core/src/MockManager.ts`

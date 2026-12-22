@@ -1,7 +1,7 @@
 import MetalKit
 
 @MainActor
-final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
+final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas, PageLabelCanvas {
     var view: NSView { self }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -15,10 +15,14 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     private var selection: SelectionIntent?
     private var job: Task<Void, Never>?
     private var autoFit = true
-    private var pendingReveal: String?
+    private var pendingReveal: (id: String, follow: Bool)?
     private var origin: CGPoint?
     private var previous: CGPoint?
     private var box: CGRect?
+    private var tracking: NSTrackingArea?
+    private var pointer: CGPoint?
+    private(set) var hoveredID: String?
+    var selectedRoute: String? { didSet { needsDisplay = true } }
     private var dragging = false
     private var boxing = false
     private var hotspots: [(InteractionLayer.Target, CGRect)] = []
@@ -40,6 +44,7 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     func update(snapshot: MapSnapshot, selection: SelectionIntent) {
         guard selection.isValid(in: snapshot) else { return }
         if self.selection != selection {
+            selectedRoute = nil
             interaction = nil
             pendingReveal = nil
             if selection.kind != .none { autoFit = false }
@@ -72,7 +77,10 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     private func refresh() {
         guard let scene, !camera.bounds.isEmpty else { return }
         if autoFit { camera.fit(scene.bounds) }
-        if let pendingReveal, let node = scene.nodes[pendingReveal] { camera.reveal(node.bounds) }
+        if let target = pendingReveal, let node = scene.nodes[target.id] {
+            if target.follow { camera.fit(node.bounds, maximumZoom: 1.05) }
+            else { camera.reveal(node.bounds) }
+        }
         changed()
     }
 
@@ -88,8 +96,8 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
             autoFit = false
             camera.viewport = position
             changed()
-        case .reveal(let id):
-            pendingReveal = id
+        case .reveal(let id), .follow(let id):
+            pendingReveal = (id, command == .follow(id))
             autoFit = false
             refresh()
         case .focusSelection:
@@ -108,6 +116,7 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     private func changed(user: Bool = false) {
         if user { pendingReveal = nil; autoFit = false }
         hotspots = []
+        updateHover(pointer)
         needsDisplay = true
         onEvent?(.viewport(camera.viewport, userInitiated: user))
         guard let selection, let id = selection.ids.first, let scene else {
@@ -127,9 +136,13 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
         guard let scene, let selection, scene.snapshot.projectId == selection.projectId,
               scene.snapshot.revision == selection.revision, let drawable = currentDrawable else { return }
         let rendered = renderer.render(to: drawable.texture, layout: scene, camera: camera, selection: selection,
+                                       hoveredID: hoveredID, selectedRoute: selectedRoute,
                                        box: box, layer: interaction, selectedTargetID: selectedTargetID,
                                        drawable: drawable, light: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua) { [weak self] in
             self?.needsDisplay = true
+        }
+        if renderer.animating && window != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 30) { [weak self] in self?.needsDisplay = true }
         }
         hotspots = rendered == nil ? [] : renderer.regions
     }
@@ -140,6 +153,33 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     }
 
     private func location(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseMoved, .mouseEnteredAndExited],
+                                  owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    private func updateHover(_ point: CGPoint?) {
+        pointer = point
+        var id: String?
+        if let point, bounds.contains(point), !camera.miniMap.contains(point), let scene {
+            let world = camera.world(point)
+            let area = CGRect(origin: world, size: .zero).insetBy(dx: -0.5, dy: -0.5)
+            id = scene.visible(in: area).last { scene.nodes[$0]?.frame.contains(world) == true }
+        }
+        if hoveredID != id {
+            hoveredID = id
+            needsDisplay = true
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { updateHover(location(event)) }
+    override func mouseMoved(with event: NSEvent) { updateHover(location(event)) }
+    override func mouseExited(with event: NSEvent) { updateHover(nil) }
 
     override func scrollWheel(with event: NSEvent) {
         let scale: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 12
@@ -169,7 +209,9 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
         guard let scene, let selection, scene.snapshot.projectId == selection.projectId,
               scene.snapshot.revision == selection.revision, !camera.miniMap.contains(point) else { return nil }
         let zoom = camera.viewport.zoom
-        return scene.hit(camera.world(point), tolerance: 6 / zoom, zoom: zoom, extending: extending ? selection : nil)
+        return scene.hit(camera.world(point), tolerance: 6 / zoom, zoom: zoom,
+                         focus: selection.kind == .surface ? selection.ids.first : nil,
+                         extending: extending ? selection : nil)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -183,6 +225,7 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
         if let window, !window.contentLayoutRect.contains(event.locationInWindow) { return }
         window?.makeFirstResponder(self)
         let point = location(event)
+        updateHover(nil)
         origin = point
         previous = point
         boxing = event.modifierFlags.contains(.shift)
@@ -207,7 +250,13 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { origin = nil; previous = nil; box = nil; needsDisplay = true }
+        defer {
+            origin = nil
+            previous = nil
+            box = nil
+            updateHover(location(event))
+            needsDisplay = true
+        }
         guard let scene, origin != nil else { return }
         if let box {
             let intent = scene.box(box.applying(camera.transform.inverted()))
@@ -222,6 +271,8 @@ final class MetalCanvas: MTKView, InteractionCanvas, ContextMenuCanvas {
                 if ids.contains(id) { ids.removeAll { $0 == id } } else { ids.append(id) }
                 let kind: SelectionIntent.Kind = ids.isEmpty ? .none : ids.count == 1 ? .surface : .multiple
                 onEvent?(.select(scene.snapshot.selection(kind, ids: ids)))
+            } else if event.clickCount == 2, !boxing, !event.modifierFlags.contains(.command), intent.kind != .none {
+                onEvent?(.inspect(intent))
             } else {
                 onEvent?(.select(intent))
             }

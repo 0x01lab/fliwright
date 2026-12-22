@@ -1,0 +1,9 @@
+[
+  {"jsonrpc":"2.0","id":"1","method":"server.hello","params":{"client":"Studio","clientVersion":"0.1.1","protocolVersions":[1],"capabilities":["project.open","task.subscribe"]}},
+  {"jsonrpc":"2.0","id":"1","result":{"instanceId":"example","serverVersion":"0.1.1","workerVersion":"1","protocolVersion":1,"capabilities":["project.open","task.subscribe"],"maxFrameBytes":4194304}},
+  {"jsonrpc":"2.0","id":"2","method":"project.open","params":{"path":"/tmp/示例","mode":"blackbox","requestedPermissions":["observe"]}},
+  {"jsonrpc":"2.0","id":"2","result":{"projectId":"p","projectHandle":"h","permissions":["readStatic"],"revision":"v","expiresAt":"2026-12-17T08:00:00Z"}},
+  {"jsonrpc":"2.0","id":"3","method":"task.subscribe","params":{"projectHandle":"h","taskId":"t","runId":"r","afterSeq":1}},
+  {"jsonrpc":"2.0","id":"3","error":{"code":-32000,"message":"TRUST_REQUIRED","data":{"reason":"TRUST_REQUIRED"}}},
+  {"jsonrpc":"2.0","method":"server.draining","params":{"instanceId":"example","reason":"stop"}}
+]

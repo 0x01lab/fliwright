@@ -9,7 +9,7 @@ interface StartAppResult {
 
 export class FlutterDaemonController {
   private started = false;
-  private readonly handles = new Map<string, AppHandle>();
+  private readonly handles = new Map<string, Omit<AppHandle, 'wsUri'>>();
 
   constructor(private readonly transport: DaemonTransport) {}
 
@@ -20,7 +20,8 @@ export class FlutterDaemonController {
     this.started = true;
   }
 
-  async startApp(params: AppStartParams, opts: { debugPortTimeoutMs?: number } = {}): Promise<AppHandle> {
+  /** A normal Flutter launch may have no VM service (for example release mode). */
+  async startProcess(params: AppStartParams): Promise<Omit<AppHandle, 'wsUri'>> {
     if (!this.started) await this.start();
 
     const requestParams: Record<string, unknown> = {
@@ -31,19 +32,28 @@ export class FlutterDaemonController {
     if (params.mode !== undefined) requestParams.mode = params.mode;
     if (params.flutterArgs !== undefined) requestParams.flutterArgs = params.flutterArgs;
 
+    const result = await this.transport.request<StartAppResult>('app.start', requestParams);
+    const appId = result.appId;
+    if (!appId) {
+      throw new Error(
+        `flutter daemon app.start returned no appId. Doctor: confirm the device is online `
+          + `(\`flutter devices\`), the target "${requestParams.target}" exists, and the project compiles.`
+          + ` Raw response: ${JSON.stringify(result)}.`,
+      );
+    }
+
+    const handle = { appId, deviceId: result.deviceId ?? params.deviceId,
+      supportsRestart: result.supportsRestart ?? params.mode !== 'drive' };
+    this.handles.set(appId, handle);
+    return handle;
+  }
+
+  async startApp(params: AppStartParams, opts: { debugPortTimeoutMs?: number } = {}): Promise<AppHandle> {
     const earlyEvents: DaemonMessage[] = [];
     const stopBuffering = this.transport.onEvent((message) => { if (message.event === 'app.debugPort') earlyEvents.push(message); });
     try {
-      const result = await this.transport.request<StartAppResult>('app.start', requestParams);
-      const appId = result.appId;
-      if (!appId) {
-        throw new Error(
-          `flutter daemon app.start returned no appId. Doctor: confirm the device is online `
-            + `(\`flutter devices\`), the target "${requestParams.target}" exists, and the project compiles.`
-            + ` Raw response: ${JSON.stringify(result)}.`,
-        );
-      }
-
+      const handle = await this.startProcess(params);
+      const { appId } = handle;
       const debugPort = earlyEvents.find((message) => message.params?.appId === appId) ?? await this.waitForEvent(
         'app.debugPort',
         (m) => m.params?.appId === appId,
@@ -58,14 +68,7 @@ export class FlutterDaemonController {
         );
       }
 
-      const handle: AppHandle = {
-        appId,
-        deviceId: result.deviceId ?? params.deviceId,
-        wsUri,
-        supportsRestart: result.supportsRestart ?? params.mode !== 'drive',
-      };
-      this.handles.set(appId, handle);
-      return handle;
+      return { ...handle, wsUri };
     } finally { stopBuffering(); }
   }
 
@@ -137,7 +140,7 @@ export class FlutterDaemonController {
     });
   }
 
-  private require(appId: string): AppHandle {
+  private require(appId: string): Omit<AppHandle, 'wsUri'> {
     const handle = this.handles.get(appId);
     if (!handle) throw new Error(`Unknown appId: ${appId}`);
     return handle;

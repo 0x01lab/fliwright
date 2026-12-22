@@ -1,6 +1,10 @@
 # Fliwright 本地共享 Server 架构设计
 
-2026-12-17 · 第二版草案，待评审。下文定义目标行为。命令、包名、协议和默认值均为提案。配套[迁移与验收计划](../plans/2026-12-17-fliwright-local-server.md)按可独立验证的场景拆分工作。
+2026-12-17 · 第三版设计稿，待评审。下文定义目标行为。命令、包名、协议和默认值均为提案。配套[迁移与验收计划](../plans/2026-12-17-fliwright-local-server.md)按可独立验证的场景拆分工作。
+
+[RPC v1 契约](2026-12-17-fliwright-local-server-api.md) · [入口迁移矩阵](2026-12-17-fliwright-local-server-migration.md) · [分发与升级](2026-12-17-fliwright-local-server-distribution.md)
+
+三份分项设计分别约束消息字段、客户端切换和安装行为。本文中的时限为设计默认值，原型验证范围以执行计划为准。
 
 **同一执行主机、同一系统用户默认共享一个本地 Server。** CLI、VS Code 和 Studio 经它发现和控制任务。Server 管理谁可以操作哪个项目，独立 Worker 管理一次执行及其资源。关闭窗口仅解除订阅，重启 Server 后可以接回仍存活的 Worker。
 
@@ -50,7 +54,7 @@ flowchart TB
 **本地发现。** 用户私有目录保存服务实例描述和启动锁。Unix 使用权限受限的短路径 Socket，Windows 使用仅当前用户可访问的命名管道。路径由用户和显式运行环境决定，避免工作树、CLI 安装位置或协议主版本各自启动 Server。VS Code Remote 连接工作区执行主机。CI 可以显式选用作业隔离目录，实际设备锁仍按主机上同一资源仲裁。首版仅支持本机传输。
 
 1. 客户端先连接固定入口并握手。失败后竞争排他启动锁，取得锁后重新探测。其余请求等待就绪并有界重试。
-2. 启动器必须来自客户端受信任的安装包。Studio 使用随应用发布的 Node 和服务程序，CLI 与 VS Code 使用各自安装包附带的入口。发现阶段不加载工作区代码。首次启动者决定本次服务程序版本。
+2. 启动器必须来自客户端受信任的安装包。Studio 检测本机 Node.js，用兼容版本启动随应用发布的服务程序，CLI 与 VS Code 使用各自安装包附带的入口。发现阶段不加载工作区代码。启动器按分发规则优先恢复与现存 Worker 匹配的构建。
 3. 持锁者检查旧实例标识、进程存活及端点。仅确定旧实例已经退出时清理残留。连接超时或 PID 单独匹配不足以判断归属。无法确认时返回 `SERVER_UNAVAILABLE` 并保留现场。
 4. 新服务独占绑定，恢复未完成的任务索引，原子发布 `instanceId`、版本和就绪状态。恢复中的会话只允许查询。旧进程退出清理时必须核对实例 ID，避免删除新入口。
 5. `server status` 只探测，`start` 可重复调用。`stop` 先停止接收新任务，检查运行、收尾、恢复中任务和保留会话。有占用则恢复服务并返回 `SERVER_BUSY`。无占用则通知客户端断开并退出。普通断线仅在下一次请求或有订阅需恢复时触发重连。
@@ -99,15 +103,15 @@ flowchart TB
 | `recording.finish` / `artifact.read` | 停止并生成 Flow。按受权工件 ID 分块读取，禁止任意路径读取 |
 | `resources.list` / `map.preview` / `map.apply` | 复用已有领域语义。保留资源 revision、预览确认和拒绝原因 |
 
-以下为同一任务的独立请求示例。例中 ID 为缩写，省略握手和授权响应。CLI 取得自己的句柄后，从快照读取当前代次，接管成功后再提交停止请求。
+以下为同一任务的独立请求示例。例中 ID 为缩写，省略握手和授权响应。原控制端显式释放后代次升为 2。CLI 取得自己的句柄后，从快照读取当前代次，接管成功后再提交停止请求。
 
 ```json
 {"jsonrpc":"2.0","id":"v1","method":"task.start","params":{"projectHandle":"vs-h","sessionId":"s1","kind":"recording","requestKey":"capture-17","input":{"captureScreenshots":true}}}
 {"jsonrpc":"2.0","id":"v1","result":{"taskId":"t1","runId":"r1","state":"running","seq":1,"controlEpoch":1,"allowedActions":["recording.finish","task.cancel"]}}
-{"jsonrpc":"2.0","id":"c1","method":"task.claim","params":{"projectHandle":"cli-h","taskId":"t1","runId":"r1","expectedEpoch":1,"operationId":"take-17"}}
-{"jsonrpc":"2.0","id":"c1","result":{"controlEpoch":2,"state":"running","seq":7}}
-{"jsonrpc":"2.0","id":"c2","method":"recording.finish","params":{"projectHandle":"cli-h","taskId":"t1","runId":"r1","expectedEpoch":2,"operationId":"finish-17"}}
-{"jsonrpc":"2.0","id":"c2","result":{"taskId":"t1","runId":"r1","state":"completed","seq":9,"artifactRef":"flow-17"}}
+{"jsonrpc":"2.0","id":"c1","method":"task.claim","params":{"projectHandle":"cli-h","taskId":"t1","runId":"r1","expectedEpoch":2,"operationId":"take-17"}}
+{"jsonrpc":"2.0","id":"c1","result":{"controlEpoch":3,"state":"running","seq":7}}
+{"jsonrpc":"2.0","id":"c2","method":"recording.finish","params":{"projectHandle":"cli-h","taskId":"t1","runId":"r1","expectedEpoch":3,"operationId":"finish-17"}}
+{"jsonrpc":"2.0","id":"c2","result":{"taskId":"t1","runId":"r1","state":"completed","seq":9,"controlEpoch":3,"allowedActions":[],"artifactRef":"flow-17"}}
 ```
 
 **控制权。** Worker 按任务串行检查和更新控制者。观察者可并行订阅。原控制连接仍在线时，常规接管返回 `CONTROL_BUSY`，由原端释放或经明确授权转移。断线后允许获授权客户端认领。每次转移先持久化递增的 `controlEpoch`，旧请求返回 `STALE_CONTROL`。Server 重启后先与 Worker 建立新控制通道，拒绝旧实例的写请求，再开放认领。短命 CLI 命令可以在一次连接内完成认领和操作。

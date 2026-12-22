@@ -16,7 +16,7 @@ Use to stop long work while retaining the worker for outcome inspection.
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
-- No persistent session required. See usage for finite/session variants.
+- An explicit connection session is required (--session or FLIWRIGHT_SESSION).
 - Requires --session and operationId. Cancellation acknowledgement is not completion; poll session status for its final journal state.
 - Cancellation waits for owned work to settle before later mutations execute. false may mean the operation already completed; inspect its status.
 
@@ -76,6 +76,6 @@ Refresh the installed contract with `fliwright schema session.cancel --json`. Th
 
 ## Related commands
 
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

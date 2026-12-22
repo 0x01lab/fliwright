@@ -11,7 +11,7 @@ Start a persistent TDD runtime inside an existing connection session.
 
 ## When to use
 
-Use after an attach session open and before focus/cycle. A managed session open already starts its runtime.
+Use after an attach session open and before focus/cycle. A new managed launch already starts its runtime. Check tdd status before changing a reused session.
 
 ## Preconditions and behavior
 
@@ -118,7 +118,7 @@ Refresh the installed contract with `fliwright schema tdd.start --json`. That co
 
 ## Related commands
 
-- [session open](./command-session.open.md) — Create a reusable local worker connected to an attached or managed Flutter app.
+- [session open](./command-session.open.md) — Reuse a project session or connect a Flutter app.
 - [tdd focus](./command-tdd.focus.md) — Select the file and optional test name for persistent TDD cycles.
 - [tdd status](./command-tdd.status.md) — Read TDD status from a live session or the saved local status file.
 - [tdd stop](./command-tdd.stop.md) — Stop the persistent TDD runtime while leaving the connection worker available.

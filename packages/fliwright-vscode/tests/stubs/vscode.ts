@@ -155,6 +155,7 @@ export const __webviewPanels: Array<{
 }> = [];
 
 export const workspace = {
+  registerTextDocumentContentProvider() { return { dispose() {} }; },
   isTrusted: true,
   onDidGrantWorkspaceTrust(_listener: () => void) { return { dispose() {} }; },
   createFileSystemWatcher(_pattern: unknown) {
@@ -236,6 +237,7 @@ export const workspace = {
 };
 
 export const window = {
+  registerWebviewViewProvider() { return { dispose() {} }; },
   createInputBox() {
     const change = new EventEmitter<string>();
     const accept = new EventEmitter<void>();
@@ -312,7 +314,7 @@ export const window = {
     showQuickPickResultProvider ? showQuickPickResultProvider(items, options) : (options?.canPickMany ? items : items[0])
   ),
   showSaveDialog: async () => showSaveDialogResult,
-  withProgress: async (_options: unknown, task: () => Promise<unknown>) => task(),
+  withProgress: async (_options: unknown, task: (progress: { report(value: unknown): void }) => Promise<unknown>) => task({ report() {} }),
 };
 
 export const commands = {

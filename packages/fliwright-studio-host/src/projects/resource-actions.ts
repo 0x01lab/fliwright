@@ -1,13 +1,12 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { SharedRecording, sharedOperation, sharedProfile } from '@fliwright/cli/run';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
-import { buildFlowFromRecording, EndpointLeaseManager, FliwrightDriver, mockRuleController,
-  normalizeMockEndpointConfig, normalizeVmServiceUrl, resolveFliwrightRuntimeRoot, toProjectFlowDocument,
+import { EndpointLeaseManager,
+  normalizeMockEndpointConfig, normalizeVmServiceUrl, resolveFliwrightRuntimeRoot,
   type EndpointLease } from '@fliwright/core';
-import { analyzeFormCapability, fillFormCapability } from '@fliwright/cli/capabilities/form';
 import { ProjectResources, ResourceError } from './resources.js';
 
 // Resolve the installed CLI next to its public entry, never the project's executable or a shell string.
@@ -16,8 +15,7 @@ const tools = { ...process.env, FLIWRIGHT_SESSION: '', PATH: `${process.env.PATH
 const leases = new EndpointLeaseManager();
 
 export async function inventory(cwd: string, signal: AbortSignal) {
-  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'devices', 'list', '--json'], { cwd, env: tools, signal });
-  return JSON.parse(stdout).data;
+  return sharedOperation('devices.list', {}, { cwd, signal, requestId: randomUUID() });
 }
 
 interface Operation { id: string; state: string; output: string }
@@ -26,13 +24,13 @@ type Params = Record<string, unknown>;
 export class ResourceActions {
   private operation?: Operation;
   private child?: ChildProcess;
-  private capture?: { driver: FliwrightDriver; lease: EndpointLease; directory: string };
+  private capture?: SharedRecording;
   private closed = false;
 
   close() {
     this.closed = true;
     this.cancel();
-    if (this.capture) void this.stopRecording().catch(() => {});
+    this.capture?.close();
   }
 
   private cancel() {
@@ -67,18 +65,19 @@ export class ResourceActions {
     return operation;
   }
 
-  private async stopRecording() {
+  private async stopRecording(cwd: string) {
     const capture = this.capture;
     if (!capture) throw new ResourceError('not-recording');
     this.capture = undefined;
-    const { driver, lease, directory } = capture;
     try {
-      const result = await lease.run(() => driver.recorder.stop());
-      const flow = buildFlowFromRecording({ frames: result.frames, operations: result.operations, testName: 'Studio recording' });
+      const result = await capture.stop();
+      const directory = join(resolveFliwrightRuntimeRoot({ projectRoot: cwd }), 'studio', result.taskId);
       const artifact = join(directory, 'recording.flow.json');
-      await writeFile(artifact, JSON.stringify(toProjectFlowDocument(flow, directory), null, 2));
-      return { message: `${result.status} · ${result.operations.length} operations`, artifact };
-    } finally { await driver.dispose().finally(() => lease.release()); }
+      const bytes = await capture.flow();
+      await mkdir(directory, { recursive: true });
+      await writeFile(artifact, bytes);
+      return { message: `${result.state} · ${result.operationCount} operations`, artifact, artifactRef: result.artifactRef };
+    } finally { capture.close(); }
   }
 
   async perform(cwd: string, params: Params, resources: ProjectResources) {
@@ -88,7 +87,7 @@ export class ResourceActions {
       if (action === 'cancel') this.cancel();
       return this.operation;
     }
-    if (action === 'stopRecording') return this.stopRecording();
+    if (action === 'stopRecording') return this.stopRecording(cwd);
     if (this.child || this.capture || this.closed) throw new ResourceError('resource-busy');
     const file = typeof path === 'string' && typeof revision === 'string' ? await resources.document(cwd, path, revision) : undefined;
     const endpoint = typeof params.vmUrl === 'string' && params.vmUrl ? normalizeVmServiceUrl(params.vmUrl) : undefined;
@@ -105,70 +104,56 @@ export class ResourceActions {
       return this.run(cwd, file.path, direct, input, lease);
     }
     if (!endpoint) throw new ResourceError('vm-url-required');
-    const lease = await leases.acquire(endpoint, { signal: AbortSignal.timeout(3000) });
-    const driver = new FliwrightDriver({ projectRoot: cwd });
-    const directory = join(resolveFliwrightRuntimeRoot({ projectRoot: cwd }), 'studio', randomUUID());
-    try {
-      return await lease.run(async () => {
-        await driver.connect(endpoint);
-        if (this.closed) throw new ResourceError('resource-busy');
-        if (action === 'probe') return { message: `Connected · ${driver.sdkVersion ?? 'Flutter'} · Bridge ${driver.bridgeProtocolVersion ?? 'unknown'}` };
-        if (action === 'record') {
-          await mkdir(directory, { recursive: true });
-          await driver.recorder.start({ artifactDirectory: directory, captureScreenshots: true });
-          if (this.closed) { await driver.recorder.stop(); throw new ResourceError('resource-busy'); }
-          this.capture = { driver, lease, directory };
-          return { message: 'Recording' };
-        }
-        if (action === 'screenshot' || action === 'longScreenshot') {
-          const image = await driver.page.screenshot({ fullPage: action === 'longScreenshot' });
-          await mkdir(directory, { recursive: true });
-          const artifact = join(directory, 'capture.png');
-          await writeFile(artifact, image);
-          return { message: 'Screenshot captured', artifact };
-        }
-        if (file?.kind === 'http') {
-          const { endpoint, method, rules } = normalizeMockEndpointConfig(JSON.parse(file.source));
-          const rule = rules[index];
-          const active = async () => (await mockRuleController.listFlutterRoutes(driver.mock))
-            .find(route => route.path === endpoint && route.method?.toUpperCase() === method.toUpperCase());
-          if (action === 'apply' && rule) await mockRuleController.applyFlutterRule(driver.mock, endpoint, method, rule);
-          else if (action === 'remove' && rule) {
-            if (mockRuleController.parseRouteId((await active())?.id)?.ruleName !== rule.name) throw new ResourceError('rule-not-active');
-            await mockRuleController.removeFlutterRule(driver.mock, endpoint, method);
-          } else if (action !== 'routes') throw new ResourceError('select-rule');
-          const current = await active();
-          const name = mockRuleController.parseRouteId(current?.id)?.ruleName;
-          return { message: current ? `Active · ${name ?? 'external route'}` : 'No active rule' };
-        }
-        if (file?.kind === 'form') {
-          const options = { rulesFile: resolve(cwd, file.path), requireRuleMatch: true };
-          if (action === 'analyze') {
-            const result = await analyzeFormCapability(driver, options);
-            return { message: result.fields.map(field => `${field.selector} · ${field.semanticType}`).join('\n') || 'No fields found' };
-          }
-          if (action === 'fill') {
-            const result = await fillFormCapability(driver, options);
-            return { message: `Filled ${result.filled} · Skipped ${result.skipped} · Errors ${result.errors.length}` };
-          }
-        }
-        if (file?.kind === 'ws') {
-          const profile = JSON.parse(file.source);
-          const ws = driver.websocketMock;
-          if (!await ws.isSupported()) throw new ResourceError('websocket-unavailable');
-          if (action === 'apply') await ws.setRules(profile.rules);
-          else if (action === 'remove') await ws.clearRules();
-          else if (action === 'calls') return { message: (await ws.getCalls()).slice(-50).map(c => `${c.direction} · ${c.connection} · ${c.channel ?? ''}`).join('\n') || 'No calls' };
-          else if (action === 'push' && profile.pushes?.[index]) {
-            const result = await ws.push(profile.pushes[index]);
-            return { message: `Delivered to ${result.deliveredSessions} sessions` };
-          } else throw new ResourceError('select-push');
-          return { message: action === 'apply' ? 'Profile applied' : 'Rules cleared' };
-        }
-        throw new ResourceError('invalid-operation');
-      });
-    } finally {
-      if (!this.capture) await driver.dispose().finally(() => lease.release());
+    if (action === 'record') {
+      const capture = await SharedRecording.open(cwd, { vmUrl: endpoint, testName: 'Studio recording' });
+      if (this.closed) { capture.close(); throw new ResourceError('resource-busy'); }
+      this.capture = capture;
+      return { message: 'Recording', taskId: capture.task.taskId };
     }
+    const context = { cwd, signal: AbortSignal.timeout(90000), requestId: randomUUID() };
+    if (action === 'probe') {
+      const status = await sharedOperation('app.status', { vmUrl: endpoint }, context);
+      return { message: `Connected · ${status.dartSdkVersion ?? 'Flutter'}` };
+    }
+    if (action === 'screenshot' || action === 'longScreenshot') {
+      const image = await sharedOperation('app.screenshot', { vmUrl: endpoint, fullPage: action === 'longScreenshot' }, context);
+      return { message: 'Screenshot captured', artifact: String(image.path) };
+    }
+    if (!file || this.closed) throw new ResourceError('invalid-operation');
+    const ref = { path: file.path, revision: file.revision };
+    if (file.kind === 'http') {
+      const rule = normalizeMockEndpointConfig(JSON.parse(file.source)).rules[index];
+      if (action !== 'routes' && (!rule || (action !== 'apply' && action !== 'remove'))) throw new ResourceError('select-rule');
+      const method = action === 'routes' ? 'mock.routes' : action === 'apply' ? 'mock.applyProfile' : 'mock.remove';
+      const current = await sharedProfile<{ activeRoutes: unknown[]; ruleName?: string }>(cwd, endpoint, method,
+        action === 'routes' ? ref : { ...ref, ruleName: rule.name });
+      return { message: current.activeRoutes.length ? `Active · ${current.ruleName ?? 'external route'}` : 'No active rule' };
+    }
+    if (file.kind === 'form') {
+      if (action === 'analyze') {
+        const result = await sharedProfile<{ fields: { selector: string; semanticType: string }[] }>(cwd, endpoint, 'form.analyze', ref);
+        return { message: result.fields.map(field => `${field.selector} · ${field.semanticType}`).join('\n') || 'No fields found' };
+      }
+      if (action === 'fill') {
+        const result = await sharedProfile<{ filled: number; skipped: number; errors: unknown[] }>(cwd, endpoint, 'form.fill', ref);
+        return { message: `Filled ${result.filled} · Skipped ${result.skipped} · Errors ${result.errors.length}` };
+      }
+    }
+    if (file.kind === 'ws') {
+      if (action === 'calls') {
+        type Call = { direction: string; connection: string; channel?: string };
+        const { items } = await sharedProfile<{ items: Call[] }>(cwd, endpoint, 'ws.calls', { limit: 200 });
+        return { message: items.slice(-50).map(c => `${c.direction} · ${c.connection} · ${c.channel ?? ''}`).join('\n') || 'No calls' };
+      }
+      if (action === 'push' && index >= 0) {
+        const result = await sharedProfile<{ deliveredSessions: number }>(cwd, endpoint, 'ws.push', { ...ref, index });
+        return { message: `Delivered to ${result.deliveredSessions} sessions` };
+      }
+      if (action === 'apply') await sharedProfile(cwd, endpoint, 'ws.apply', ref);
+      else if (action === 'remove') await sharedProfile(cwd, endpoint, 'ws.clear', {});
+      else throw new ResourceError('select-push');
+      return { message: action === 'apply' ? 'Profile applied' : 'Rules cleared' };
+    }
+    throw new ResourceError('invalid-operation');
   }
 }

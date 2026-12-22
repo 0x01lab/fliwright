@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTabBar;
 
 import '../bridge.dart';
 
@@ -55,8 +56,15 @@ class ScreenshotExtension {
     // Viewport screenshots always capture the composited Flutter view. This
     // avoids accidentally snapshotting a nested repaint boundary from an older
     // route in the stack or a partial subtree.
+    final navigation =
+        params['includeNavigation'] == 'true' && !params.containsKey('rect')
+            ? _visibleNavigation(root)
+            : null;
     var result = await _captureSafely(() => _captureRenderView(pixelRatio));
 
+    if (navigation != null && result['success'] == true) {
+      result['navigation'] = navigation;
+    }
     // Optional rect crop.
     final rectJson = params['rect'];
     if (rectJson != null && rectJson.isNotEmpty && result['success'] == true) {
@@ -64,6 +72,46 @@ class ScreenshotExtension {
     }
 
     return result;
+  }
+
+  // Ignore inactive routes, offstage branches and bars behind overlays. A
+  // covered destination must not turn an authentication screen into a tab.
+  static Map<String, int>? _visibleNavigation(Element root) {
+    Map<String, int>? result;
+    var ambiguous = false;
+    void visit(Element element) {
+      final widget = element.widget;
+      if (ambiguous || (widget is Offstage && widget.offstage)) return;
+      final selection = switch (widget) {
+        NavigationBar bar => (bar.selectedIndex, bar.destinations.length),
+        BottomNavigationBar bar => (bar.currentIndex, bar.items.length),
+        CupertinoTabBar bar => (bar.currentIndex, bar.items.length),
+        NavigationRail rail => (rail.selectedIndex, rail.destinations.length),
+        _ => null,
+      };
+      if (selection == null) {
+        element.visitChildren(visit);
+        return;
+      }
+      final (index, count) = selection;
+      final box = element.findRenderObject();
+      if (index == null ||
+          count < 2 ||
+          box is! RenderBox ||
+          !box.attached ||
+          !box.hasSize ||
+          box.size.isEmpty) return;
+      final point = box.localToGlobal(box.size.center(Offset.zero));
+      final hits = HitTestResult();
+      WidgetsBinding.instance
+          .hitTestInView(hits, point, View.of(element).viewId);
+      if (!hits.path.any((hit) => identical(hit.target, box))) return;
+      ambiguous = result != null;
+      result = {'index': index, 'count': count};
+    }
+
+    visit(root);
+    return ambiguous ? null : result;
   }
 
   /// Captures the composited root [RenderView] layer.
@@ -74,12 +122,27 @@ class ScreenshotExtension {
   static Future<Map<String, dynamic>> _captureRenderView(
     double pixelRatio,
   ) async {
+    final size = _currentViewportSize()!;
+    final view = RendererBinding.instance.renderViews
+        .firstWhere(
+          (view) => view.size.width > 0 && view.size.height > 0,
+        )
+        .flutterView;
+    final dispatcher = view.platformDispatcher;
+    final padding = view.viewPadding;
+    final environment = {
+      'devicePixelRatio': view.devicePixelRatio,
+      'locale': dispatcher.locale.toLanguageTag(),
+      'brightness': dispatcher.platformBrightness.name,
+      'textScale': dispatcher.textScaleFactor,
+      'safeArea': [padding.left, padding.top, padding.right, padding.bottom],
+    };
     final image = await _captureRenderViewImage(pixelRatio);
     try {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) throw StateError('Failed to encode screenshot');
-      final size = _currentViewportSize()!;
       return {
+        'environment': environment,
         'success': true,
         'format': 'png',
         'screenshot': base64Encode(bytes.buffer.asUint8List()),

@@ -7,18 +7,18 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright session status
 
-Read worker state or the journal entry of one operation.
+Read session state or one operation journal entry.
 
 ## When to use
 
-Use for live monitoring and recovery after a lost command response.
+Monitor live work and recover after a lost response.
 
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
-- No persistent session required. See usage for finite/session variants.
-- Requires --session or FLIWRIGHT_SESSION. operationId is the envelope operationId from a routed command.
-- Status can be queried during long work. Do not retry uncertain mutations until their recorded outcome is understood. Missing journal data does not prove the mutation never ran.
+- An explicit connection session is required (--session or FLIWRIGHT_SESSION).
+- For a journaled operation use the envelope operationId. Task IDs and artifact run IDs serve different purposes.
+- Status can be queried during long work. Missing journal data does not prove a mutation never ran. Inspect task, app and artifact evidence before retrying.
 
 ## Input
 
@@ -32,7 +32,7 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
 
-### Inspect worker state
+### Inspect current session
 
 ```sh
 fliwright session status --session "$SESSION_ID" --json
@@ -50,8 +50,8 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| worker | Without operationId: sessionId/pid/generation/connected/endpoint/tdd/operations. |
-| operation | With operationId: queued/running/succeeded/failed/cancelled journal state and available data/error. |
+| session | Without operationId, inspect sessionId, generation, connected, state, leaseScope, activeTaskIds and operations. Use tdd status for the runtime snapshot. |
+| operation | With operationId, inspect queued/running/succeeded/failed/cancelled state and available data/error. |
 
 ## Effects and failure handling
 
@@ -80,6 +80,7 @@ Refresh the installed contract with `fliwright schema session.status --json`. Th
 ## Related commands
 
 - [session cancel](./command-session.cancel.md) — Request cancellation of one active or queued session operation.
-- [session reconnect](./command-session.reconnect.md) — Refresh the host’s app connection after queued work settles.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session reconnect](./command-session.reconnect.md) — Refresh the session’s app connection after queued work settles.
+- [tdd status](./command-tdd.status.md) — Read TDD status from a live session or the saved local status file.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

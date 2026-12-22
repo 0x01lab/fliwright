@@ -15,7 +15,7 @@ Use for manual exploration with a deterministic environment.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Requires a declared scenario and the bridge capabilities used by its layers. Authenticated business baselines use app-owned auth.seedLoggedIn.
 - Source-qualified Mock layers combine shared and Item-local JSON selections and require replace: true for an inherited method/path replacement. They are validated together and applied once, replacing all App Mock routes including editor rules, clearing calls and the old catalog. Only selected endpoints activate; unmatched requests are denied unless explicitly allowed. Flutter application must succeed without fallback.

@@ -15,14 +15,14 @@ Use when a human demonstrates a workflow. Prefer --duration for bounded automati
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - --duration is seconds. Without it, recording waits for an interrupt; first SIGINT stops and flushes, second cancels.
 - mode defaults to script; omitted output selects a default generated target under the configured scripts/tests directory. --output overrides that target, but draft readiness blocks publishing.
 - --scenario identifies the generation/replay baseline; recording does not apply it before capture. Prepare current app state before demonstrating the workflow. Test-mode readiness needs confirmed assertions and a deterministic scenario.
 - --flow-output saves the flow independently. Use --verify true for replay evidence and inspect readiness/issues even with exit 0.
 - Dart output requires a package URI entrypoint, e.g. package:my_app/main_fliwright.dart, compatible with integration_test. Executable verification uses --dart-verification. TypeScript and Dart readiness requirements differ.
-- --session does not route recording through the host. Recordings own their connection/lease and release it before verification replay.
+- Use --session to record on a shared session. Without it the server can reuse a matching session or attach to the app. For a detached recording with a known task ID, see recording finish.
 
 ## Input
 
@@ -48,6 +48,12 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 ## Examples
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
+
+### Record on an existing session
+
+```sh
+fliwright record --duration '15' --session "$SESSION_ID" --json
+```
 
 ### Capture a bounded TypeScript test candidate
 
@@ -149,6 +155,8 @@ Refresh the installed contract with `fliwright schema record --json`. That comma
 
 ## Related commands
 
+- [session list](./command-session.list.md) — List sessions for the current project.
+- [recording finish](./command-recording.finish.md) — Finish a shared recording and publish its Flow.
 - [scenario list](./command-scenario.list.md) — List named scenarios declared in project configuration.
 - [flow get](./command-flow.get.md) — Read one complete flow document.
 - [run](./command-run.md) — Run selected Vitest automation tests and save canonical run evidence.

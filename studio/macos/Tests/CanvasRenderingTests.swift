@@ -142,13 +142,15 @@ final class CanvasRenderingTests: XCTestCase {
             _ = try complete(renderer.render(to: output, layout: layout, camera: camera, selection: selection))
             return renderer.edgeTileCount
         }
-        XCTAssertEqual(try tiles(0.72), 6) // Three segments, two arcs and a direction marker.
-        XCTAssertEqual(try tiles(0.20), 4)
-        XCTAssertEqual(try tiles(0.10), 3)
-        XCTAssertEqual(try tiles(0.10, selected: true), 4)
-        let corner = try XCTUnwrap(layout.edges["ab"]?.points[1])
-        XCTAssertEqual(layout.hit(corner, tolerance: 0.1, zoom: 0.10).ids, ["ab"])
-        XCTAssertEqual(layout.hit(corner, tolerance: 0.1, zoom: 0.72).kind, .none)
+        let points = try XCTUnwrap(layout.edges["ab"]).points
+        XCTAssertEqual(try tiles(0.72), points.count)
+        XCTAssertEqual(try tiles(0.20), points.count)
+        XCTAssertEqual(try tiles(0.10), points.count - 1)
+        XCTAssertEqual(try tiles(0.10, selected: true), points.count)
+        let midpoint = CGPoint(x: 259.5, y: 480)
+        XCTAssertEqual(layout.hit(midpoint, tolerance: 0.1, zoom: 0.10).ids, ["ab"])
+        XCTAssertEqual(layout.hit(midpoint, tolerance: 0.1, zoom: 0.72).ids, ["ab"])
+        XCTAssertEqual(layout.hit(CGPoint(x: 261, y: 210), tolerance: 1).kind, .none)
     }
 
     func testTextureLODRevalidatesContentAndCaptureAcrossRevisions() throws {
@@ -269,8 +271,9 @@ final class CanvasRenderingTests: XCTestCase {
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         func workspace(_ mode: LivePresentation) -> some View {
-            LiveWorkspace(runtime: runtime, presentation: .constant(mode)) {
-                ProjectWindow(shell: shell)
+            LiveWorkspace(runtime: runtime, browser: runtime.browser, presentation: .constant(mode)) {
+                MapWorkspace(shell: shell, runtime: runtime)
+                    .background(CanvasWindowStyle())
             }
         }
         let host = NSHostingView(rootView: workspace(.hidden))
@@ -292,6 +295,8 @@ final class CanvasRenderingTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(600))
             }
             XCTAssertEqual(shell.request, request)
+            XCTAssertTrue(window.titlebarAppearsTransparent)
+            XCTAssertEqual(window.titlebarSeparatorStyle, .none)
         }
         try await show(.side, "07-live-side")
         let sideWidth = canvas.bounds.width
@@ -309,15 +314,23 @@ final class CanvasRenderingTests: XCTestCase {
         try await show(.hidden, "10-live-closed")
         XCTAssertEqual(canvas.bounds.width, initial)
         XCTAssertEqual(shell.anchor?.id, "product")
+
+        window.setContentSize(CGSize(width: 850, height: 650))
+        try await show(.side, "11-narrow")
+        let compactSize = canvas.bounds.size
+        shell.showInspector()
+        try await show(.side, "12-narrow-details")
+        XCTAssertEqual(canvas.bounds.width, compactSize.width)
+        XCTAssertLessThan(canvas.bounds.height, compactSize.height)
+        XCTAssertGreaterThan(canvas.bounds.height, 180)
+        XCTAssertEqual(shell.anchor?.id, "product")
     }
 
     func testProjectWindowWalkthrough() async throws {
         let map = try OfflineMap.load()
         let canvas = try MetalCanvas(assets: .offline())
         let info = ProjectInfo(name: "Exio App", branch: "main")
-        let shell = ProjectShell(project: info, source: map, canvas: canvas,
-                                 devices: ["iPhone 16 Pro", "Pixel 9"], actions: MapAction.offline)
-        shell.device = shell.devices.first
+        let shell = ProjectShell(project: info, source: map, canvas: canvas, actions: MapAction.offline)
         let capture = ProcessInfo.processInfo.environment["STUDIO_CAPTURE"]
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1586, height: 992),
                               styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
@@ -342,12 +355,12 @@ final class CanvasRenderingTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(950))
             }
         }
-        func click(_ point: CGPoint) throws {
+        func click(_ point: CGPoint, count: Int = 1) throws {
             XCTAssertTrue(window.contentView?.hitTest(canvas.convert(point, to: nil)) === canvas)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil),
                     modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                    context: nil, eventNumber: 1, clickCount: count, pressure: 1))
                 if type == .leftMouseDown { canvas.mouseDown(with: event) }
                 else { canvas.mouseUp(with: event) }
             }
@@ -379,12 +392,23 @@ final class CanvasRenderingTests: XCTestCase {
         XCTAssertNotEqual(shell.viewport, browsing, "A map drag continues across the toolbar")
         shell.fitMap()
 
-        // Counts share a texture across pages with the same outgoing degree.
-        let expected = map.snapshot.surfaces.count * 3 + Set(scene.nodes.values.map(\.outgoing)).count
+        // Browsing needs only the preview and full screenshot for each page.
+        let expected = map.snapshot.surfaces.count * 2
         for _ in 0..<200 where canvas.renderer.textures.count < expected {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(canvas.renderer.textures.count, expected)
+        let search = try XCTUnwrap(scene.nodes["search"]).frame.applying(canvas.camera.transform)
+        let point = canvas.convert(CGPoint(x: search.midX, y: search.midY), to: nil)
+        let move = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 1, clickCount: 0, pressure: 0))
+        canvas.mouseMoved(with: move)
+        XCTAssertEqual(canvas.hoveredID, "search")
+        XCTAssertEqual(shell.selection.kind, .none)
+        XCTAssertNil(canvas.selectedRoute)
+        canvas.mouseExited(with: move)
+        XCTAssertNil(canvas.hoveredID)
         for (index, id) in ["search", "product", "cart", "product"].enumerated() {
             let frame = try XCTUnwrap(scene.nodes[id]).frame.applying(canvas.camera.transform)
             try click(CGPoint(x: frame.midX, y: frame.midY))
@@ -397,6 +421,18 @@ final class CanvasRenderingTests: XCTestCase {
         }
         XCTAssertEqual(shell.details?.incoming.map(\.fromId), ["search", "saved"])
         XCTAssertEqual(shell.details?.outgoing.map(\.toId), ["cart"])
+        XCTAssertEqual(canvas.selectedRoute, "/product/:id")
+        let product = try XCTUnwrap(shell.anchor).rect
+        try click(CGPoint(x: product.midX, y: product.midY), count: 2)
+        try await settle("05-details")
+        XCTAssertLessThan(canvas.bounds.width, canvasFrame.width, "Details must have their own space beside the map")
+        XCTAssertEqual(shell.selectedPage?.id, "product")
+        shell.escape()
+        try await settle("05-closed")
+        XCTAssertEqual(canvas.bounds.size, canvasFrame.size)
+        XCTAssertEqual(shell.selectedPage?.id, "product", "Closing details keeps the selection")
+        let rightOfPage = CGPoint(x: product.maxX + 32, y: product.midY)
+        XCTAssertTrue(host.hitTest(canvas.convert(rightOfPage, to: nil)) === canvas)
         let blank = CGPoint(x: canvas.bounds.midX, y: 90)
         XCTAssertEqual(scene.hit(canvas.camera.world(blank), tolerance: 10).kind, .none)
         try click(blank)
@@ -422,6 +458,112 @@ final class CanvasRenderingTests: XCTestCase {
         return (buffer.gpuEndTime - buffer.gpuStartTime) * 1000
     }
 
+    func testFollowAgentMakesTargetReadableOnLargeMap() async throws {
+        let pages = (0..<131).map { MapSurface(id: "p\($0)", title: "Page \($0)", widgets: [], exploring: $0 == 0) }
+        let map = MapSnapshot(projectId: "large", revision: 1, surfaces: pages, transitions: [])
+        let canvas = try MetalCanvas(assets: .project())
+        canvas.frame = CGRect(x: 0, y: 0, width: 960, height: 640)
+        canvas.layout()
+        let shell = ProjectShell(project: ProjectInfo(name: "Example", branch: "main"),
+                                 source: ProjectMap(snapshot: map, changes: []), canvas: canvas)
+        for _ in 0..<200 where canvas.scene == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let page = try XCTUnwrap(canvas.scene?.nodes["p0"])
+        XCTAssertLessThan(page.frame.applying(canvas.camera.transform).width, 32)
+        shell.toggleFollow()
+        let frame = page.frame.applying(canvas.camera.transform)
+        XCTAssertGreaterThan(frame.width, 140)
+        XCTAssertEqual(frame.midX, canvas.bounds.midX, accuracy: 1)
+        XCTAssertTrue(canvas.bounds.contains(page.bounds.applying(canvas.camera.transform)))
+    }
+
+    func testOverviewDistinguishesVisitedPages() throws {
+        let renderer = try CanvasRenderer(assets: .offline())
+        let size = CGSize(width: 400, height: 300)
+        func pixels(_ ref: String?) throws -> Data {
+            let map = MapSnapshot(projectId: "large", revision: 1,
+                surfaces: [MapSurface(id: "home", title: "Home", thumbnailRef: ref, widgets: [])], transitions: [])
+            let scene = CanvasLayout(map)
+            var camera = CanvasCamera(size: size)
+            camera.fit(scene.bounds, maximumZoom: 0.11)
+            let output = try target(renderer, size: size)
+            _ = try complete(renderer.render(to: output, layout: scene, camera: camera, selection: map.selection(.none), light: true))
+            var bytes = [UInt8](repeating: 0, count: output.width * output.height * 4)
+            output.getBytes(&bytes, bytesPerRow: output.width * 4, from: MTLRegionMake2D(0, 0, output.width, output.height), mipmapLevel: 0)
+            return Data(bytes)
+        }
+        XCTAssertNotEqual(try pixels(nil), try pixels("StoreCatalog"))
+    }
+
+    func testLiveMapRendering() throws {
+        let renderer = try CanvasRenderer(assets: .project())
+        func frame(_ exploring: Bool, _ widgets: [String], _ status: MapTransition.Status?) throws -> Data {
+            let map = MapSnapshot(projectId: "sample", revision: 1,
+                surfaces: [MapSurface(id: "/home", title: "Home", widgets: widgets, exploring: exploring),
+                           MapSurface(id: "/wallet", title: "Wallet", widgets: [])],
+                transitions: [MapTransition(id: "edge", fromId: "/home", toId: "/wallet", status: status)])
+            let scene = CanvasLayout(map)
+            var camera = CanvasCamera(size: CGSize(width: 800, height: 640))
+            camera.fit(scene.bounds, maximumZoom: 1)
+            let output = try target(renderer, size: camera.size)
+            _ = try complete(renderer.render(to: output, layout: scene, camera: camera, selection: map.selection(.none), light: true))
+            var bitmap = [UInt8](repeating: 0, count: output.width * output.height * 4)
+            output.getBytes(&bitmap, bytesPerRow: output.width * 4, from: MTLRegionMake2D(0, 0, output.width, output.height), mipmapLevel: 0)
+            if exploring, let folder = ProcessInfo.processInfo.environment["STUDIO_CAPTURE"] {
+                let context = try XCTUnwrap(CGContext(data: nil, width: output.width, height: output.height, bitsPerComponent: 8,
+                    bytesPerRow: output.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue))
+                context.data?.copyMemory(from: bitmap, byteCount: bitmap.count)
+                let image = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+                try image.representation(using: .png, properties: [:])?.write(to: URL(filePath: folder).appending(path: "LiveMap.png"))
+            }
+            return Data(bitmap)
+        }
+        let widgets = ["AppBar", "ListView", "TextButton"]
+        let initial = try frame(false, widgets, .candidate)
+        XCTAssertNotEqual(initial, try frame(false, [], .candidate))
+        XCTAssertNotEqual(initial, try frame(false, widgets, nil))
+        XCTAssertNotEqual(initial, try frame(true, widgets, .candidate))
+    }
+
+    func testLabelsOnlyDrawAboveTheHoveredAndSelectedScreens() throws {
+        let map = try OfflineMap.load().snapshot
+        let renderer = try CanvasRenderer(assets: .offline())
+        let scene = CanvasLayout(map)
+        var camera = CanvasCamera(size: CGSize(width: 1358, height: 946))
+        camera.fit(scene.bounds)
+        let output = try target(renderer, size: camera.size)
+        func render(_ selection: SelectionIntent, hover: String? = nil, route: String? = nil) throws -> [UInt8] {
+            _ = try complete(renderer.render(to: output, layout: scene, camera: camera, selection: selection,
+                                             hoveredID: hover, selectedRoute: route, light: true))
+            var data = [UInt8](repeating: 0, count: output.width * output.height * 4)
+            output.getBytes(&data, bytesPerRow: output.width * 4, from: MTLRegionMake2D(0, 0, output.width, output.height), mipmapLevel: 0)
+            return data
+        }
+        func above(_ id: String, _ data: [UInt8]) throws -> ArraySlice<UInt8> {
+            let screen = try XCTUnwrap(scene.nodes[id]).frame.applying(camera.transform)
+            let start = (Int(screen.minY) - 24) * output.width * 4
+            return data[start..<(start + 12 * output.width * 4)]
+        }
+        let browse = try render(map.selection(.none))
+        let hover = try render(map.selection(.none), hover: "search", route: "/product/:id")
+        XCTAssertNotEqual(try above("search", browse), try above("search", hover))
+        XCTAssertEqual(try above("product", browse), try above("product", hover))
+        let selected = map.selection(.surface, ids: ["product"])
+        let title = try render(selected, hover: "search")
+        let details = try render(selected, hover: "search", route: "/product/:id")
+        XCTAssertNotEqual(try above("product", title), try above("product", details))
+        XCTAssertEqual(try above("search", title), try above("search", details))
+        if let folder = ProcessInfo.processInfo.environment["STUDIO_CAPTURE"] {
+            let format = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            let context = try XCTUnwrap(CGContext(data: nil, width: output.width, height: output.height,
+                    bitsPerComponent: 8, bytesPerRow: output.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: format))
+            context.data?.copyMemory(from: details, byteCount: details.count)
+            let image = NSBitmapImageRep(cgImage: try XCTUnwrap(context.makeImage()))
+            let png = try XCTUnwrap(image.representation(using: .png, properties: [:]))
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("PageLabels.png"))
+        }
+    }
+
     func testMetalGolden() throws {
         let assets = try CanvasAssets.offline()
         let renderer = try CanvasRenderer(assets: assets)
@@ -432,7 +574,7 @@ final class CanvasRenderingTests: XCTestCase {
         let output = try target(renderer, size: camera.size)
         _ = try complete(renderer.render(to: output, layout: scene, camera: camera, selection: map.selection(.none)))
         XCTAssertEqual(renderer.drawCalls, 1)
-        XCTAssertEqual(renderer.textures.count, 19)
+        XCTAssertEqual(renderer.textures.count, map.surfaces.count)
         let count = output.width * output.height * 4
         var actual = [UInt8](repeating: 0, count: count)
         output.getBytes(&actual, bytesPerRow: output.width * 4, from: MTLRegionMake2D(0, 0, output.width, output.height), mipmapLevel: 0)
@@ -471,7 +613,7 @@ final class CanvasRenderingTests: XCTestCase {
         let output = try target(renderer, size: camera.size)
         _ = try complete(renderer.render(to: output, layout: scene, camera: camera,
                                          selection: map.selection(.surface, ids: [missing.id])))
-        XCTAssertEqual(renderer.textures.count, 3)
+        XCTAssertEqual(renderer.textures.count, 2)
         let empty = MapSnapshot(projectId: "empty", revision: 1, surfaces: [], transitions: [])
         _ = try complete(renderer.render(to: output, layout: CanvasLayout(empty), camera: camera,
                                          selection: empty.selection(.none)))
@@ -715,8 +857,10 @@ final class CanvasRenderingTests: XCTestCase {
         let edges = (1..<pages.count).map { MapTransition(id: "edge-\($0)", fromId: pages[$0 - 1].id, toId: pages[$0].id) }
         let graph = MapSnapshot(projectId: "large", revision: 1, surfaces: pages, transitions: edges)
         let scene = await Task.detached { CanvasLayout(graph) }.value
+        let node = try XCTUnwrap(scene.nodes["page-528"])
+        let center = CGPoint(x: node.frame.midX, y: node.frame.midY)
         var camera = CanvasCamera(size: CGSize(width: 1358, height: 946),
-                                  viewport: Viewport(center: CGPoint(x: 5460, y: 9250), zoom: 0.72))
+                                  viewport: Viewport(center: center, zoom: 0.72))
         let output = try target(renderer, size: camera.size)
         let pointer = CGPoint(x: camera.bounds.midX, y: camera.bounds.midY)
         var gpu: [Double] = []
@@ -735,8 +879,6 @@ final class CanvasRenderingTests: XCTestCase {
             }
             XCTAssertLessThan(renderer.visibleCount, 100)
             XCTAssertLessThanOrEqual(renderer.drawCalls, 3)
-            let node = try XCTUnwrap(scene.nodes["page-528"])
-            let center = CGPoint(x: node.frame.midX, y: node.frame.midY)
             let projected = center.applying(camera.transform)
             let point = camera.world(CGPoint(x: (projected.x * 2).rounded() / 2, y: (projected.y * 2).rounded() / 2))
             XCTAssertEqual(scene.hit(point, tolerance: 6).ids, [node.page.id])
@@ -745,7 +887,7 @@ final class CanvasRenderingTests: XCTestCase {
         }
         XCTAssertLessThan(maxError, 0.36)
         XCTAssertGreaterThan(renderer.textures.count, 0)
-        camera.pan(CGPoint(x: -80000, y: 0))
+        camera.pan(CGPoint(x: 0, y: -80000))
         _ = try complete(renderer.render(to: output, layout: scene, camera: camera, selection: graph.selection(.none)))
         XCTAssertEqual(renderer.textures.count, 0)
         var usage = rusage()

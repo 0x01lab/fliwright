@@ -5,6 +5,11 @@ struct ZoomControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
+            if shell.agentTarget != nil || shell.followingAgent || shell.snapshot.surfaces.contains(where: { $0.widgets != nil }) {
+                control(shell.followingAgent ? "Stop following Agent" : "Follow Agent",
+                        icon: shell.followingAgent ? "location.fill" : "location") { shell.toggleFollow() }
+                Divider().frame(height: 16)
+            }
             control("Zoom out", icon: "minus") { shell.canvas.perform(.zoomBy(0.8)) }
                 .keyboardShortcut("-")
             Text("\(shell.zoomPercent, format: .number)%").monospacedDigit().frame(minWidth: 42)
@@ -31,7 +36,7 @@ struct ZoomControls: View {
     }
 }
 
-private extension View {
+extension View {
     @ViewBuilder func floatingCapsule() -> some View {
         if #available(macOS 26, *) {
             glassEffect(.regular, in: Capsule())

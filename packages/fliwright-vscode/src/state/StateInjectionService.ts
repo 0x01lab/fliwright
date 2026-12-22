@@ -1,4 +1,4 @@
-import type { FliwrightDriver } from '@fliwright/core';
+import type { ServerSession } from '../session/ServerSession.js';
 import type { StateProviderEntry } from '../types.js';
 
 export interface StateOverrideResult {
@@ -28,7 +28,7 @@ interface RiverpodProviderInfo {
 }
 
 export class StateInjectionService {
-  async status(driver: FliwrightDriver): Promise<StateProviderStatus> {
+  async status(driver: ServerSession): Promise<StateProviderStatus> {
     const state = driver.state as typeof driver.state & {
       status?: () => Promise<unknown>;
     };
@@ -50,7 +50,7 @@ export class StateInjectionService {
     };
   }
 
-  async listProviders(driver: FliwrightDriver): Promise<StateProviderEntry[]> {
+  async listProviders(driver: ServerSession): Promise<StateProviderEntry[]> {
     const providers = await driver.state.listProviders() as RiverpodProviderInfo[];
     return providers.map((provider) => ({
       kind: 'stateProvider' as const,
@@ -65,17 +65,12 @@ export class StateInjectionService {
     }));
   }
 
-  async read(driver: FliwrightDriver, key: string): Promise<unknown> {
+  async read(driver: ServerSession, key: string): Promise<unknown> {
     return driver.state.read(key);
   }
 
-  async override(driver: FliwrightDriver, key: string, value: unknown): Promise<StateOverrideResult> {
-    const state = driver.state as typeof driver.state & {
-      overrideWithResult?: (key: string, value: unknown) => Promise<unknown>;
-    };
-    const result = state.overrideWithResult
-      ? await state.overrideWithResult(key, value)
-      : await state.override(key, value) as unknown;
+  async override(driver: ServerSession, key: string, value: unknown): Promise<StateOverrideResult> {
+    const result = await driver.state.overrideWithResult(key, value);
     if (!isObject(result)) {
       return { provider: key, overridden: true, value };
     }
@@ -89,7 +84,7 @@ export class StateInjectionService {
   }
 
   async watch(
-    driver: FliwrightDriver,
+    driver: ServerSession,
     key: string,
     onChange: (oldValue: unknown, newValue: unknown) => void,
   ): Promise<() => void> {

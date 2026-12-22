@@ -2,7 +2,7 @@
   "name": "fliwright-vscode",
   "displayName": "Fliwright",
   "description": "Flutter automation, recording, mocks, traces, and Riverpod state tools for Fliwright.",
-  "version": "0.2.5",
+  "version": "0.2.12",
   "publisher": "fliwright",
   "license": "MIT",
   "repository": {
@@ -57,6 +57,8 @@
     "publish:vsce:package": "cd .vsix-stage && ../node_modules/.bin/vsce publish --oidc --packagePath ../fliwright-vscode-$(node -p \"require('./package.json').version\").vsix"
   },
   "activationEvents": [
+    "workspaceContains:fliwright.config.*",
+    "workspaceContains:.fliwright",
     "onDebug",
     "onView:fliwright.supportSettings",
     "onCommand:fliwright.reloadMocks",
@@ -66,6 +68,8 @@
     "onCommand:fliwright.reloadWebSocketMocks",
     "onCommand:fliwright.reloadFormRules",
     "onCommand:fliwright.reloadScripts",
+    "onCommand:fliwright.exploreTasks",
+    "onCommand:fliwright.restartServer",
     "onCommand:fliwright.connect",
     "onCommand:fliwright.disconnect",
     "onCommand:fliwright.discoverVmService",
@@ -211,6 +215,15 @@
       }
     ],
     "commands": [
+      {
+        "command": "fliwright.exploreTasks",
+        "title": "Fliwright: View and Control Explore Tasks"
+      },
+      {
+        "command": "fliwright.restartServer",
+        "title": "Fliwright: Restart Fliwright Server",
+        "icon": "$(debug-restart)"
+      },
       {
         "command": "fliwright.connect",
         "title": "Fliwright: Connect to VM Service",
@@ -807,6 +820,11 @@
       ],
       "view/item/context": [
         {
+          "command": "fliwright.restartServer",
+          "when": "view == fliwright.devices && viewItem =~ /^device-(connected|disconnected|error)$/ && isWorkspaceTrusted",
+          "group": "inline@1"
+        },
+        {
           "command": "fliwright.openMockConfig",
           "when": "view == fliwright.mockApis && viewItem =~ /mockEndpoint|mockRule|mockInvalid/",
           "group": "inline@1"
@@ -1012,7 +1030,7 @@
         "fliwright.autoDiscoverVmService": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically scan common local Flutter VM Service ports when no URL is configured."
+          "description": "Automatically follow a unique shared Flutter session and discover a VM Service when none is connected."
         },
         "fliwright.testGlob": {
           "type": "string",
@@ -1034,12 +1052,6 @@
           "enumDescriptions": ["Return an attached app to its home route or stop a managed launch.", "Return to the app's home route and stay connected.", "Stay connected on the final screen.", "Stop the app launched by the build-install workflow."],
           "default": "default",
           "description": "Action after a test run. Fixture mode delegates cleanup to the fixture."
-        },
-        "fliwright.testAppHomeRoute": {
-          "type": "string",
-          "scope": "resource",
-          "default": "/",
-          "description": "App route used by the reset-home finish action."
         },
         "fliwright.testAppDeviceId": {
           "type": "string",
@@ -1133,6 +1145,7 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
+    "@fliwright/client": "workspace:*",
     "@fliwright/cli": "workspace:*",
     "@fliwright/core": "workspace:*",
     "@fliwright/plugin-riverpod": "workspace:*",

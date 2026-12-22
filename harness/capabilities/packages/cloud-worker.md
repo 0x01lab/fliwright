@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud-worker"
 path: "packages/fliwright-cloud-worker"
-source_fingerprint: "eac122030380d3dca5466118c1eeef2e6faef7b80dde0527c8149ee4f8bee30a"
+source_fingerprint: "74771228b4373b453050675b61746f390fa1cc681fc7078ee95266ea858a1a98"
 generated: true
 ---
 
@@ -54,6 +54,7 @@ Own host device discovery and reporting, supervised test execution, cleanup and 
 - `hostConfigSchema`
 - `installLocalPackages`
 - `pairWorker`
+- `PlanSimulator`
 - `readWorkerLogs`
 - `readWorkerTimelineLog`
 - `reportWorkerDevices`
@@ -65,6 +66,7 @@ Own host device discovery and reporting, supervised test execution, cleanup and 
 - `scanFailureSummary`
 - `scanProcess`
 - `secureCatalogCheckout`
+- `SimulatorApp`
 - `SpanOptions`
 - `SpoolRetention`
 - `WorkerAgent`
@@ -79,6 +81,7 @@ Own host device discovery and reporting, supervised test execution, cleanup and 
 
 - `packages/fliwright-cloud-worker/src/ManagedNativeTimeline.ts`
 - `packages/fliwright-cloud-worker/src/NativePreparationIpc.ts`
+- `packages/fliwright-cloud-worker/src/PlanSimulatorApp.ts`
 - `packages/fliwright-cloud-worker/src/WorkerAgent.ts`
 - `packages/fliwright-cloud-worker/src/WorkerNativeOwnership.ts`
 - `packages/fliwright-cloud-worker/src/WorkerTimelineChannel.ts`

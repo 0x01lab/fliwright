@@ -40,7 +40,29 @@ export class TestStatusStore {
     return join(this.runsDir, 'index.json');
   }
 
+  private readonly observed = new Map<string, TestStatusEntry>();
+
+  observeReport(runId: string, ranAt: number, root: {fsPath:string}, results: (TestCaseResult & {file?: string})[]): void {
+    if (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(runId)) return;
+    for (const tc of results) {
+      if (!tc.name || tc.status === 'skipped' || typeof tc.passed !== 'boolean') continue;
+      const path = relPathForTestCase(root, '', {...tc, filePath: tc.filePath ?? tc.file});
+      if (!path || path.startsWith('../')) continue;
+      const {ancestors, title} = splitName(tc.name);
+      const id = testNodeId(path, ancestors, title);
+      if ((this.observed.get(id)?.ranAt ?? 0) <= ranAt) this.observed.set(id, toEntry(runId, ranAt, tc));
+    }
+  }
+
   async loadIndex(): Promise<Map<string, TestStatusEntry>> {
+    const local = await this.localIndex();
+    for (const [id, entry] of this.observed) {
+      if ((local.get(id)?.ranAt ?? 0) < entry.ranAt) local.set(id, entry);
+    }
+    return local;
+  }
+
+  private async localIndex(): Promise<Map<string, TestStatusEntry>> {
     try {
       const raw = await readFile(this.indexUri, 'utf8');
       const parsed = JSON.parse(raw) as IndexMap;
@@ -68,7 +90,7 @@ export class TestStatusStore {
     await mkdir(runDir, { recursive: true });
     await writeFile(join(runDir, 'result.json'), JSON.stringify(result, null, 2), 'utf8');
 
-    const map = await this.loadIndex();
+    const map = await this.localIndex();
     for (const tc of result.results) {
       // Name-filtered runs also report unexecuted siblings. Keep their last result.
       if (tc.status === 'skipped') continue;
@@ -124,7 +146,7 @@ export class TestStatusStore {
   }
 
   async pruneDangling(keepRunIds: Set<string>): Promise<void> {
-    const map = await this.loadIndex();
+    const map = await this.localIndex();
     let changed = false;
     for (const [id, entry] of map) {
       if (!keepRunIds.has(entry.runId) && !keepRunIds.has(entry.resultRunId)) {

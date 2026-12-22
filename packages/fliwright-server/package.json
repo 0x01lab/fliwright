@@ -1,0 +1,51 @@
+{
+  "name": "@fliwright/server",
+  "version": "0.1.2",
+  "description": "Coordinate project access, simulator power, Flutter app lifecycle, logs and subscriptions.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "fixtures",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "lint": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "dependencies": {
+    "@fliwright/protocol": "workspace:*",
+    "@fliwright/core": "workspace:*",
+    "@fliwright/tdd": "workspace:*",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.1",
+    "typescript": "^5.5.0",
+    "vitest": "5.0.5"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/0x01lab/fliwright.git",
+    "directory": "packages/fliwright-server"
+  },
+  "bugs": {
+    "url": "https://github.com/0x01lab/fliwright/issues"
+  },
+  "homepage": "https://github.com/0x01lab/fliwright#readme",
+  "publishConfig": {
+    "access": "public"
+  }
+}

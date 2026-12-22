@@ -1,6 +1,6 @@
 ---
 name: fliwright-flows
-description: Create, validate, clean, generate tests from, or review Fliwright business-flow documents. Use for `.fliwright/flows/*.flow.json`, recording-to-flow conversion, Figma bindings, runtime-versus-Figma visual reviews, flow validation, agent specs, or `fliwright flow` workflows.
+description: Create, validate, clean, generate tests from, or review Fliwright business-flow documents. Use for `.fliwright/flows/*.flow.json`, recording-to-flow conversion, Figma bindings, multi-screen design reviews tied to a flow, flow validation, agent specs, or `fliwright flow` workflows.
 ---
 
 # Fliwright Business Flows
@@ -14,7 +14,8 @@ test: it is an editable `.fliwright/flows/<id>.flow.json` document.
 - Use `write-fliwright-tests` when the task is primarily a runnable
   `@fliwright/vitest` test or script.
 - Use this skill when the durable artifact is a flow document, a flow-derived
-  implementation plan, or a Figma-backed UI review.
+  implementation plan, or a review of flow nodes bound to Figma.
+- For a screenshot comparison during UI development, use the [visual review guide](../fliwright-cli-workflows/references/visual-review.md).
 - Use `fliwright-cli-workflows` when CLI discovery or command availability is
   the blocker.
 
@@ -57,4 +58,4 @@ test: it is an editable `.fliwright/flows/<id>.flow.json` document.
 
 ## Commands
 
-Discover input with `fliwright schema flow.review-run --json` and other `flow.*` command schemas. Use `--input file.json` for structured capture arrays. Runtime captures can use a connection session; local Flow reading, generation and reporting work offline. Use external Figma MCP only for Figma design context.
+Discover input with `fliwright schema flow.review-run --json` and other `flow.*` command schemas. Use `--input file.json` for structured capture arrays. For runtime captures, check `session list --json` and select the intended shared session with `--session`. Keep sessions used by other clients open. Local Flow reading, generation and reporting work offline. Use external Figma MCP only for Figma design context.

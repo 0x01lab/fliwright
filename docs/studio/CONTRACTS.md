@@ -37,7 +37,7 @@ Unix domain socket 承载 JSON-RPC 2.0 控制消息。B01 [v1 样本](../../stud
 
 每个连接绑定一个规范化的项目根目录。`project.open` 传绝对 `path` 与 `trusted`，后续请求带 `projectId`。信任前仅可读地图、历史和任务快照。`task.start` 传 `input`（含 `requestKey`、显式 `mode`、`strategy`、具名场景和预算），复用会话时在外层传 `sessionId`。白盒要求当前窗口已信任项目。查询地图和控制任务在外层指定 `mode`，默认为黑盒。首次连接已有任务需 `taskId`，控制同时校验 `runId` 和 `sessionId`。`map.preview` 与 `map.discard` 使用快照的 `contextKey` 和选择的变更 ID，`map.apply` 要求 `previewId` 和显式 `approved: true`。
 
-04 从 `Studio.app/Contents` 定位 `Helpers/node` 与 `Resources/host/dist/main.js`。开发态可使用 `node packages/fliwright-studio-host/dist/main.js --socket "$socket"`。调用方为每次启动分配用户私有目录内的绝对路径，macOS 下不超过 103 字节。Host 监听成功后输出 `Studio Host ready`，业务请求须等握手完成。B01 离线入口不会自动启动 Host。
+Studio 检查本机 Node.js 版本，再使用它启动 `Studio.app/Contents/Resources/server/dist/index.js`。开发态可用 `STUDIO_SERVER_CLI` 指定构建后的 Server 入口。服务启动后通过 [本地 Server 协议](../superpowers/specs/2026-12-17-fliwright-local-server.md) 协商连接。
 
 | 调用 | 返回或通知 | 契约测试 |
 | --- | --- | --- |

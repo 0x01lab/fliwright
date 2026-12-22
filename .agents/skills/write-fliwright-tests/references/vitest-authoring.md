@@ -72,7 +72,7 @@ for (const target of targets) {
 
 可复用的认证、Mock、storage 和入口状态用命名 `TestScenario`。hooks 用于局部准备、观测或清理，不能用它替代已有场景体系。
 
-本工作流在每个测试脚本中显式声明 hooks：`test.beforeEach` 调用项目 support 中适用的回首页方法（例如 Exio 的 `exio.openHome()`），`test.afterEach` 清除全部 App HTTP Mock 路由。support 封装不同 App 的路由重置、弹层处理与首页就绪逻辑；方法调用及 hook 注册保留在测试脚本中。优先复用已验证的方法，不统一硬编码 `page.goto('/home')`。完整代码及与场景准备、临时状态恢复的顺序见 [脚本内生命周期](./test-templates.md#脚本内生命周期)。
+先检查项目与场景已提供的初始化和清理，按[脚本内生命周期](./test-templates.md#脚本内生命周期)选择适合当前用例的起点和清理范围。
 
 `test.beforeEach` / `test.afterEach` 是 Vitest 标准 API；安装版本支持时，优先在项目导出的扩展 `test` 上注册，继承项目 fixture 类型。Fliwright 顶层导出的 `beforeEach` / `afterEach` 只声明基础 `{ page }` 类型，不能据此假设能访问项目 fixture。`beforeAll` / `afterAll` 没有每条测试的 Fliwright fixture 生命周期，不在其中访问 `page` 或 app fixture。
 

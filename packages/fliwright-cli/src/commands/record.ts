@@ -1,15 +1,16 @@
+import { captureShared, SharedRecording } from '../session/shared/capture.js';
 import { resolveVmUrl } from '../vm-discovery.js';
 import { resolveProjectConfig } from '../config.js';
-import { verifyRecordingReplay } from '../RecordingReplay.js';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
-import { resolveFliwrightProjectRoot, toProjectFlowDocument, copyRecordingArtifacts, applyDartVerification, parseDartVerificationEvidence, fingerprintScenario, generateRecordingAutomation, buildFlowFromRecording, captureRecording, openRecordingCapture, ScenarioResolver, EndpointLeaseManager } from '@fliwright/core';
+import { resolveFliwrightProjectRoot, toProjectFlowDocument, copyRecordingArtifacts, applyDartVerification, parseDartVerificationEvidence, fingerprintScenario, generateRecordingAutomation, buildFlowFromRecording, captureRecording, ScenarioResolver } from '@fliwright/core';
 import type { CodegenOptions, DartVerificationEvidence, FliwrightFlowDocument, FliwrightPathsConfig, RecordedOperation, RecordingFrame } from '@fliwright/core';
 import type { RecordingCaptureResource, RecordingReadinessResult, RecordingResult, RecordingCheckpointCandidate } from '@fliwright/core';
 import type { RecordingManifest, GenerateRecordingAutomationOptions, ResolvedSelector } from '@fliwright/core';
 
 export interface RecordOptions {
+  sessionId?: string;
   durationMs?: number;
   print?: boolean;
   vmUrl?: string;
@@ -65,9 +66,10 @@ export async function recordCommand(
     : options.dartVerification;
   const config = await resolveProjectConfig(cwd);
   const resolver = deps.resolveVmUrl ?? resolveVmUrl;
-  const vmUrl = await resolver({ cliFlag: options.vmUrl, configUrl: config.vmServiceUrl, cwd, verify: true });
+  if (options.sessionId && options.vmUrl) throw new Error('A recording session already selects its endpoint.');
+  const vmUrl = options.sessionId ? undefined : !deps.openCapture && !deps.resolveVmUrl ? options.vmUrl : await resolver({ cliFlag: options.vmUrl, configUrl: config.vmServiceUrl, cwd, verify: true });
 
-  if (!vmUrl) {
+  if (!vmUrl && !options.sessionId && (deps.openCapture || deps.resolveVmUrl)) {
     throw new Error(
       'Could not find a running Flutter VM Service.\n\n' +
       '   Start your Flutter app first: flutter run\n' +
@@ -103,22 +105,12 @@ export async function recordCommand(
     resetToHomeBeforeEach: options.resetToHomeBeforeEach ?? lang === 'ts',
     homeRoute: options.homeRoute,
   };
-  const lease = await recordingLeases.acquire(vmUrl, { signal: options.signal });
-  const captured = await lease.run(() => captureRecording({
-    open: () => (deps.openCapture ?? openRecordingCapture)(vmUrl),
-    signal: options.signal,
-    durationMs: options.durationMs,
-    waitForStop: deps.waitForStop ?? waitForSigint,
-    start: {
-      captureScreenshots: true,
-      filterNoise: true,
-      onOperation: (op, index) => {
-        // Input contents may be sensitive. Progress only needs the action kind.
-        log(`  ${index + 1}. ${op.kind}`);
-      },
-    },
-    generate: codegenOptions,
-  })).finally(() => lease.release());
+  const captured = deps.openCapture ? await captureRecording({
+    open: () => deps.openCapture!(vmUrl!), signal: options.signal, durationMs: options.durationMs,
+    waitForStop: deps.waitForStop ?? waitForSigint, generate: codegenOptions,
+    start: { captureScreenshots: true, filterNoise: true, onOperation: (op, index) => log(`  ${index + 1}. ${op.kind}`) },
+  }) : await captureShared(cwd, { vmUrl: options.sessionId ? undefined : vmUrl ?? undefined, durationMs: options.durationMs, testName },
+    deps.waitForStop ?? waitForSigint, options.signal, options.sessionId);
   const generated = generateRecordingAutomation(captured, {
     ...codegenOptions, checkpoints: checkpointInput, scenarioName: options.scenario, scenarioFingerprint,
   });
@@ -152,16 +144,20 @@ export async function recordCommand(
     } else if (lang === 'dart') {
       // Dart evidence comes from its own compiler and Flutter run; never use the TS replay verifier.
     } else if (blockers.length === 0) {
-      const verify = deps.verifyRecording ?? ((input) => verifyRecordingReplay({ ...input,
-        cwd, vmUrl, mode, directory: recordingPath, signal: options.signal,
-        capture: { ...captured, recording: recordingResult },
-      }));
-      const verification = await verify({
-        code: finalCode,
-        scenario: options.scenario,
-        scenarioFingerprint,
-        operations,
-      });
+      const verifyShared = async () => {
+        if (!('recordingId' in captured) || typeof captured.recordingId !== 'string' || !('revision' in captured)) {
+          throw new Error('Verification requires a shared recording.');
+        }
+        const recording = await SharedRecording.open(cwd,captured.recordingId);
+        try {
+          await recording.capture();
+          if (recording.revisionId !== captured.revision) throw new Error('Recording changed before verification.');
+          if (generated.checkpoints?.length) await recording.update({checkpoints:generated.checkpoints});
+          return await recording.verify({scenario:options.scenario!,scenarioFingerprint,contentFingerprint:readiness.contentFingerprint,
+            testName,mode,homeRoute:options.homeRoute,resetToHomeBeforeEach:codegenOptions.resetToHomeBeforeEach},options.signal);
+        } finally { recording.close(); }
+      };
+      const verification = deps.verifyRecording ? await deps.verifyRecording({code:finalCode,scenario:options.scenario,scenarioFingerprint,operations}) : await verifyShared();
       replayRunId = 'replayRunId' in verification ? verification.replayRunId as string | undefined : verification.verifiedRunId;
       if (verification.passed) {
         if (verification.verifiedRunId) verifiedRunId = verification.verifiedRunId;
@@ -291,5 +287,3 @@ function waitForSigint(signal: AbortSignal): Promise<void> {
     signal.addEventListener('abort', cleanup, { once: true });
   });
 }
-
-const recordingLeases = new EndpointLeaseManager();

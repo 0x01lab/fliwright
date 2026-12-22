@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
+import { StatusSlot } from './WorkspaceStatus.js';
 import { Clock3 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -180,15 +181,17 @@ function QueueLanes({
           </DialogFooter>
         </DialogContent>}
       </Dialog>
-      <footer className="board-status" aria-label="看板状态">
+      <StatusSlot side="left">
         <span className="sync-state" data-state={error ? 'error' : updatedAt ? 'ready' : 'loading'}>
           <i aria-hidden="true" />{error ? '刷新失败' : updatedAt ? '自动刷新' : '同步中…'}
         </span>
         {updatedAt && <time className="board-updated" dateTime={updatedAt.toISOString()} title="最近更新"><Clock3 />{updatedAt.toLocaleTimeString('zh-CN', { hour12: false })}</time>}
+      </StatusSlot>
+      <StatusSlot side="right">
         {Object.values(filters).some(Boolean) && <Link {...boardDestination(projectId || undefined, search || undefined)} className="board-footer-link">清除详细筛选</Link>}
-        <Link {...runHistoryDestination(projectId || undefined, { search: search || undefined, ...filters })} className="board-footer-link ml-auto">运行记录</Link>
-        <div className="max-sm:hidden"><ExecutionStats projectId={projectId || undefined} /></div>
-      </footer>
+        <Link {...runHistoryDestination(projectId || undefined, { search: search || undefined, ...filters })} className="board-footer-link">运行记录</Link>
+        <div className="status-stats"><ExecutionStats projectId={projectId || undefined} /></div>
+      </StatusSlot>
     </div>
   );
 }

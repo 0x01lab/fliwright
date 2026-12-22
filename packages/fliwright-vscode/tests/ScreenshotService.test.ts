@@ -1,15 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { FliwrightDriver } from '@fliwright/core';
+const target = { cwd: '/project', entry: 'server.js', sessionId: 'fixture' };
 import { workspace } from 'vscode';
 import { __webviewPanels } from 'vscode';
 import { ScreenshotPreviewPanel, ScreenshotService } from '../src/screenshot/ScreenshotService.js';
 
 describe('ScreenshotService', () => {
+  it('explains a stalled Flutter frame when the server reports a capture deadline', async () => {
+    const screenshot = vi.fn().mockRejectedValue(Object.assign(new Error('DEADLINE_EXCEEDED'), { code: 'DEADLINE_EXCEEDED' }));
+    await expect(new ScreenshotService(screenshot).capture(target)).rejects.toThrow(/Flutter.*frame.*simulator/i);
+    expect(screenshot).toHaveBeenCalledTimes(1);
+  });
+
   it('captures and previews a long PNG at 3x resolution with vertical scrolling', async () => {
     const screenshot = vi.fn(async () => Buffer.from('long-png'));
-    const service = new ScreenshotService();
-    const preview = await service.capture({ page: { screenshot } } as unknown as FliwrightDriver, { fullPage: true });
-    expect(screenshot).toHaveBeenCalledWith({ pixelRatio: 3, fullPage: true });
+    const service = new ScreenshotService(screenshot);
+    const preview = await service.capture(target, { fullPage: true });
+    expect(screenshot).toHaveBeenCalledWith(target, { pixelRatio: 3, fullPage: true });
     expect(preview).toMatchObject({ fullPage: true, dataUri: `data:image/png;base64,${Buffer.from('long-png').toString('base64')}` });
     const panel = new ScreenshotPreviewPanel();
     panel.show(preview);
@@ -24,25 +30,21 @@ describe('ScreenshotService', () => {
 
   it('propagates unsupported long capture errors without falling back to a viewport', async () => {
     const screenshot = vi.fn().mockRejectedValue(new Error('Multiple scroll views: specify scrollable'));
-    await expect(new ScreenshotService().capture({ page: { screenshot } } as unknown as FliwrightDriver, { fullPage: true }))
+    await expect(new ScreenshotService(screenshot).capture(target, { fullPage: true }))
       .rejects.toThrow('Multiple scroll views');
     expect(screenshot).toHaveBeenCalledTimes(1);
   });
 
   it('captures the connected app at 3x resolution as a lossless in-memory png preview', async () => {
     const bytes = Buffer.from('png-bytes');
-    const driver = {
-      page: {
-        screenshot: vi.fn(async () => bytes),
-      },
-    } as unknown as FliwrightDriver;
+    const screenshot = vi.fn(async () => bytes);
     const createDirectory = vi.spyOn(workspace.fs, 'createDirectory');
     const writeFile = vi.spyOn(workspace.fs, 'writeFile');
-    const service = new ScreenshotService();
+    const service = new ScreenshotService(screenshot);
 
-    const preview = await service.capture(driver);
+    const preview = await service.capture(target);
 
-    expect(driver.page.screenshot).toHaveBeenCalledWith({ pixelRatio: 3 });
+    expect(screenshot).toHaveBeenCalledWith(target, { pixelRatio: 3 });
     expect(preview).toEqual({
       dataUri: 'data:image/png;base64,cG5nLWJ5dGVz',
       mimeType: 'image/png',

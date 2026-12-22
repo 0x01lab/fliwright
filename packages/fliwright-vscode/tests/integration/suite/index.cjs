@@ -12,9 +12,13 @@ async function run() {
     assert.ok(installedPath && !installedPath.startsWith('..') && !path.isAbsolute(installedPath),
       `Extension should load from the installed VSIX, got ${extension.extensionPath}`);
     assert.equal(extension.packageJSON.version, process.env.FLIWRIGHT_TEST_VSIX_VERSION);
+    for (const obsolete of ['dist/catalog-worker.mjs', 'dist/testing/catalog-worker.js', 'dist/runner/VitestRunner.js']) {
+      assert.ok(!fs.existsSync(path.join(extension.extensionPath,obsolete)), 'Obsolete execution entry in VSIX: '+obsolete);
+    }
     for (const resource of [
       'dist/extension.js',
-      'dist/catalog-worker.mjs',
+      'dist/local/dist/session/server.js',
+      'dist/local/dist/session/worker.js',
       'dist/webview/recordingCanvas.js',
       'dist/webview/recordingCanvas.css',
       'dist/webview/tailwind.css',
@@ -27,11 +31,10 @@ async function run() {
     }
   }
   await extension.activate();
+  if (process.env.FLIWRIGHT_TEST_PROFILE) return require('./live.cjs').run(extension);
 
   // Exercise the packaged collector using the real extension host's executable.
   const os = require('node:os');
-  const { execFile } = require('node:child_process');
-  const { promisify } = require('node:util');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fw-editor-collection-'));
   try {
     fs.mkdirSync(path.join(root, 'node_modules'));
@@ -41,14 +44,8 @@ async function run() {
       beforeAll(() => { throw new Error('collection must not run hooks'); });
       test.for(['home', 'assets'])('refresh %s', () => { throw new Error('collection must not run tests'); });
     `);
-    const worker = path.join(extension.extensionPath, 'dist/catalog-worker.mjs');
-    const { stdout } = await promisify(execFile)(process.execPath, [worker, JSON.stringify({ cwd: root, files: ['editor.test.ts'] })], {
-      cwd: root, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 30_000,
-    });
-    const marker = 'FLIWRIGHT_EDITOR_CATALOG=';
-    const line = stdout.split(/\r?\n/).find(value => value.startsWith(marker));
-    assert.ok(line, 'Catalog worker should return collected tests');
-    assert.deepEqual(JSON.parse(line.slice(marker.length)).files['editor.test.ts'], { nodes: [
+    const result = await extension.exports.collectTests(root, 'editor.test.ts');
+    assert.deepEqual(result, { nodes: [
       { kind: 'test', title: 'refresh home' }, { kind: 'test', title: 'refresh assets' },
     ] });
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

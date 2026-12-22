@@ -2,6 +2,16 @@
 
 2026-12-17 · [架构设计](../specs/2026-12-17-fliwright-local-server.md)的实施提案。以下项目待实现。先证明三端能共享一项真实任务，再迁移需要持久连接和工件发布的操作。
 
+[RPC v1 契约](../specs/2026-12-17-fliwright-local-server-api.md) · [入口迁移矩阵](../specs/2026-12-17-fliwright-local-server-migration.md) · [分发与升级](../specs/2026-12-17-fliwright-local-server-distribution.md)
+
+P0 先固化字段级 Schema 和跨语言样例，再验收安装副本与回滚。P1 至 P3 按入口矩阵逐行验收，P3a 至 P3d 是 P3 内部的切换批次。分项设计已补齐，实施项保留待办状态。
+
+## 首轮进程验证记录
+
+[集成测试](../../../packages/fliwright-cli/tests/shared-server.test.ts)从三个独立 Node 进程并发探测同一私有目录，核对握手返回的实例和 PID。使用固定 VM 启动真实 Explore Worker，暂停后强制终止 Server，重新连接并比较 Worker 控制文件，重发原启动请求，再恢复和取消。断言点击只发生一次，端点租约已释放。另检验协议不匹配、观察者控制、跨连接句柄、跨项目查询与过期运行 ID 均被拒绝。
+
+先在仓库根目录运行 `pnpm --filter @fliwright/cli exec tsc`，再运行 `pnpm --filter @fliwright/cli exec vitest run tests/shared-server.test.ts tests/session-ipc.test.ts`。原型仅供 Unix 本地进程验证。启动目录由调用者传入，控制权限由测试客户端选择，Server 按请求读取 Worker 快照。尚需落实产品级授权、控制权转移、事件推送、保留会话的空闲策略与三端接入。启动进程在持锁期异常退出时，等待方会超时报错，仍需实现锁归属核对和恢复。以下阶段仍按完整验收标准追踪。
+
 ## P0 · 单实例和协议
 
 - [ ] 固定现有 CLI 的 JSON 输出、错误码和退出码样例，记录 Studio、VS Code 对应操作的输入与结果。整理现有命令对本地文件、设备、会话和运行进程的依赖。
@@ -22,6 +32,12 @@
 
 ## P2 · 录制与工件
 
+本轮范围为 CLI 和 VS Code，Studio 和 Map 暂缓。已用 [安装版窗口联测](../../../packages/fliwright-vscode/tests/integration/suite/live.cjs) 验证真实 Flutter 点击、关闭录制面板、CLI 两次完成返回同一工件、重新打开面板显示选择器。联测使用单独的用户目录，在普通 VS Code 窗口确认 TDD 接管。执行周期中接管应失败，空闲后接管应排斥其他控制端，关闭面板后 CLI 在同一代运行时再次跑绿。
+
+复现时先构建 CLI 和扩展，执行 `pnpm --dir packages/fliwright-vscode package`。启动 `examples/form_demo/lib/recording_fixture_main.dart`，将该进程的 WebSocket 地址仅通过环境变量 `FLIWRIGHT_RECORDING_FIXTURE_URL` 传给 `pnpm --dir packages/fliwright-vscode test:vsix`。不设置该变量时运行常规安装测试。
+
+[固定 VM 回归](../../../packages/fliwright-cli/tests/shared-recording.test.ts)已覆盖独立连接订阅、断开后认领、并发完成、CLI 进程接管、取消、删除索引和回执、截断 Flow、跨项目读取以及编辑版本冲突。测试通过模拟连接分别扮演编辑器和观察者，实际 CLI 进程执行 recording.finish。[中断回归](../../../packages/fliwright-cli/tests/recording-faults.test.ts) 单独覆盖故障注入。真实设备断开和物理磁盘耗尽未在窗口联测中触发。
+
 - [ ] 将 Studio 和 VS Code 的录制生命周期迁到会话 Worker。区分完成、取消、超时、磁盘不足和设备断开，所有路径都记录证据完整性和租约状态。
 - [ ] 验证 VS Code 开始、Studio 观察、关窗、CLI 停止。分别在停止前、停止后、工件发布后和回执写入后中断进程，再按原操作 ID 查询。
 - [ ] 模拟两个客户端同时停止、旧控制者迟到、同一键不同输入、授权撤销和订阅积压。检查已发布工件引用、内容摘要与重复通知。
@@ -29,6 +45,8 @@
 通过条件是每个成功任务只有一份可核验的 Flow。失败任务有明确的未完成原因，读不到其他工作树的证据。固定 VM 验收后再用真实 Flutter Bridge 核对录制、释放及重连。
 
 ## P3 · 其他能力分批切换
+
+当前 CLI 通过共享服务执行设备枚举、App 检查、截图、部分场景和 Mock 操作、测试和脚本、报告、部分 App Map 与 Flow 操作。Studio 已接入共享录制、探测、截图、HTTP 与 WebSocket 规则和表单。VS Code 已接入共享录制与截图。固定 VM 回归已覆盖截图引用和摘要、会话占用、WebSocket 规则跨连接读取、配置版本冲突、空目录测试收集、无效运行目标的退出码和重复提交。其余入口仍以迁移矩阵为准，尚未完成三端逐行验收。
 
 | 迁移批次 | 需要证明的行为 |
 | --- | --- |

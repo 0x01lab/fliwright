@@ -70,7 +70,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 | Data field / variant | Meaning |
 | --- | --- |
 | taskId | Task ID to poll. |
-| sessionId | Connection worker ID. |
+| sessionId | Shared session ID. |
 
 ## Effects and failure handling
 

@@ -30,7 +30,7 @@ import { tmpdir } from 'node:os';
 import { createJiti } from 'jiti';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createVitestProgressReporter, type TestProgress } from '../VitestProgress.js';
+import { createVitestProgressReporter, type OperationProgress, type TestProgress } from '../VitestProgress.js';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 
 export interface RunOptions {
@@ -74,6 +74,7 @@ export interface RunDeps {
   resolveVmUrl?: (options: { cliFlag?: string; configUrl?: string; cwd?: string; verify?: boolean }) => Promise<string | null>;
   onVmResolved?: (url: string) => void;
   /** Observe real case starts/results while the subprocess is still running. */
+  onOperationProgress?: (progress: OperationProgress) => void;
   onTestProgress?: (progress: TestProgress) => void;
   onDiagnosticProgress?: (progress: TestDiagnosticProgress) => void;
 }
@@ -152,6 +153,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
   const reportPath = options.output ? resolve(cwd, options.output) : join(outputDir, 'report.json');
 
   const vitestResult = await runVitest({
+    onOperationProgress: deps.onOperationProgress,
     onTestProgress: deps.onTestProgress,
     onDiagnosticProgress: deps.onDiagnosticProgress,
     testPattern,
@@ -201,6 +203,7 @@ export async function runCommand(options: RunOptions, deps: RunDeps = {}): Promi
 }
 
 interface RunVitestOptions {
+  onOperationProgress?: (progress: OperationProgress) => void;
   onTestProgress?: (progress: TestProgress) => void;
   onDiagnosticProgress?: (progress: TestDiagnosticProgress) => void;
   managedAppControl?: import('@fliwright/core').ManagedAppControl;
@@ -242,8 +245,8 @@ export async function runVitest(options: RunVitestOptions): Promise<CliRunResult
   const filters = isGlob ? [] : [options.testPattern];
   const reportDirectory = await mkdtemp(join(tmpdir(), 'fliwright-vitest-report-'));
   const rawReportPath = join(reportDirectory, 'report.json');
-  const progress = options.onTestProgress || options.onDiagnosticProgress
-    ? await createVitestProgressReporter(options.onTestProgress, options.onDiagnosticProgress) : undefined;
+  const progress = options.onTestProgress || options.onDiagnosticProgress || options.onOperationProgress
+    ? await createVitestProgressReporter(options.onTestProgress, options.onDiagnosticProgress, options.onOperationProgress) : undefined;
   const bootstrap = `
     const { readFile, writeFile, realpath } = await import('node:fs/promises');
     const { startVitest, createVitest, JsonReporter } = await import(${JSON.stringify(vitestUrl)});

@@ -25,11 +25,13 @@ let scans: CatalogScanRecord[] = [];
 let regressionSets: RegressionRevision[] = [];
 let planScan: CatalogScan | undefined;
 let planRevision: PlanRevision | undefined;
+let activeCycle: Record<string, unknown> | undefined;
 let planSaveError = '';
 let projectReady = false;
 let workers: WorkerStatusResponse[] = [];
 let workerStatusError = false;
 let clearBoardError = '';
+let publishedItems: unknown[] = [];
 let reportAttempts: ReportView['tests'] = [];
 let reports: Array<{ id: string; projectId: string; title: string }>;
 let planEntries: PlanListEntry[];
@@ -49,12 +51,14 @@ beforeEach(() => {
   scans = [];
   regressionSets = [];
   planScan = undefined;
+  activeCycle = undefined;
   planRevision = undefined;
   planSaveError = '';
   projectReady = false;
   workers = [];
   workerStatusError = false;
   clearBoardError = '';
+  publishedItems = [];
   reportAttempts = [];
   reports = [];
   planEntries = [];
@@ -80,6 +84,7 @@ beforeEach(() => {
       let data: unknown;
       if (path === '/api/me') data = { name: 'Alice', role };
       else if (path === '/api/projects') data = projects;
+      else if (path === '/api/scan-activity') data = { observedAt: Date.now(), scans };
       else if (path === '/api/test-plans') data = planEntries;
       else if (path === '/api/test-cases') data = { items: caseEntries };
       else if (path === '/api/projects/first') data = projects.find(project => project.id === 'first');
@@ -88,6 +93,7 @@ beforeEach(() => {
           if (planSaveError) return { ok: false, json: async () => ({ error: planSaveError }) };
           planRevision = { ...JSON.parse(String(options.body)), id: 'sprint', projectId: 'first', author: 'Alice',
             createdAt: 1, revision: (planRevision?.revision ?? 0) + 1, checks: [] } as PlanRevision;
+          if (options.method === 'POST') planEntries.unshift({ ...planRevision, projectName: 'first app', checkCount: 0 });
           data = planRevision;
         } else if (path.endsWith('/sprint')) data = planRevision;
         else data = planRevision ? [{ ...planRevision, checkCount: planRevision.checks.length,
@@ -97,7 +103,15 @@ beforeEach(() => {
             { id: 'rc2', conclusion: 'failed', passed: 2, total: 3, createdAt: 3 },
           ] }] : [];
       }
-      else if (path === '/api/projects/first/test-plans/sprint/cycles') data = options?.method === 'POST' ? { id: 'new-cycle' } : [];
+      else if (path === '/api/projects/first/test-plans/sprint/cycles') data = options?.method === 'POST' ? { id: 'new-cycle' } : activeCycle ? [activeCycle.cycle] : [];
+      else if (path === '/api/projects/first/test-plans/sprint/cycles/rc3/execute' && activeCycle) {
+        const ids = JSON.parse(String(options?.body)).checkIds;
+        activeCycle = { ...activeCycle, items: (activeCycle.items as Array<{ check: { id: string } }>).map(item => ids.includes(item.check.id)
+          ? { ...item, result: { status: 'running', requestState: 'queued' } } : item) };
+        data = { requests: [] };
+      }
+      else if (path === '/api/projects/first/test-plans/sprint/cycles/rc3') data = activeCycle;
+      else if (path === '/api/projects/first/test-plans/sprint/cycles/rc3/reports') data = [];
       else if (path === '/api/projects/first/test-plans/sprint/cycles/new-cycle') return { ok: false, json: async () => ({ error: 'Fixture cycle' }) };
       else if (planScan && (path === '/api/projects/first/scans' && options?.method === 'POST' || path === `/api/projects/first/scans/${planScan.scanId}`)) data = planScan;
       else if (path === '/api/projects/first/scans') data = scans;
@@ -113,6 +127,10 @@ beforeEach(() => {
       else if (path === '/api/workers/mac/pause' && options?.method === 'POST') data = JSON.parse(String(options.body));
       else if (/^\/api\/projects\/[^/]+\/status$/.test(path)) data = { ready: projectReady, blockers: [], latestScan: null };
       else if (/^\/api\/projects\/[^/]+\/catalogs$/.test(path)) data = catalogs.filter(catalog => catalog.projectId === path.split('/')[3]);
+      else if (path === '/api/projects/first/catalogs/snapshot') data = { suites: [{ id: 'smoke', cases: [
+        { caseId: 'other', file: 'other.test.ts', description: '其他用例' },
+        { caseId: 'setup', file: 'setup.test.ts', description: '从安全中心打开设置' },
+      ] }] };
       else if (path === '/api/plan-reports') {
         const projectId = url.searchParams.get('projectId');
         const offset = Number(url.searchParams.get('offset'));
@@ -124,11 +142,13 @@ beforeEach(() => {
       }
       else if (path.startsWith('/api/plan-reports/')) {
         const report = reports.find(entry => path.endsWith(`/${entry.id}`))!;
-        data = { id: report.id, author: 'Alice', createdAt: 1, summary: {
+        data = { id: report.id, author: 'Alice', createdAt: 1, note: publishedItems.length ? '复核风险' : undefined, summary: {
           plan: { id: 'sprint', projectId: report.projectId, name: report.title, revision: 1, configurations: [], sources: [] },
-          cycle: { id: 'rc2', name: 'RC2', candidates: [] },
+          cycle: { id: 'rc2', name: 'RC2', candidates: publishedItems.length ? [
+            { configurationId: 'ios', catalogId: 'snapshot', build: 'ios-dev', commit: 'a'.repeat(40) },
+          ] : [], resolution: [{ id: 'check', selection: { suite: 'smoke', caseId: 'setup' } }] },
           conclusion: 'passed', counts: { total: 0, pending: 0, running: 0, passed: 0, failed: 0, blocked: 0, skipped: 0, interrupted: 0 },
-          items: [], coverage: [],
+          items: publishedItems, coverage: [],
         } };
       }
       else if (path === '/api/run-reports') {
@@ -946,6 +966,31 @@ it('opens report links in the same document', async () => {
   expect(document.querySelector("header[data-ui~=app-header]")).not.toBeNull();
 });
 
+it('shows the published case description after run cleanup and keeps available replay links scoped', async () => {
+  seedReportAttempts();
+  reports = [{ id: 'release', projectId: 'first', title: 'Release' }];
+  const check = { method: 'automated', configurationId: 'ios', sources: [] };
+  const cleared = { kind: 'automated', status: 'passed', author: 'Alice', at: 1 };
+  const retained = { ...cleared, status: 'failed', requestId: 'original', replay: { id: 'bundle', testId: '-123', attemptId: 'attempt-0' } };
+  publishedItems = [
+    { check: { ...check, id: 'check', title: '设置' }, result: cleared, history: [cleared] },
+    { check: { ...check, id: 'pay', title: '付款' }, result: retained, history: [retained] },
+  ];
+  await mount('/plan-reports/release');
+  const [setup, payment] = document.querySelectorAll('.report-case');
+  const toggle = setup.querySelector('button')!;
+  expect(toggle.textContent).toContain('测试详情');
+  await act(async () => toggle.click());
+  expect(setup.textContent).toContain('从安全中心打开设置');
+  expect(setup.textContent).toContain('setup.test.ts');
+  expect(setup.textContent).toContain('执行任务已清理');
+  expect(setup.querySelector('a')).toBeNull();
+  expect(payment.textContent).toContain('首次付款');
+  expect(payment.textContent).not.toContain('执行任务已清理');
+  expect(payment.querySelector<HTMLAnchorElement>('a[href^="/run-reports/"]')?.search).toContain('planReportId=release');
+  expect(document.querySelector('.report-notes')?.textContent).toMatch(/发布备注\s*复核风险/);
+});
+
 it('links from a replay to its plan report and scoped report directory', async () => {
   seedReportAttempts();
   reports = [{ id: 'release', projectId: 'first', title: 'Release' }];
@@ -1087,6 +1132,8 @@ it('opens the exact attempt in a shared report URL and allows recovery from an u
   await act(async () => root.unmount());
   root = createRoot(container);
   await mount('/shared/run-reports/bundle?testId=missing&attemptId=attempt-0');
+  expect(document.querySelector('[data-ui="workspace-status"]')).toBeNull();
+  expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith('/api/scan-activity'))).toBe(false);
   expect(document.querySelector('[role=alert]')?.textContent).toContain('找不到链接指定的用例执行记录');
   expect(replaySteps()).toBeUndefined();
   await toggleReportAttempts();
@@ -1705,7 +1752,27 @@ it('keeps the creation dialog on the project directory', async () => {
 
 const planSide = 'section[aria-label="副视图"]';
 
+it('opens the editor directly for the only active project, even with an empty plan list', async () => {
+  seedProjects();
+  projects[1].archivedAt = 1;
+  await mount('/test-plans');
+  const create = document.querySelector<HTMLButtonElement>('main header button')!;
+  expect(create?.textContent).toBe('新建测试计划');
+  await act(async () => create.click());
+  expect(document.querySelector(`${planSide} form`)?.textContent).toContain('first app');
+});
+
+it('links to the project directory when there is no project for a new plan', async () => {
+  await mount('/test-plans');
+  const create = document.querySelector<HTMLButtonElement>('main header button')!;
+  expect(create?.textContent).toBe('新建测试计划');
+  await act(async () => create.click());
+  expect(document.querySelector(`${planSide} a[href="/projects"]`)).not.toBeNull();
+  expect(document.querySelector(`${planSide} form`)).toBeNull();
+});
+
 it.each([
+  { label: 'create from all projects', path: '/test-plans', title: '新建测试计划', triggerLabel: '新建测试计划', method: 'POST' },
   { label: 'create', path: '/projects/first/plans', title: '新建测试计划', triggerLabel: '新建测试计划', method: 'POST' },
   { label: 'edit from the list', path: '/projects/first/plans', title: '编辑测试计划', triggerLabel: '添加用例', method: 'PUT' },
   { label: 'edit from full details', path: '/projects/first/plans/sprint', title: '编辑测试计划', triggerLabel: '添加用例', method: 'PUT' },
@@ -1720,14 +1787,25 @@ it.each([
   const planList = document.querySelector('[aria-label="测试计划列表"]');
   const preview = method === 'PUT' && path.endsWith('/plans');
   if (preview) {
-    expect(await click('main a[href="/projects/first/plans/sprint"]')).toBe(true);
+    await click('main button[aria-label="预览 Sprint"]');
     expect(document.querySelector(`${planSide} h1`)?.textContent).toBe('Sprint');
     expect(planList?.querySelector('a')?.getAttribute('aria-current')).toBe('true');
     expect(document.querySelector(`${planSide} [aria-label="打开完整详情"]`)?.getAttribute('href')).toBe('/projects/first/plans/sprint');
   }
   const openEditor = async () => {
     const trigger = [...document.querySelectorAll<HTMLButtonElement>('main button')].find(button => button.textContent === triggerLabel)!;
+    expect(trigger).toBeDefined();
     await act(async () => trigger.click());
+    if (path === '/test-plans') {
+      const picker = document.querySelector<HTMLSelectElement>(`${planSide} select[aria-label="所属项目"]`)!;
+      expect(picker.value).toBe('');
+      expect([...picker.options].map(option => option.value)).toEqual(['', 'first', 'second']);
+      await act(async () => {
+        picker.value = 'first';
+        picker.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      expect(document.querySelector(`${planSide} form`)?.textContent).toContain('first app');
+    }
   };
   await openEditor();
   expect(document.querySelector(`${planSide} header h2`)?.textContent).toBe(title);
@@ -1896,7 +1974,7 @@ it('uses the same selected commit for all configurations of a full cycle', async
   await clickPlanAction('运行测试');
   const submit = document.querySelector<HTMLButtonElement>('main form button[type="submit"]')!;
   expect(submit.disabled).toBe(true);
-  const [commit] = document.querySelectorAll<HTMLSelectElement>('main form select');
+  const commit = [...document.querySelectorAll<HTMLSelectElement>('main form select')].find(select => select.labels?.[0]?.textContent?.startsWith('选择提交'))!;
   expect([...commit.options].map(option => option.value)).toEqual(['shared', 'previous']);
   await act(async () => {
     commit.value = 'previous';
@@ -1945,8 +2023,8 @@ it('opens the bound branch cases from plan details and starts a full cycle witho
   role = 'operator';
   await mount('/projects/first/plans/sprint');
   expect([...document.querySelectorAll('main button')].some(button => button.textContent === '保存为回归集')).toBe(false);
-  await clickPlanAction('查看测试用例');
-  const directory = document.querySelector('[aria-label="分支测试用例"]')!;
+  await clickPlanAction('测试用例');
+  const directory = document.querySelector('[aria-label="分支测试用例"]')!.parentElement!;
   expect(directory.textContent).toContain(planBranch);
   expect(directory.textContent).toContain('aaaaaaaaaaaa');
   expect(directory.textContent).toContain('Checkout');
@@ -2072,4 +2150,66 @@ it('shows a year of daily activity and lets users inspect a day and drill into p
   expect(activity.textContent).toContain('2026-12-07 · 0 项');
   await click('a[aria-label="查看失败任务，1 项"]');
   expect(window.location.pathname + window.location.search).toBe('/projects/second/runs?lane=failed');
+});
+
+it('tracks completed checks separately from passes and keeps the failure filter while managing cases', async () => {
+  const plan = seedPlanRun();
+  activeCycle = { plan, cycle: { id: 'rc3', name: 'RC3', revision: 1, candidates: [] }, coverage: [], conclusion: 'failed',
+    counts: { total: 2, running: 1, failed: 1, passed: 0, pending: 0, blocked: 0, skipped: 0, interrupted: 0 },
+    items: plan.checks.map((check, index) => ({ check, history: [], result: index ? { status: 'running', requestState: 'queued' } : { status: 'failed', note: 'Timeout' } })) };
+  await mount('/projects/first/plans/sprint');
+  const progress = document.querySelector('progress[aria-label="轮次进度"]') as HTMLProgressElement;
+  expect(progress?.value).toBe(1);
+  expect(progress.max).toBe(2);
+  expect(document.querySelector('main')?.textContent).toContain('排队中');
+  await click('button[aria-label="失败 1"]');
+  await clickPlanAction('测试用例');
+  expect(document.querySelector('[aria-label="计划用例列表"]')?.textContent).toContain('Checkout');
+  await clickPlanAction('测试执行');
+  expect(document.querySelectorAll('[aria-label="轮次验证项"] tbody tr')).toHaveLength(1);
+  await click('[aria-label="轮次验证项"] .plan-title');
+  expect(document.querySelector(`${planSide}`)?.textContent).toContain('Timeout');
+  await clickPlanAction('重跑失败项 1');
+  const rows = document.querySelectorAll('[aria-label="轮次验证项"] tbody tr');
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain('排队中');
+  expect(rows[0].textContent).toContain('iOS');
+});
+
+it('saves the chosen scope and bulk changes without overwriting plan configuration', async () => {
+  const plan = seedPlanRun();
+  plan.cases = [{ caseKey: 'checkout', title: 'Checkout', version: '1', required: true, method: 'automated', binding: { caseId: planCaseId }, criteria: [] }];
+  await mount('/projects/first/plans/sprint');
+  const scope = document.querySelector<HTMLSelectElement>('select[aria-label="默认运行范围"]');
+  expect(scope?.value).toBe('catalog');
+  await act(async () => { scope!.value = 'plan'; scope!.dispatchEvent(new Event('change', { bubbles: true })); });
+  await click('input[aria-label="选择 Checkout"]');
+  await clickPlanAction('设为选测');
+  await clickPlanAction('保存更改');
+  expect(planRevision).toMatchObject({ revision: 2, scope: 'plan', configurations: plan.configurations, cases: [{ required: false }] });
+});
+
+it('integrates cross-project scan activity into one workspace status bar and follows a scan', async () => {
+  seedProjects();
+  const scan = { projectId: 'first', configRevision: 1, commit: 'a'.repeat(40), createdAt: 1, updatedAt: 2 };
+  scans = [
+    { ...scan, scanId: 'working', status: 'running', branch: 'release', workerId: 'mac' },
+    { ...scan, scanId: 'queued', status: 'queued', branch: 'main', queue: { reason: 'project_busy', workerIds: ['mac'] } },
+    { ...scan, scanId: 'old', status: 'failed', branch: 'old' },
+  ];
+  await mount('/projects/second/kanban');
+  const bar = '[data-ui="cloud-shell"] > footer[data-ui="workspace-status"]';
+  expect(document.querySelectorAll('footer')).toHaveLength(1);
+  expect(document.querySelector(bar)?.textContent).toContain('自动刷新');
+  expect(document.querySelector(bar)?.textContent).toContain('运行记录');
+  expect(document.querySelector(bar)?.textContent).toContain('仓库扫描 2');
+  await click(bar + ' [data-ui="scan-activity"]');
+  const panel = '[data-ui="scan-activity-panel"]';
+  expect(document.querySelector(panel)?.textContent).toContain('first app');
+  expect(document.querySelector(panel)?.textContent).toContain('此项目已有扫描在运行');
+  expect(document.querySelector(panel)?.textContent).not.toContain('old');
+  await click(panel + ' a[href="/projects/first/scans"]');
+  expect(window.location.pathname).toBe('/projects/first/scans');
+  expect(document.querySelector(bar)?.textContent).not.toContain('自动刷新');
+  expect(document.querySelector(bar)?.textContent).toContain('仓库扫描 2');
 });

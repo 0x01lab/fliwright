@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/native"
 path: "packages/fliwright-native"
-source_fingerprint: "ca6debea33b9adf78ecf735a6c18477d59e86ce7ee609684d645bf37d2b56ef9"
+source_fingerprint: "8f8581c558c6e58ad121b1a31552998ca24198da58025cbe846c6de7762b5b98"
 generated: true
 ---
 

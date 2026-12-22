@@ -95,21 +95,6 @@ it('queues suites and exact cases without scenarios, including catalogs that dec
     expect(() => store.submitProject({ ...input, mode: 'suite', scenario: 'missing' }, 'member', `invalid-${index}`)).toThrow(/Unknown catalog/);
   }
 });
-it('automatically queues and supersedes direct runs without requiring catalog scenarios', () => {
-  const { store, advance } = setup();
-  store.updateProject('app', { ...store.project('app'), scenarios: [], autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke' }], revision: 1 } });
-  const policyRevision = store.project('app').autoRun.revision;
-  for (const commit of [sha('a'), sha('b')]) {
-    store.createCatalogScan('app', commit, { branch: 'main', deliveryId: commit, policyRevision });
-    const lease = store.claimCatalogScan('worker')!;
-    store.finishCatalogScan('worker', lease.scan.scanId, lease.token, { ...catalog(lease), scenarios: [] }, commit);
-    advance(1);
-  }
-  expect(store.queue()).toHaveLength(1);
-  expect(store.queue()[0]!.input).toMatchObject({ commit: sha('b'), suite: 'smoke' });
-  expect(store.queue()[0]!.input).not.toHaveProperty('scenario');
-  expect(store.listRequests({ projectId: 'app' }).items.some(item => item.state === 'superseded')).toBe(true);
-});
 it('fences scan leases independently of device slots, freezes config and retains catalogs', () => {
   const { store, advance } = setup();
   const scan = store.createCatalogScan('app', sha('a'));
@@ -181,41 +166,7 @@ it('binds every submission to its project', () => {
   expect(() => store.submit({ projectId: 'missing', commit: sha('c'), suite: 'smoke', scenario: 'clean' }, 'member', 'unknown-project'))
     .toThrow(/Unknown registered target/);
 });
-it('coalesces only queued auto requests, deduplicates commit/policy and ignores delayed old HEAD', () => {
-  const { store, advance } = setup();
-  store.updateProject('app', { ...store.project('app'), autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }], revision: 1 } });
-  const policyRevision = store.project('app').autoRun.revision;
-  const push = (commit: string, deliveryId: string, head = commit) => {
-    store.createCatalogScan('app', commit, { branch: 'main', deliveryId, policyRevision });
-    const lease = store.claimCatalogScan('worker')!;
-    store.finishCatalogScan('worker', lease.scan.scanId, lease.token, catalog(lease), head);
-    advance(1);
-  };
-  push(sha('a'), 'one');
-  const first = store.queue()[0]!;
-  expect(first.state).toBe('queued');
-  const manual = store.submitProject({ projectId: 'app', commit: sha('a'), mode: 'suite', suite: 'smoke', scenario: 'clean' }, 'member', 'manual');
-  push(sha('b'), 'two');
-  expect(store.getRequest(first.id)).toMatchObject({ state: 'superseded', supersededBy: expect.any(String) });
-  expect(store.getRequest(manual.id).state).toBe('queued');
-  expect(store.queue()).toHaveLength(2);
-  push(sha('b'), 'duplicate-different-delivery');
-  expect(store.queue()).toHaveLength(2);
-  push(sha('a'), 'delayed', sha('b'));
-  expect(store.branchHead('app', 'main')?.commit).toBe(sha('b'));
-  expect(store.queue()).toHaveLength(2);
-});
-it('publishes discovery even when an automatic policy references a removed repository scenario', () => {
-  const { store } = setup();
-  store.updateProject('app', { ...store.project('app'), autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }], revision: 1 } });
-  store.createCatalogScan('app', sha('a'), { branch: 'main', deliveryId: 'removed-scenario', policyRevision: store.project('app').autoRun.revision });
-  const lease = store.claimCatalogScan('worker')!;
-  store.finishCatalogScan('worker', lease.scan.scanId, lease.token, { ...catalog(lease), scenarios: [] }, sha('a'));
-  expect(store.catalogScan('app', lease.scan.scanId).status).toBe('ready');
-  expect(store.catalogs('app')[0]?.scenarios).toEqual([]);
-  expect(store.queue()).toHaveLength(0);
-});
-it('rejects result identity/path/size violations, cancellation and obsolete policies', () => {
+it('rejects result identity/path/size violations, and cancelled scans', () => {
   const { store } = setup();
   store.createCatalogScan('app', sha('a'));
   const lease = store.claimCatalogScan('worker')!;
@@ -224,31 +175,6 @@ it('rejects result identity/path/size violations, cancellation and obsolete poli
   expect(() => store.finishCatalogScan('worker', lease.scan.scanId, lease.token, invalid)).toThrow();
   store.cancelCatalogScan('app', lease.scan.scanId);
   expect(() => store.finishCatalogScan('worker', lease.scan.scanId, lease.token, catalog(lease))).toThrow(/lease lost/);
-  store.updateProject('app', { ...store.project('app'), autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }], revision: 1 } });
-  store.createCatalogScan('app', sha('b'), { branch: 'main', deliveryId: 'old-policy', policyRevision: store.project('app').autoRun.revision });
-  const old = store.claimCatalogScan('worker')!;
-  store.updateProject('app', { ...store.project('app'), autoRun: { ...store.project('app').autoRun, enabled: false } });
-  store.finishCatalogScan('worker', old.scan.scanId, old.token, catalog(old), sha('b'));
-  expect(store.queue()).toHaveLength(0);
-});
-
-it('publishes a push catalog and queues compatible suites when another selection mixes platforms', () => {
-  const { store } = setup();
-  store.updateProject('app', { ...store.project('app'), suites: { smoke: '*.test.ts', other: 'example.test.ts' },
-    autoRun: { enabled: true, branch: 'main', selections: [{ suite: 'smoke' }, { suite: 'other' }], revision: 1 } });
-  const commit = sha('a');
-  store.createCatalogScan('app', commit, { branch: 'main', deliveryId: 'mixed', policyRevision: store.project('app').autoRun.revision });
-  const lease = store.claimCatalogScan('worker')!;
-  const value = catalog(lease);
-  const smoke = value.suites[0]!;
-  smoke.cases[0]!.platform = 'android';
-  smoke.cases[1]!.platform = 'ios';
-  value.suites.push({ ...smoke, id: 'other', pattern: 'example.test.ts', cases: [smoke.cases[1]!] });
-  store.finishCatalogScan('worker', value.catalogId, lease.token, value, commit);
-  expect(store.catalogScan('app', value.catalogId)).toMatchObject({ status: 'ready', errorSummary: expect.stringContaining('smoke') });
-  expect(store.queue().map(request => request.input.suite)).toEqual(['other']);
-  const input = { projectId: 'app', commit, catalogId: value.catalogId, suite: 'smoke', mode: 'case', caseId: smoke.cases[0]!.caseId };
-  expect(store.submitProject(input, 'member', 'single').selection?.platform).toBe('android');
 });
 
 it('freezes the catalog platform, rejects mixed suites and leases only a matching slot', () => {

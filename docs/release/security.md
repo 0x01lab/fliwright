@@ -11,10 +11,16 @@ input, reset application state, and configure mocks. Anyone who can reach the
 app's Dart VM Service can potentially invoke powerful debug behavior. Treat the
 VM Service URL and the machine running the app as trusted test infrastructure.
 
-The CLI and its local connection workers have the permissions of their invoking
-process. Session sockets and control files use local owner permissions. The
-worker exposes the CLI command registry rather than arbitrary bridge methods.
-It does not add authentication to the app's VM Service.
+Fliwright Server runs under the local user account. CLI, VS Code and Studio
+negotiate capabilities over a private Unix socket. Project handles scope
+permissions to a connection. Only authorize execution, file writes, external
+tools and whitebox access in projects you trust. Closing a client can leave
+a shared session or task running. The server adds no authentication to the
+app’s VM Service.
+
+Keep the server directory (default `~/.fliwright/server/default`, overridable
+with `FLIWRIGHT_SERVER_DIR`) private to its owner. Keep server state, session
+journals and runtime data out of source control and public artifacts.
 
 ## Safe deployment rules
 

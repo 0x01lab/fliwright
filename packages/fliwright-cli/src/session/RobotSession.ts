@@ -1,12 +1,13 @@
+import type { Authority } from './TaskControl.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { EndpointLeaseManager, type DiscoveryAccess, readSourcePlan, robotDirectory, type RobotExplorer } from '@fliwright/core';
+import { EndpointLeaseManager, readSourcePlan, robotDirectory, type RobotExplorer } from '@fliwright/core';
 import { z } from 'zod';
 import { CliError, type CommandContext } from '../CommandRegistry.js';
 import { agentFlags, explorationAgent } from '../commands/exploration-agent.js';
 import { discoveryFlags, discoveryWorkspace } from '../commands/discovery-access.js';
-import { sessionListCommand, sessionOpenCommand, sessionRequest } from './client.js';
+import { sessionOpenCommand, sessionRequest } from './client.js';
 
 const text = z.string().min(1);
 export const taskId = z.string().regex(/^[a-f0-9]{64}$/);
@@ -64,9 +65,11 @@ async function control(context: CommandContext, record: RobotRecord, command: st
   }
 }
 
-export async function submit(input: RobotRequest, context: CommandContext) {
+export async function submit(input: RobotRequest, context: CommandContext, authority?: Authority, register?: (sessionId: string, id: string, directory: string) => Promise<void>,
+  acquire?: () => Promise<string>) {
   explorationAgent(input, input.strategy !== 'robot');
-  const { cwd, signal, session } = context;
+  const { cwd, signal } = context;
+  let session = context.session;
   const { scope, surface, target, branch, vmUrl, deviceId } = input;
   if ((vmUrl && deviceId) || (session && (vmUrl || deviceId))) throw new CliError('INVALID_INPUT', 'Choose one endpoint, device or session.', 2);
   if ((['surface', 'replay'].includes(scope) && !surface) || (scope === 'target') !== Boolean(target) ||
@@ -84,8 +87,9 @@ export async function submit(input: RobotRequest, context: CommandContext) {
     const candidates = new Set(plan.entries.filter(entry => entries.some(step => step.entryId === entry.id)).map(entry => entry.candidateId));
     if (input.allowCandidate?.some(id => !candidates.has(id))) throw new CliError('INVALID_INPUT', 'Candidate outside the reviewed scenario.', 2);
   }
+  if (!session && acquire) session = await acquire();
   const directory = await robotDirectory(workspace);
-  const id = hash([directory, input.requestKey ?? context.requestId]);
+  const id = hash([directory, scope === 'replay' ? 'replay' : 'explore', input.requestKey ?? context.requestId]);
   const signature = hash([session, { ...input, allowAction: [...new Set(input.allowAction)].sort() }]);
   const lock = await locks.acquire(`robot://local/${id}`, { signal });
   try {
@@ -96,39 +100,12 @@ export async function submit(input: RobotRequest, context: CommandContext) {
     }
     const sessionId = session ?? (await sessionOpenCommand({ cwd, vmUrl, deviceId }, signal)).sessionId;
     try {
-      return await sessionRequest(cwd, sessionId, { type: 'robot', command: 'start', taskId: id, signature, directory,
+      await register?.(sessionId, id, directory);
+      return await sessionRequest(cwd, sessionId, { type: 'robot', authority, command: 'start', taskId: id, signature, directory,
         input: { ...input, vmUrl: undefined, deviceId: undefined } }, signal) as RobotSnapshot;
     } catch (error) {
       if (!session) await sessionRequest(cwd, sessionId, { type: 'close' }, AbortSignal.timeout(3000)).catch(() => {});
       throw error;
     }
   } finally { await lock.release(); }
-}
-
-export async function controlRobot(command: 'status' | 'pause' | 'resume' | 'stop', id: string, context: CommandContext,
-  access: DiscoveryAccess = { mode: 'blackbox' }) {
-  const workspace = await discoveryWorkspace(context.cwd, access, context.signal);
-  const record = await readRecord(await robotDirectory(workspace), taskId.parse(id));
-  if (record) return control(context, record, command);
-  // A checkout changes the evidence partition, but a live worker still owns
-  // the original task. Only allow observing or stopping it across revisions.
-  if (command === 'status' || command === 'stop') {
-    const sessions = context.session ? [{ sessionId: context.session }] : (await sessionListCommand(context.cwd)).sessions;
-    for (const { sessionId } of sessions) {
-      try {
-        return await sessionRequest(context.cwd, sessionId, { type: 'robot', command, taskId: id, mode: access.mode }, context.signal) as RobotSnapshot;
-      } catch (error) {
-        if (!(error instanceof CliError) || !['TASK_UNAVAILABLE', 'SESSION_UNAVAILABLE'].includes(error.code)) throw error;
-      }
-    }
-  }
-  throw new CliError('TASK_UNAVAILABLE', 'Unknown task in this worktree context.', 4);
-}
-
-export function startRobot(input: unknown, context: CommandContext) {
-  return submit(start.strict().parse(input), context);
-}
-
-export function replayRobot(input: unknown, context: CommandContext) {
-  return submit({ ...replay.strict().parse(input), scope: 'replay' }, context);
 }

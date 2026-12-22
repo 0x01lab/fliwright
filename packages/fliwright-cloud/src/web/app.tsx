@@ -71,6 +71,7 @@ import { WorkspaceHeader, type CloudUser, type ProjectDirectory } from './Worksp
 import { activeProjectView, boardDestination, evidenceDestination, plansDestination, reportsDestination, runHistoryDestination, useWorkspaceProjectId, type ProjectView, type WorkspacePage } from './ProjectNavigation.js';
 import { RequestElapsed, RequestMonitor } from './RequestMonitor.js';
 import { Tabs, TabsList, TabsTrigger } from './components/ui/tabs.js';
+import { WorkspaceStatus } from './WorkspaceStatus.js';
 import { WorkspaceAlerts, WorkspaceWarning } from './WorkspaceAlerts.js';
 import { PageBreadcrumb } from './PageBreadcrumb.js';
 import { WorkspacePanelHeader, WorkspaceSplit } from './WorkspaceSplit.js';
@@ -247,6 +248,7 @@ function Layout({
   const page = useMatches<AnyRouter, WorkspacePage>({ select: matches => matches.at(-1)?.staticData.workspacePage ?? 'other' });
   const splitWorkspace = useMatches<AnyRouter, boolean>({ select: matches => matches.at(-1)?.staticData.splitWorkspace ?? false });
   const contentSpacing = ['reports', 'run-reports', 'overview', 'run-history'].includes(page) ? '' : 'gap-3 px-4 pt-4 max-sm:px-3 max-sm:pt-3';
+  const [statusHeight, setStatusHeight] = useState(0);
   const showWorkerAlert = !reportDetail && !shared && path !== '/workers' && !path.startsWith('/requests/') && !workers.error &&
     workers.data?.some(worker => worker.health === 'healthy') === false;
   const webMcpUser = !shared && me?.kind === 'browser' ? me.name : undefined;
@@ -275,16 +277,18 @@ function Layout({
         跳至内容
       </a>
       {(!shared || !reportDetail) && <WorkspaceHeader directory={directory} user={me} shared={shared} page={page} projectId={projectId} projectStatus={projectStatus} theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />}
-      <WorkspaceAlerts theme={theme} workerWarning={showWorkerAlert && (
+      <WorkspaceAlerts statusHeight={shared ? 0 : statusHeight} theme={theme} workerWarning={showWorkerAlert && (
         <WorkspaceWarning name="worker-connection-alert" action={
           <Link to="/workers">{me?.role === 'admin' ? '设置 Worker' : '查看 Worker 主机'}</Link>
         }>暂无正常连接的 Worker</WorkspaceWarning>
       )}>
+        <WorkspaceStatus shared={shared} board={page === 'board'} devices={path === '/devices'} projects={directory.data} onHeight={setStatusHeight}>
         <main className={`grid w-full min-w-0 content-start pb-6 max-sm:pb-4 ${contentSpacing}`} id="content" tabIndex={-1} data-ui="cloud-content">
           <TeamContext.Provider value={{ user: me, directory, workers }}>
             <CloudPageSelection.Provider value={pageSelection}>{children}</CloudPageSelection.Provider>
           </TeamContext.Provider>
         </main>
+        </WorkspaceStatus>
       </WorkspaceAlerts>
     </div>
   );
@@ -1392,7 +1396,7 @@ const planDetailRoute = createRoute({ getParentRoute: () => projectRoute, path: 
   const { projectId, planId } = planDetailRoute.useParams();
   return <TestPlanDetail key={planId} projectId={projectId} planId={planId} />;
 } });
-const planCycleRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans/$planId/cycles/$cycleId', validateSearch: search => ({ requestId: typeof search.requestId === 'string' ? search.requestId : undefined }), staticData: { workspacePage: 'plans' }, component: () => {
+const planCycleRoute = createRoute({ getParentRoute: () => projectRoute, path: 'plans/$planId/cycles/$cycleId', validateSearch: search => ({ requestId: typeof search.requestId === 'string' ? search.requestId : undefined, failed: search.failed === true || undefined }), staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
   const { projectId, planId, cycleId } = planCycleRoute.useParams();
   return <TestCyclePage key={cycleId} projectId={projectId} planId={planId} cycleId={cycleId} />;
 } });
@@ -1443,7 +1447,10 @@ const routeTree = rootRoute.addChildren([
   createRoute({ getParentRoute: () => rootRoute, path: '/run-history', validateSearch: runHistorySearch, staticData: { workspacePage: 'run-history' }, component: RunHistoryRoutePage }),
   legacyExecutionReportsRoute,
   createRoute({ getParentRoute: () => rootRoute, path: '/test-cases', staticData: { workspacePage: 'cases' }, validateSearch: listSearch, component: AllTestCases }),
-  createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: AllTestPlans }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/test-plans', staticData: { workspacePage: 'plans', splitWorkspace: true }, component: () => {
+    const { directory } = useContext(TeamContext)!;
+    return <AllTestPlans directory={directory} />;
+  } }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/',

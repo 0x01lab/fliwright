@@ -316,9 +316,7 @@ script('register with captcha', async ({ page, flow }) => {
   // 校验通过后立刻续跑下一步（填 SMS / OTP），写在一起最稳
 });
 
-// VM URL 解析顺序与 Fliwright runtime 一致：显式 env 优先，回退到 VS Code 插件 / flutter run
-// 写入的 workspace config（.fliwright/config.json）。没有这个回退，不带 --vm-url / env 直接跑会报
-// "No VM Service URL provided"。
+// 环境变量优先，随后通过 Core 读取本机 workspace 配置。
 function resolveVmServiceUrl() {
   return process.env.FLIWRIGHT_VM_URL?.trim()
     || process.env.FLIWRIGHT_VM_SERVICE_URL?.trim()

@@ -72,5 +72,5 @@ Refresh the installed contract with `fliwright schema tdd.stop --json`. That com
 ## Related commands
 
 - [tdd start](./command-tdd.start.md) — Start a persistent TDD runtime inside an existing connection session.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

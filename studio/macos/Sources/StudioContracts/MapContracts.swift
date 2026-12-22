@@ -1,15 +1,42 @@
 import AppKit
 
+struct MapNavigation: Codable, Equatable, Sendable {
+    enum Role: String, Codable, Sendable { case tab, child }
+    let role: Role
+    let index: Int
+    let parent: String?
+}
+
+struct MapCapture: Codable, Equatable, Sendable {
+    let pixelWidth, pixelHeight: Int
+    var deviceName, platform: String?
+    var viewportWidth, viewportHeight: Double?
+
+    var displaySize: CGSize? {
+        guard pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let scale = 420 / CGFloat(max(pixelWidth, pixelHeight))
+        return CGSize(width: CGFloat(pixelWidth) * scale, height: CGFloat(pixelHeight) * scale)
+    }
+}
+
 struct MapSurface: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     var thumbnailRef: String? = nil
+    var capture: MapCapture? = nil
+    var widgets: [String]? = nil
+    var exploring: Bool? = nil
+    var stale: Bool? = nil
+    var navigation: MapNavigation? = nil
 }
 
 struct MapTransition: Codable, Equatable, Identifiable, Sendable {
     let id: String
     let fromId: String
     let toId: String
+    enum Status: String, Codable, Sendable { case candidate, recheck }
+    var status: Status? = nil
+    var isReturn: Bool? = nil
 }
 
 enum MapError: Error {
@@ -112,11 +139,12 @@ protocol MapSource: Sendable {
 }
 
 enum CanvasCommand: Equatable, Sendable {
-    case fit, restore(Viewport), reveal(String), focusSelection, zoomBy(CGFloat)
+    case fit, restore(Viewport), reveal(String), follow(String), focusSelection, zoomBy(CGFloat)
 }
 
 enum CanvasEvent: Equatable, Sendable {
     case select(SelectionIntent)
+    case inspect(SelectionIntent)
     case selectInteractionTarget(String)
     case viewport(Viewport, userInitiated: Bool)
     case anchor(SelectionAnchor?)
@@ -128,6 +156,11 @@ protocol CanvasSurface: AnyObject {
     var onEvent: ((CanvasEvent) -> Void)? { get set }
     func update(snapshot: MapSnapshot, selection: SelectionIntent)
     func perform(_ command: CanvasCommand)
+}
+
+@MainActor
+protocol PageLabelCanvas: CanvasSurface {
+    var selectedRoute: String? { get set }
 }
 
 @MainActor

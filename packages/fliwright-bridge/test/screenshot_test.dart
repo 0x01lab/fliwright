@@ -8,6 +8,36 @@ import 'package:fliwright_bridge/fliwright_bridge.dart';
 import 'package:fliwright_bridge/src/extensions/inspect.dart';
 
 void main() {
+  testWidgets('viewport reports the visible main tab and ignores a covered bar',
+      (tester) async {
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: key,
+        home: Scaffold(
+          bottomNavigationBar:
+              NavigationBar(selectedIndex: 1, destinations: const [
+            NavigationDestination(icon: Icon(Icons.mail), label: 'Inbox'),
+            NavigationDestination(icon: Icon(Icons.star), label: 'Saved'),
+          ]),
+        )));
+    final registry = ExtensionRegistry();
+    ScreenshotExtension.register(registry);
+    Future<Object?> capture() async => (await tester.runAsync(() => registry
+            .invoke('ext.fliwright.screenshot', {
+          'waitForFrame': 'false',
+          'includeNavigation': 'true'
+        })))?['navigation'];
+    expect(await capture(), {'index': 1, 'count': 2});
+    final screen = await tester.runAsync(() =>
+        registry.invoke('ext.fliwright.screenshot', {'waitForFrame': 'false'}));
+    expect(screen?['environment'], contains('devicePixelRatio'));
+    expect(screen?['environment'], contains('locale'));
+    key.currentState!
+        .push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await tester.pumpAndSettle();
+    expect(await capture(), isNull);
+  });
+
   testWidgets(
       'long capture excludes floating bottom tabs and retains covered rows',
       (tester) async {

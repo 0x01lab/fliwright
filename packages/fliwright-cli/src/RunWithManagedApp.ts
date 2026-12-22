@@ -78,6 +78,8 @@ export async function runWithManagedApp(options: ManagedRunOptions, deps: Manage
     const result = await runCommand({ ...options, vmUrl, nativeDelegation: nativeRun?.delegation,
       managedAppControl: nativeRun?.managedAppControl ?? managedApp?.control, scenarioMode: 'managed-start', cwd, signal,
     }, { ...deps, resolveVmUrl: async () => vmUrl ?? null });
+    // Deferred launches only obtain the final endpoint inside the attempt.
+    if (managedApp && vmUrl) deps.onVmResolved?.(vmUrl);
     completed = true;
     return result;
   } finally {

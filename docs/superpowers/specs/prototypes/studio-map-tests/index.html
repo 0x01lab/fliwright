@@ -1,0 +1,2901 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Studio · 实时观察外部 Agent · 模拟任务</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #1c1c23;
+      color: #f5f5f7;
+      font:
+        13px -apple-system,
+        BlinkMacSystemFont,
+        'PingFang SC',
+        sans-serif;
+      user-select: none;
+      overflow: hidden;
+      font-variant-numeric: tabular-nums;
+      --muted: #b2b2bb;
+      --accent: #83c9ff;
+      --fail: #ff968c;
+      --dim: rgba(255, 255, 255, 0.09);
+      --glass: rgba(43, 43, 51, 0.84);
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+    }
+    button,
+    select {
+      cursor: pointer;
+    }
+    button {
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      white-space: nowrap;
+      border-radius: 9px;
+      min-height: 29px;
+    }
+    button:hover,
+    .on {
+      background: var(--dim);
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible {
+      outline: 2px solid var(--accent);
+    }
+    b,
+    strong {
+      font-weight: 600;
+    }
+    small,
+    .sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .fail {
+      color: var(--fail);
+    }
+    .accent {
+      color: var(--accent);
+    }
+    .pass {
+      color: #8cdeb1;
+    }
+    svg {
+      vertical-align: middle;
+      flex-shrink: 0;
+    }
+    button svg {
+      pointer-events: none;
+    }
+    .glass {
+      background: var(--glass);
+      backdrop-filter: blur(25px) saturate(140%);
+      box-shadow:
+        inset 0 0 0 1px #ffffff14,
+        0 5px 20px #0003,
+        0 1px 3px #0002;
+      border-radius: 20px;
+    }
+    #map {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      touch-action: none;
+      cursor: grab;
+      background-image: radial-gradient(circle, #ffffff30 0.8px, transparent 0.95px);
+    }
+    #map:active {
+      cursor: grabbing;
+    }
+    #world {
+      position: absolute;
+      transform-origin: 0 0;
+      pointer-events: none;
+    }
+    #edges {
+      overflow: visible;
+      position: absolute;
+    }
+    .edge {
+      stroke: #aaaab3;
+      stroke-width: 1.35;
+      fill: none;
+      marker-end: url(#tip);
+    }
+    .edge.lit {
+      stroke: var(--accent);
+      stroke-width: 2;
+      marker-end: url(#litTip);
+    }
+    .node {
+      position: absolute;
+      pointer-events: auto;
+      width: 154px;
+      height: 292px;
+      transition: opacity 0.18s;
+    }
+    .node .shot {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 20px;
+      background-image: url('../../../../../studio/macos/Tests/CanvasGolden.png');
+      background-size: 1358px 946px;
+      box-shadow: 0 6px 20px #0002;
+      transition: transform 0.18s;
+    }
+    .shot:hover {
+      transform: translateY(-3px);
+    }
+    .subdued {
+      opacity: 0.19;
+    }
+    .node.subdued:hover,
+    .node.subdued:focus-within {
+      opacity: 0.85;
+    }
+    .label,
+    .actions {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      left: 50%;
+      transform: translateX(-50%) scale(var(--inv));
+      transform-origin: top center;
+      white-space: nowrap;
+      gap: 7px;
+    }
+    .label {
+      top: calc(100% + 5px);
+      font-size: 12px;
+      color: #c9c9d1;
+    }
+    .label button {
+      min-height: 24px;
+      padding: 0 5px;
+      gap: 5px;
+    }
+    .label .bad {
+      color: var(--fail);
+    }
+    .label .ratio {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .meter {
+      display: flex;
+      gap: 2px;
+    }
+    .meter i {
+      display: block;
+      width: 3px;
+      height: 8px;
+      border-radius: 1px;
+      background: #ffffff30;
+    }
+    .meter i.full {
+      background: currentColor;
+    }
+    .actions {
+      bottom: calc(100% + 7px);
+      transform-origin: bottom center;
+      visibility: hidden;
+      padding: 3px 5px 3px 11px;
+      background: #383841;
+      border-radius: 16px;
+      box-shadow: 0 3px 14px #0004;
+      font-size: 12px;
+    }
+    .node:hover .actions,
+    .node:focus-within .actions,
+    .node.selected .actions,
+    .node.step .actions {
+      visibility: visible;
+    }
+    .node:hover,
+    .node.selected,
+    .node:focus-within {
+      z-index: 3;
+    }
+    .node:before {
+      content: '';
+      position: absolute;
+      left: 0;
+      width: 100%;
+      top: -10px;
+      height: 12px;
+    }
+    .actions button {
+      width: 26px;
+      min-height: 24px;
+    }
+    .num {
+      font-weight: 600;
+      color: var(--accent);
+    }
+    .step .actions {
+      background: #323842;
+    }
+    .here .actions {
+      color: #162332;
+      background: var(--accent);
+    }
+    .here .num {
+      color: inherit;
+    }
+    .here .shot {
+      transform: translateY(-5px);
+    }
+    .far .label,
+    .far .step:not(.here):not(:hover) .actions {
+      display: none;
+    }
+    .far .node.selected .label,
+    .far .node:hover .label {
+      display: flex;
+    }
+    header,
+    .float {
+      position: fixed;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      top: 14px;
+      left: 18px;
+      right: 18px;
+      pointer-events: none;
+    }
+    header > * {
+      pointer-events: auto;
+    }
+    header strong {
+      font-size: 15px;
+    }
+    header small {
+      font-size: 11px;
+    }
+    .space {
+      flex: 1;
+    }
+    .capsule {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      padding: 4px 6px;
+      border-radius: 24px;
+    }
+    .capsule button {
+      min-width: 32px;
+      min-height: 31px;
+      padding: 0 8px;
+      border-radius: 17px;
+    }
+    .divider {
+      height: 16px;
+      width: 1px;
+      background: #ffffff21;
+      margin: 0 4px;
+    }
+    .tool {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .filter.on {
+      color: var(--accent);
+    }
+    .filter span {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    #zoom {
+      bottom: 16px;
+      left: 16px;
+      gap: 0;
+    }
+    #zoom button {
+      padding: 0 6px;
+    }
+    #mini {
+      bottom: 16px;
+      right: 16px;
+      height: 91px;
+      width: 166px;
+      border-radius: 12px;
+      cursor: crosshair;
+    }
+    #sheet {
+      position: fixed;
+      width: clamp(278px, 19.65vw, 315px);
+      max-height: calc(100dvh - 155px);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow:
+        inset 0 0 0 1px #ffffff1c,
+        0 12px 48px #0005;
+      background: #2c2c33f0;
+    }
+    #sheet[hidden],
+    .float[hidden],
+    #palette[hidden],
+    #deviceMenu[hidden] {
+      display: none;
+    }
+    .heading,
+    .row,
+    .line {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .heading {
+      padding: 14px 14px 0 17px;
+    }
+    .heading b {
+      font-size: 16px;
+    }
+    .icon {
+      width: 28px;
+      flex-shrink: 0;
+    }
+    .intro {
+      padding: 6px 17px 12px;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+    .scroll {
+      overflow: auto;
+      padding: 0 10px 12px;
+      scrollbar-width: thin;
+      overscroll-behavior: contain;
+    }
+    .line {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 15px 7px 5px;
+    }
+    .row {
+      min-height: 35px;
+      padding: 0 5px;
+      gap: 4px;
+    }
+    .row > button:first-child {
+      flex: 1;
+      justify-content: flex-start;
+      padding: 0 4px;
+      white-space: normal;
+      text-align: left;
+    }
+    .row .more {
+      color: var(--muted);
+    }
+    .row .mark {
+      width: 15px;
+      text-align: center;
+    }
+    .primary {
+      background: #f0f0f4;
+      color: #222229;
+      width: 100%;
+      min-height: 34px;
+      font-weight: 600;
+      border-radius: 11px;
+    }
+    .primary:hover {
+      background: #d7e9ff;
+    }
+    .secondary {
+      background: #ffffff0e;
+      width: 100%;
+      min-height: 32px;
+    }
+    .actionsRow {
+      margin: 0 6px 6px;
+    }
+    .split {
+      margin: 11px 6px 7px;
+      height: 1px;
+      background: var(--dim);
+    }
+    .gap {
+      padding: 6px 9px;
+      color: var(--muted);
+    }
+    #palette {
+      position: fixed;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(480px, 96vw);
+      padding: 10px;
+      max-height: calc(100dvh - 100px);
+      overflow: auto;
+    }
+    #palette input {
+      width: 100%;
+      padding: 12px;
+      font-size: 16px;
+      border-radius: 12px;
+      background: #17171e77;
+    }
+    #palette .row button {
+      min-height: 36px;
+      padding: 0 9px;
+    }
+    #deviceMenu {
+      position: fixed;
+      top: 65px;
+      right: 18px;
+      padding: 7px;
+      border-radius: 14px;
+    }
+    #deviceMenu button {
+      display: flex;
+      padding: 0 10px;
+      width: 100%;
+      justify-content: flex-start;
+    }
+    @media (max-width: 980px) {
+      body.busy #zoom {
+        bottom: 70px;
+      }
+      #sheet {
+        max-height: calc(100dvh - 190px);
+      }
+    }
+    @media (max-width: 740px) {
+      header {
+        left: 8px;
+        right: 8px;
+        gap: 3px;
+      }
+      header strong,
+      header small,
+      .deviceName,
+      #mini,
+      .filter span {
+        display: none;
+      }
+      .capsule button {
+        padding: 0 6px;
+      }
+      .filter {
+        font-size: 12px;
+      }
+      #sheet {
+        max-height: 42dvh;
+        width: calc(100% - 24px);
+      }
+      .actions {
+        font-size: 11px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+        animation: none !important;
+      }
+    }
+    body.peek #sheet,
+    body.peek #mini {
+      visibility: hidden;
+    }
+    body.peek .subdued {
+      opacity: 0.12;
+    }
+    @media (max-width: 740px) {
+      body:has(#sheet:not([hidden])) #zoom {
+        display: none;
+      }
+      body:has(#sheet:not([hidden])) #sheet {
+        bottom: 12px;
+        top: auto !important;
+        max-height: min(44dvh, calc(100dvh - 240px));
+      }
+      .heading {
+        padding-top: 8px;
+      }
+      .intro {
+        padding: 2px 17px 7px;
+      }
+      .line {
+        margin-top: 7px;
+      }
+    }
+    [hidden] {
+      display: none !important;
+    }
+    #taskbar {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      top: 14px;
+      gap: 4px;
+      z-index: 4;
+    }
+    #taskButton {
+      max-width: 36vw;
+      gap: 9px;
+    }
+    #taskbar .name,
+    #activity .name {
+      font-weight: 600;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    #follow.on {
+      background: #244d69;
+      color: #b4dfff;
+    }
+    #follow {
+      padding: 0 12px;
+      gap: 5px;
+    }
+    .signal {
+      height: 7px;
+      width: 7px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: #8adfb6;
+    }
+    .signal.off {
+      background: #ffd084;
+    }
+    .signal.end {
+      background: var(--muted);
+    }
+    .menu {
+      position: fixed;
+      top: 62px;
+      overflow: auto;
+      max-height: calc(100dvh - 80px);
+      z-index: 5;
+      padding: 9px;
+      border-radius: 18px;
+      background: rgba(43, 43, 51, 0.95);
+    }
+    #tasks {
+      width: min(352px, 94vw);
+      left: 50%;
+      transform: translateX(-50%);
+    }
+    #tasks button,
+    #filters button {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      justify-content: flex-start;
+      padding: 8px 10px;
+      text-align: left;
+    }
+    #tasks small {
+      font-size: 11px;
+      line-height: 1.8;
+    }
+    #filters {
+      right: 70px;
+      width: 177px;
+    }
+    #filters button span {
+      margin-left: auto;
+    }
+    #palette,
+    #deviceMenu {
+      z-index: 6;
+    }
+    #sheet {
+      z-index: 2;
+    }
+    #activity {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(525px, calc(100vw - 390px));
+      padding: 12px 16px;
+      z-index: 3;
+      max-width: calc(100vw - 24px);
+      background: rgba(44, 44, 53, 0.91);
+    }
+    .summary {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      min-height: 24px;
+    }
+    .summary .name {
+      flex: 1;
+      text-align: left;
+      justify-content: flex-start;
+    }
+    .summary small {
+      font-size: 12px;
+    }
+    .secondaryLine {
+      color: #cbcbd3;
+      font-size: 12px;
+      line-height: 19px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .secondaryLine span:first-child {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    #segments {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+      margin-top: 3px;
+    }
+    #segments button {
+      flex: 1;
+      min-height: 15px;
+      position: relative;
+    }
+    #segments button:after {
+      content: '';
+      height: 4px;
+      background: #ffffff23;
+      border-radius: 2px;
+      flex: 1;
+    }
+    #segments .seen:after {
+      background: #a9d3ec;
+    }
+    #segments .now:after {
+      background: #9bd6ff;
+      height: 7px;
+    }
+    #segments .error:after {
+      background: var(--fail);
+    }
+    #segments .revisit:after {
+      background: #fff;
+      height: 8px;
+    }
+    #segments button:hover:not(:disabled):after {
+      height: 8px;
+    }
+    #history {
+      max-height: min(320px, 42dvh);
+      overflow: auto;
+      overscroll-behavior: contain;
+      margin-bottom: 8px;
+    }
+    #history .row button {
+      padding: 4px 6px;
+      gap: 10px;
+      font-size: 12px;
+    }
+    #history .line {
+      margin-top: 6px;
+    }
+    #history .row small {
+      font-size: 11px;
+    }
+    #activity button.compact {
+      padding: 0 8px;
+      font-size: 12px;
+      min-height: 26px;
+      background: var(--dim);
+    }
+    #activity button.compact:hover {
+      background: #ffffff28;
+    }
+    #activity .subtitle {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    #activity .stat {
+      font-weight: 500;
+      font-size: 12px;
+    }
+    #activity.docked {
+      width: auto;
+      padding: 4px 10px;
+      white-space: nowrap;
+      border-radius: 24px;
+      bottom: 14px;
+    }
+    #activity.docked .summary {
+      gap: 6px;
+    }
+    #activity.docked .name {
+      display: block;
+      max-width: 50vw;
+      font-size: 12px;
+    }
+    .edge.future {
+      stroke-dasharray: 5 6;
+      stroke: #a9b4c5;
+      stroke-width: 1.4;
+      marker-end: url(#tip);
+    }
+    .node.pending .shot {
+      opacity: 0.6;
+    }
+    .node.pending .num {
+      color: #b4bbc7;
+    }
+    .node.subdued {
+      opacity: 0.28;
+    }
+    .node.step:not(.here) .actions {
+      font-size: 11px;
+      padding: 0 10px;
+      min-height: 24px;
+    }
+    .node.step:not(:hover):not(.selected):not(:focus-within) .actions button {
+      display: none;
+    }
+    .step.here .actions {
+      padding: 6px 11px;
+      gap: 6px;
+      font-weight: 600;
+      max-width: 230px;
+    }
+    .node.here .shot {
+      transform: none;
+    }
+    .here.failed .actions {
+      background: #ffb2a9;
+      color: #3d1713;
+    }
+    .here.past .actions {
+      background: #e1d4ff;
+      color: #2e2246;
+    }
+    .liveDot {
+      border-radius: 50%;
+      height: 6px;
+      width: 6px;
+      background: currentColor;
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      50% {
+        opacity: 0.36;
+      }
+    }
+    .far .step.here .actions {
+      font-size: 11px;
+    }
+    .far .node.here .label {
+      display: none;
+    }
+    #world.gliding {
+      transition: transform 0.38s cubic-bezier(0.22, 0.75, 0.22, 1);
+    }
+    .node:not(:hover):not(:focus-within):not(.selected) .label {
+      opacity: 0.79;
+    }
+    .node .actions {
+      gap: 6px;
+    }
+    #brand {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    #brand small {
+      font-size: 12px;
+    }
+    #tools {
+      margin-left: auto;
+    }
+    #tools .filterCount {
+      font-size: 11px;
+      color: var(--accent);
+    }
+    #activity:has(#history:not([hidden])) {
+      box-shadow:
+        inset 0 0 0 1px #ffffff20,
+        0 10px 26px #0005;
+    }
+    @media (max-width: 1050px) {
+      #activity {
+        width: min(480px, calc(100vw - 350px));
+      }
+      #taskButton {
+        max-width: 38vw;
+      }
+      #brand strong,
+      .deviceName {
+        display: none;
+      }
+      #tools button {
+        padding: 0 5px;
+      }
+      #taskButton .subtitle {
+        display: none;
+      }
+    }
+    @media (max-width: 860px) {
+      #mini {
+        display: none;
+      }
+      #activity {
+        width: min(440px, calc(100vw - 175px));
+        left: auto;
+        right: 12px;
+        transform: none;
+        bottom: 12px;
+        padding: 8px 11px;
+      }
+      #activity.docked {
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+      }
+      #zoom {
+        left: 9px;
+        bottom: 12px;
+      }
+      #taskbar {
+        left: 10px;
+        transform: none;
+      }
+      #taskButton {
+        max-width: 44vw;
+      }
+      #brand {
+        display: none;
+      }
+      #taskbar .name {
+        font-size: 12px;
+      }
+      #sheet {
+        max-height: calc(100dvh - 160px);
+      }
+      .summary {
+        gap: 6px;
+      }
+      #tools {
+        margin-left: auto;
+      }
+    }
+    @media (max-width: 740px) {
+      body:has(#sheet:not([hidden])) #sheet {
+        bottom: 62px;
+        max-height: min(42dvh, calc(100dvh - 278px));
+      }
+      #activity .stat {
+        font-size: 11px;
+      }
+      #tools #device {
+        display: flex;
+      }
+      #taskbar {
+        top: 10px;
+      }
+      #activity {
+        font-size: 12px;
+      }
+      .step:not(.here) .actions {
+        display: none;
+      }
+      .node:not(.here):hover .actions {
+        display: flex;
+      }
+    }
+    @media (max-width: 570px) {
+      #zoom,
+      #taskButton .name,
+      #brand {
+        display: none;
+      }
+      #activity {
+        width: calc(100vw - 24px);
+      }
+      #activity .subtitle,
+      .summary small {
+        display: none;
+      }
+      #taskbar button {
+        font-size: 11px;
+        padding: 0 5px;
+      }
+      #tools button {
+        min-width: 24px;
+      }
+      #taskButton {
+        gap: 5px;
+      }
+      .summary {
+        gap: 3px;
+      }
+    }
+    .pointer {
+      position: absolute;
+      pointer-events: none;
+      transform: scale(var(--inv));
+      transform-origin: 0 0;
+      filter: drop-shadow(0 2px 3px #0008);
+    }
+    .node.here .actions {
+      white-space: nowrap;
+    }
+    @media (max-width: 740px) {
+      .node.here .actions {
+        font-size: 10px;
+        max-width: 108px;
+        padding: 4px 6px;
+      }
+      #history {
+        max-height: 31dvh;
+      }
+    }
+    @media (max-width: 1050px) {
+      #brand small {
+        display: block;
+      }
+    }
+    /* The stream shares the simulator background. Only the device has an outline. */
+    #stream {
+      justify-self: start;
+      width: min(100%, 396px);
+      min-width: 0;
+      padding-right: clamp(12px, 2.5cqw, 28px);
+      height: min(var(--height), max(315px, calc(var(--height) * 0.72)));
+      display: flex;
+      flex-direction: column;
+      --gutter: 29px;
+      --step-size: clamp(13px, 1.45cqw, 14px);
+    }
+    #simTools {
+      position: absolute;
+      bottom: 0;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      gap: 12px;
+      min-height: 38px;
+      color: #b4b4be;
+      font-size: 12px;
+      background: #17171c;
+      box-shadow: inset 0 1px #ffffff0a;
+    }
+    #simTools button {
+      min-width: 26px;
+      min-height: 26px;
+      border-radius: 6px;
+    }
+    #simTools button:hover {
+      color: white;
+    }
+    #observedDevice,
+    #simZoom,
+    #streamFoot {
+      display: flex;
+      gap: 9px;
+      align-items: center;
+    }
+    #simZoom {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      gap: 2px;
+    }
+    #simFit {
+      width: 38px;
+    }
+    #streamFoot {
+      margin-left: auto;
+    }
+    #streamFoot button {
+      color: var(--accent);
+    }
+    #streamFoot .fail {
+      color: var(--fail);
+    }
+    #toggleStream[aria-expanded='true'] {
+      color: var(--accent);
+    }
+    #monitor.noFeed :is(#simZoom, #toggleStream, #deviceViewport),
+    #monitor.hideStream:not(.noFeed) #stream,
+    #caption {
+      display: none;
+    }
+    #caption {
+      max-width: calc(100% - 24px);
+      min-width: 0;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 13px;
+      border-radius: 4px;
+    }
+    #caption:hover {
+      background: none;
+      color: white;
+    }
+    #caption span,
+    #caption strong {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    #caption strong {
+      font:
+        13px Menlo,
+        monospace;
+      color: white;
+    }
+    #caption .fail {
+      color: var(--fail);
+    }
+    #caption .captionLine {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      min-width: 0;
+    }
+    #steps {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: transparent transparent;
+      padding: 2px 6px 10px;
+      overflow-anchor: none;
+      mask-image: linear-gradient(transparent, #000 14px, #000 calc(100% - 9px), transparent);
+    }
+    #steps:hover {
+      scrollbar-color: #ffffff26 transparent;
+    }
+    .caseCaption {
+      display: grid;
+      grid-template-columns: var(--gutter) 1fr;
+      align-items: baseline;
+      margin: clamp(18px, 3.5vh, 36px) 0 9px;
+      font-size: calc(var(--step-size) + 2px);
+      font-weight: 600;
+      line-height: 1.5;
+      color: #e6e6eb;
+    }
+    .caseCaption strong {
+      font:
+        12px Menlo,
+        monospace;
+      color: #8d8d99;
+    }
+    .event {
+      display: grid;
+      grid-template-columns: var(--gutter) minmax(0, 1fr) auto;
+      gap: 0;
+      align-items: baseline;
+      text-align: left;
+      width: 100%;
+      padding: clamp(6px, 1vh, 11px) 0;
+      font:
+        var(--step-size)/1.55 Menlo,
+        monospace;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      color: #9898a7;
+      border-radius: 3px;
+    }
+    .event:hover {
+      background: none;
+    }
+    .event .glyph {
+      font:
+        600 13px -apple-system,
+        sans-serif;
+      color: #75c6a6;
+      text-align: center;
+      width: 15px;
+    }
+    .event .param {
+      color: #cbcad3;
+      margin-left: 0.9em;
+    }
+    .event .time {
+      font-size: 11px;
+      color: #83838f;
+      padding-left: 8px;
+    }
+    .event .reason {
+      display: block;
+      font:
+        13px/1.6 -apple-system,
+        sans-serif;
+      color: var(--fail);
+    }
+    .event:is(:hover, :focus-visible, .active) .param {
+      color: white;
+    }
+    .event:is(:hover, :focus-visible, .active) .command,
+    .event.active .glyph {
+      color: var(--accent);
+    }
+    .event.active .param {
+      font-weight: 600;
+    }
+    .event.bad :is(.command, .glyph) {
+      color: var(--fail);
+    }
+    .event.past .time {
+      color: var(--accent);
+    }
+    #deviceViewport {
+      max-height: calc(var(--height) + 24px);
+      max-width: calc(var(--height) * 390 / 844 + 24px);
+      overflow: auto;
+      scrollbar-width: none;
+      padding: 12px;
+      flex: none;
+      overscroll-behavior: contain;
+    }
+    .screenWrap {
+      position: relative;
+      height: calc(var(--height) * var(--deviceScale, 1));
+      aspect-ratio: 390/844;
+      container-type: inline-size;
+    }
+    #screen {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #fff;
+      color: #131316;
+      box-shadow:
+        0 2px 8px #0004,
+        0 0 0 5px #0d0d11;
+      border-radius: 12cqw;
+      padding: 0 5.5cqw 8cqw;
+      gap: 4cqw;
+      font-size: 4.1cqw;
+      line-height: 1.35;
+    }
+    #screen:after {
+      content: '';
+      position: absolute;
+      height: 1.2cqw;
+      width: 34%;
+      background: #17171b;
+      bottom: 2.3cqw;
+      left: 33%;
+      border-radius: 1cqw;
+    }
+    .sys {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 13cqw;
+      margin: 0 2cqw;
+      font-weight: 600;
+      font-size: 3.7cqw;
+    }
+    .sys i {
+      background: #090909;
+      width: 27cqw;
+      height: 7.6cqw;
+      position: absolute;
+      left: 36.5%;
+      border-radius: 5cqw;
+    }
+    .sys svg {
+      width: 17cqw;
+    }
+    .appTitle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 6.9cqw;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+    }
+    .appTitle svg {
+      width: 6.3cqw;
+      height: 6.3cqw;
+    }
+    .photo {
+      background-image: url('../../../../../studio/macos/Sources/Canvas/StoreCatalog.png');
+      background-size: 201% 201%;
+      background-position: 100% 0;
+      aspect-ratio: 1;
+      border-radius: 4cqw;
+      flex-shrink: 0;
+    }
+    .p0 {
+      background-position: 0 0;
+    }
+    .p2 {
+      background-position: 0 100%;
+    }
+    .p3 {
+      background-position: 100% 100%;
+    }
+    .product {
+      display: flex;
+      align-items: center;
+      gap: 4cqw;
+      border-bottom: 1px solid #eee;
+      padding-bottom: 3cqw;
+      font-size: 4.4cqw;
+    }
+    .product .photo {
+      width: 22cqw;
+      border-radius: 3cqw;
+    }
+    .product .price,
+    .grey {
+      color: #797980;
+    }
+    .product .price {
+      font-size: 3.9cqw;
+      margin-top: 1cqw;
+    }
+    .big {
+      font-size: 6.4cqw;
+      font-weight: 700;
+      letter-spacing: -0.04em;
+    }
+    .priceLine {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .pay {
+      display: grid;
+      place-items: center;
+      border-radius: 3.4cqw;
+      min-height: 13cqw;
+      background: #070709;
+      color: #fff;
+      font-weight: 600;
+      font-size: 4.6cqw;
+      position: relative;
+    }
+    .simTap {
+      position: absolute;
+      width: 6cqw;
+      height: 6cqw;
+      background: #86caff99;
+      right: 15%;
+      top: 28%;
+      border-radius: 50%;
+      box-shadow: 0 0 0 2cqw #77adfe33;
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    .simNav {
+      display: flex;
+      justify-content: space-around;
+      border-top: 1px solid #eee;
+      padding: 4cqw 0 1cqw;
+      color: #676772;
+    }
+    .simNav svg {
+      width: 6cqw;
+      height: 6cqw;
+    }
+    .lookup {
+      padding: 2.5cqw;
+      background: #f2f2f5;
+      border-radius: 3cqw;
+      color: #626269;
+      display: flex;
+      gap: 2cqw;
+      align-items: center;
+    }
+    #screen .photo.hero {
+      border-radius: 0;
+    }
+    .heroHome {
+      height: 72cqw;
+      background-size: 201% auto;
+    }
+    .screenWrap .blank {
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      background: #282830 !important;
+      color: white !important;
+    }
+    .screenWrap .blank:after {
+      display: none;
+    }
+    /* Two peer views. Both stay mounted through every layout change. */
+    body {
+      --split: 48vw;
+      --mapWidth: var(--split);
+      --simWidth: calc(100vw - var(--split));
+    }
+    body[data-layout='map'] {
+      --mapWidth: 100vw;
+      --simWidth: 0px;
+    }
+    body[data-layout='sim'] {
+      --mapWidth: 0px;
+      --simWidth: 100vw;
+    }
+    #map {
+      right: auto;
+      width: var(--mapWidth);
+    }
+    #monitor {
+      position: fixed;
+      inset: 0 0 0 auto;
+      width: var(--simWidth);
+      background: #101014;
+      pointer-events: auto;
+      container-type: inline-size;
+      display: block;
+    }
+    /* The ratio applies inside the simulator, independent of the Map divider. */
+    #stage {
+      --bottom: 45px;
+      --room: calc(100dvh - 64px - var(--bottom));
+      --height: min(var(--room) - 39px, (100cqw * 2 / 3 - 48px) * 844 / 390);
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      place-items: center;
+      position: absolute;
+      inset: 64px 0 var(--bottom);
+    }
+    #monitor:is(.hideStream, .narrow, .noFeed) #stage {
+      grid-template-columns: minmax(0, 1fr);
+      --detail: 0px;
+      --height: min(var(--room) - var(--detail) - 32px, (100cqw - 48px) * 844 / 390);
+    }
+    #monitor.narrow:not(.noFeed) #stage {
+      --detail: clamp(116px, 25dvh, 240px);
+      grid-template-rows: minmax(0, 1fr) var(--detail);
+    }
+    #monitor.narrow.hideStream:not(.noFeed) #stage {
+      --detail: 52px;
+    }
+    #monitor.narrow.hideStream:not(.noFeed) #caption {
+      display: inline-flex;
+    }
+    #monitor.narrow #stream,
+    #monitor.noFeed #stream {
+      justify-self: center;
+      width: min(430px, 100cqw - 32px);
+      padding: 0;
+      height: 100%;
+    }
+    #monitor.narrow .event {
+      padding: 4px 0;
+    }
+    #monitor.narrow .caseCaption {
+      margin: 12px 0 4px;
+    }
+    #splitter {
+      position: fixed;
+      left: calc(var(--mapWidth) - 5px);
+      top: 60px;
+      bottom: 0;
+      cursor: col-resize;
+      width: 10px;
+      z-index: 4;
+      touch-action: none;
+    }
+    #splitter:after {
+      content: '';
+      position: absolute;
+      left: 4px;
+      width: 3px;
+      height: 48px;
+      background: #666671;
+      border-radius: 4px;
+      top: 44%;
+    }
+    body:not([data-layout='split']) #splitter,
+    body[data-layout='map'] #monitor,
+    body[data-layout='sim'] :is(#map, #activity, #zoom, #mini, #sheet) {
+      display: none;
+    }
+    #views {
+      display: flex;
+      gap: 1px;
+      padding: 3px;
+    }
+    #views button {
+      min-width: 32px;
+      padding: 0 7px;
+      min-height: 29px;
+    }
+    #views .on {
+      background: #ffffff24;
+      color: #fff;
+    }
+    header {
+      z-index: 4;
+      gap: 10px;
+      left: 14px;
+      right: 14px;
+      top: 12px;
+    }
+    #taskbar {
+      position: static;
+      transform: none;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    #taskButton {
+      max-width: 32vw;
+    }
+    #tools {
+      margin-left: 0;
+    }
+    #brand {
+      flex-shrink: 0;
+    }
+    #activity {
+      max-width: calc(var(--mapWidth) - 35px);
+      left: calc(var(--mapWidth) / 2);
+      right: auto;
+      transform: translateX(-50%);
+    }
+    #mini {
+      right: calc(var(--simWidth) + 16px);
+    }
+    body[data-layout='split'] #activity {
+      display: none;
+    }
+    body[data-layout='split'] #sheet {
+      max-height: calc(100dvh - 155px);
+      bottom: auto;
+      top: 78px;
+    }
+    #mapExpand {
+      top: 70px;
+      border-radius: 12px;
+      padding: 4px 9px;
+      z-index: 2;
+      color: #ccc;
+      position: fixed;
+      right: calc(var(--simWidth) + 16px);
+    }
+    body:not([data-layout='split']) :is(#mapExpand, #simExpand) {
+      display: none;
+    }
+    .latest {
+      color: var(--accent);
+    }
+    @media (max-height: 650px) {
+      .event {
+        padding: 4px 0;
+      }
+      .caseCaption {
+        margin: 14px 0 4px;
+      }
+    }
+    @container (max-width:720px) {
+      #simTools {
+        font-size: 11px;
+        gap: 5px;
+        padding: 0 8px;
+      }
+      #simZoom {
+        position: static;
+        transform: none;
+        margin-left: auto;
+      }
+    }
+    @container (max-width:970px) {
+      #stream {
+        --step-size: 12px;
+        --gutter: 23px;
+      }
+      .event .time {
+        display: none;
+      }
+      .event {
+        grid-template-columns: var(--gutter) minmax(0, 1fr);
+        padding: 5px 0;
+      }
+      .caseCaption {
+        margin: 15px 0 5px;
+      }
+      .caseCaption strong {
+        font-size: 11px;
+      }
+    }
+    @container (max-width:550px) {
+      #simTools {
+        flex-wrap: wrap;
+        padding: 4px 8px;
+        row-gap: 0;
+      }
+      #streamFoot:not(:empty) {
+        order: 1;
+        width: 100%;
+        min-height: 26px;
+      }
+      #stage {
+        --bottom: 63px;
+      }
+      #caption {
+        font-size: 12px;
+        gap: 8px;
+      }
+      #caption .captionLine {
+        display: grid;
+        gap: 4px;
+      }
+      #caption strong {
+        font-size: 12px;
+      }
+      #observedDevice {
+        gap: 5px;
+      }
+    }
+    @media (max-width: 1100px) {
+      #brand strong,
+      .deviceName {
+        display: none;
+      }
+      #taskButton .name {
+        max-width: 23vw;
+      }
+      #taskbar {
+        max-width: 45vw;
+      }
+      #views button {
+        padding: 0 5px;
+        min-width: 27px;
+      }
+      #tools button {
+        min-width: 26px;
+        padding: 0 4px;
+      }
+      #brand {
+        display: none;
+      }
+    }
+    @media (max-width: 830px) {
+      header {
+        gap: 4px;
+        left: 7px;
+        right: 7px;
+      }
+      #taskButton .name {
+        display: none;
+      }
+      #follow {
+        padding: 0 6px;
+      }
+      #tools {
+        gap: 0;
+      }
+      body[data-layout='split'] #zoom {
+        display: flex;
+      }
+      #views {
+        gap: 0;
+      }
+      #views button {
+        font-size: 11px;
+      }
+      #views svg {
+        display: none;
+      }
+      #sheet {
+        max-width: calc(var(--mapWidth) - 18px);
+      }
+      body[data-layout='split'] #sheet {
+        max-height: calc(100dvh - 175px);
+        top: auto !important;
+        bottom: 64px;
+      }
+      #mapExpand {
+        top: 59px;
+        font-size: 11px;
+      }
+      #taskbar {
+        gap: 0;
+      }
+      #taskButton {
+        gap: 4px;
+      }
+      body[data-layout='map'] #activity {
+        left: auto;
+        right: 10px;
+        transform: none;
+      }
+      body[data-layout='map'] #activity.docked {
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+      }
+    }
+    body[data-layout='split'] #sheet {
+      max-width: calc(var(--mapWidth) - 24px);
+    }
+    body[data-layout='split'] #mapExpand {
+      z-index: 1;
+    }
+    body[data-layout='split'] #monitor {
+      box-shadow: inset 1px 0 #ffffff0e;
+    }
+    body[data-layout='split'] #mini {
+      height: 65px;
+      width: 118px;
+    }
+    #monitor.noFeed #stream {
+      height: min(540px, 100%);
+    }
+    @media (max-width: 830px) {
+      body[data-layout='split'] #sheet {
+        left: 10px !important;
+        max-height: calc(100dvh - 200px);
+        bottom: 70px !important;
+      }
+      body[data-layout='split'] #sheet .row .more {
+        display: none;
+      }
+    }
+  </style>
+  <body data-layout="split">
+    <main id="map" aria-label="应用地图，拖动画布平移，滚轮缩放">
+      <div id="world">
+        <svg width="1" height="1" id="edges"></svg>
+        <div id="nodes"></div>
+      </div>
+    </main>
+    <div
+      id="splitter"
+      tabindex="0"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="调整地图与模拟器的宽度"
+    ></div>
+    <div id="monitor">
+      <div id="stage">
+        <div id="deviceViewport">
+          <div class="screenWrap"><div id="screen" aria-label="模拟器只读画面"></div></div>
+        </div>
+        <section id="stream" aria-label="滚动字幕">
+          <div id="steps" tabindex="0" aria-label="执行步骤，点击步骤回看"></div>
+        </section>
+        <button
+          id="caption"
+          aria-controls="stream"
+          aria-expanded="false"
+          title="展开完整操作流"
+          onclick="toggleStream()"
+        ></button>
+      </div>
+      <div id="simTools" role="group" aria-label="模拟器视图工具">
+        <span id="observedDevice"></span>
+        <div id="simZoom">
+          <button id="simMinus" title="缩小设备画面" onclick="scaleDevice(-1)"></button>
+          <button id="simFit" title="适配模拟器视图" onclick="scaleDevice(0)"></button>
+          <button id="simPlus" title="放大设备画面" onclick="scaleDevice(1)"></button>
+        </div>
+        <span id="streamFoot" aria-live="polite"></span>
+        <button
+          id="toggleStream"
+          aria-controls="stream"
+          aria-expanded="true"
+          title="收起操作流"
+          onclick="toggleStream()"
+        ></button>
+        <button id="simExpand" title="放大模拟器视图" onclick="setLayout('sim')"></button>
+      </div>
+    </div>
+    <button class="glass" id="mapExpand" onclick="setLayout('map')">⤢　放大地图</button>
+    <header>
+      <div id="brand"><strong>Exio Store</strong><small>模拟数据</small></div>
+      <div class="capsule glass" id="views" aria-label="视图布局">
+        <button data-view="map" onclick="setLayout('map')">地图</button
+        ><button data-view="split" onclick="setLayout('split')">分屏</button
+        ><button data-view="sim" onclick="setLayout('sim')">模拟器</button>
+      </div>
+      <div class="capsule glass" id="taskbar">
+        <button id="taskButton" aria-label="切换观察任务" onclick="menu('tasks')"></button><i class="divider"></i
+        ><button id="follow" onclick="followTask()"></button>
+      </div>
+      <div class="capsule glass" id="tools">
+        <button title="查找页面、功能、用例 (⌘K)" onclick="search()" id="find"></button
+        ><button id="filterButton" title="筛选覆盖与失败" onclick="menu('filters')"></button><i class="divider"></i
+        ><button id="device" title="Studio 一键运行的目标设备" aria-label="测试设备"></button>
+      </div>
+    </header>
+    <div class="float glass capsule" id="zoom"></div>
+    <svg class="float glass" id="mini" viewBox="0 0 166 91" aria-label="小地图"></svg>
+    <aside id="sheet" class="glass" hidden></aside>
+    <section class="glass" id="activity" aria-label="任务观察">
+      <div id="history" hidden></div>
+      <div id="status" aria-live="polite"></div>
+    </section>
+    <div class="glass menu" id="tasks" hidden></div>
+    <div id="filters" class="glass menu" hidden></div>
+    <div class="glass" id="deviceMenu" hidden></div>
+    <div class="glass" id="palette" hidden>
+      <input id="query" aria-label="搜索" placeholder="查找页面、功能或用例…" />
+      <div id="results"></div>
+    </div>
+    <script>
+      // The existing offline Metal fixture supplies the eight page thumbnails. No project or device access.
+      const $ = (id) => document.getElementById(id)
+      const paths = {
+        play: 'M7 4l13 8-13 8z',
+        stop: 'M6 6h12v12H6z',
+        back: 'M15 5l-7 7 7 7',
+        close: 'M6 6l12 12M18 6L6 18',
+        minus: 'M5 12h14',
+        plus: 'M5 12h14M12 5v14',
+        fit: 'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5M9 9h6v6H9z',
+        search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M16 16l5 5',
+        flow: 'M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11',
+        expand: 'M14 4h6v6M4 14v6h6M20 4l-6 6M4 20l6-6',
+        phone: 'M8 2h8q2 0 2 2v16q0 2-2 2H8q-2 0-2-2V4q0-2 2-2M11 19h2',
+        down: 'M6 9l6 6 6-6',
+        next: 'M9 6l6 6-6 6',
+        fail: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.5',
+        layer: 'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
+        path: 'M6 7a2 2 0 1 1 0-4 2 2 0 1 1 0 4M8 5h9a3.5 3.5 0 0 1 0 7H7a3.5 3.5 0 0 0 0 7h9m-1-3 4 3-4 3',
+      }
+      const icon = (name, n = 16) =>
+        `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="${['play', 'stop'].includes(name) ? 'currentColor' : 'none'}" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+      const pages = [
+        ['筛选', 24, 301],
+        ['首页', 256, 301],
+        ['搜索', 487, 128],
+        ['收藏', 487, 474],
+        ['商品详情', 718, 301],
+        ['购物车', 949, 301],
+        ['支付', 1181, 128],
+        ['配送', 1181, 474],
+      ]
+      const links = [
+        [0, 1],
+        [1, 2],
+        [1, 3],
+        [2, 4],
+        [3, 4],
+        [4, 5],
+        [5, 6],
+        [5, 7],
+      ]
+      // Each case maps to one scenario in this small example. Other scenarios have no tests yet.
+      const features = ['查找商品', '管理收藏', '加入购物车', '修改数量', '订单支付', '选择配送方式']
+      const cases = [
+        ['按类别筛选商品', 0, [0, 1], [0, 1], 'pass'],
+        ['按商品名称搜索', 0, [2], [1, 2], 'pass'],
+        ['无匹配结果提示', 0, [2], [1, 2], 'pass'],
+        ['从收藏打开商品', 1, [3, 4], [1, 3, 4], 'pass'],
+        ['从搜索结果加购', 2, [4, 5], [1, 2, 4, 5], 'pass'],
+        ['重复加购时合并数量', 2, [4, 5], [1, 3, 4, 5], 'fail'],
+        ['减少商品数量', 3, [5], [1, 2, 4, 5], 'pass'],
+        ['使用银行卡支付', 4, [6], [1, 2, 4, 5, 6], 'pass'],
+        ['支付失败保留购物车', 4, [6, 5], [1, 3, 4, 5, 6], 'pass'],
+      ].map(([name, feature, direct, path, result], id) => ({ name, feature, direct, path, result, id }))
+      const gaps = [
+        ['无库存时禁止加购', 2, [4]],
+        ['取消收藏', 1, [3]],
+        ['切换配送方式', 5, [7]],
+        ['配送地址缺失', 5, [7]],
+        ['超出限购数量', 3, [5]],
+      ].map(([name, feature, direct]) => ({ name, feature, direct }))
+      const direct = (p) => cases.filter((c) => c.direct.includes(p)),
+        via = (p) => cases.filter((c) => c.path.includes(p) && !c.direct.includes(p)),
+        missing = (p) => gaps.filter((g) => g.direct.includes(p)),
+        fails = (p) => direct(p).filter((c) => c.result === 'fail')
+      let beforeReveal = null,
+        scene = null,
+        previous = [],
+        filter = '',
+        scale = 1,
+        x = 0,
+        y = 0,
+        drag = null,
+        job = null,
+        device = 0,
+        hover = null
+      const devices = ['iPhone 17 Pro', 'Pixel 10'],
+        resultsByDevice = [cases.map((c) => c.result), cases.map(() => null)]
+      const initialFit = () => Math.min((mapWidth() - 78) / 1358, (innerHeight - 233) / 724, 1.22)
+      // The simulator uses a crisp reconstruction of Studio's offline store fixture.
+      const frameNames = ['Filters', 'Exio', 'Search', 'Saved', 'Product', 'Cart', 'Payment', 'Delivery']
+      const commands = {
+        0: ['tap', 'Headphones'],
+        1: ['open', 'Home'],
+        2: ['inputText', 'Wireless audio'],
+        3: ['tap', 'Saved'],
+        4: ['tap', 'Add to cart'],
+        5: ['tap', 'Checkout'],
+        6: ['tap', 'Card ending in 1234'],
+        7: ['open', 'Delivery'],
+      }
+      function commandFor(e) {
+        if (e.page == null) return ['analyze', e.action]
+        if (e.result === 'fail') return ['expect', 'cart.quantity == 2']
+        if (e.result)
+          return [
+            'expect',
+            {
+              0: 'Filtered products',
+              1: 'Search results',
+              2: 'No results',
+              3: 'Studio One',
+              4: 'Cart contains Studio One',
+              5: 'cart.quantity == 2',
+              6: 'cart.quantity == 1',
+              7: 'Payment confirmed',
+              8: 'Cart retained',
+            }[e.key],
+          ]
+        return commands[e.page]
+      }
+      function phoneFrame(e) {
+        const p = e.page
+        const product = (i = 1) =>
+          `<div class="product"><div class="photo p${i}"></div><div><b>${['', 'Studio One', 'Mini Buds', 'Pulse'][i]}</b><div class="price">${[0, 399, 79, 129][i]}</div></div></div>`
+        const pay = ['Show results', '', '', '', 'Add to cart', 'Checkout', 'Pay $478', 'Continue'][p]
+        const content = [
+          `Headphones ✓<br>Earbuds<br>Speakers`,
+          `<div class="photo p0 heroHome"></div><b>Featured</b>${product()}`,
+          `<div class="lookup">${icon('search')} Wireless audio</div>${product()}${product(2)}${product(3)}`,
+          product() + product(2) + product(3),
+          `<div class="photo hero"></div><div><div class="big">Studio One</div><div class="grey">Wireless headphones</div></div><div class="priceLine">In stock <b>$399</b></div>`,
+          `${product()}${product(2)}<div class="priceLine">Shipping<span>Free</span></div><div class="priceLine"><b>Total</b><b>${e.key === 5 && e.result === 'pass' ? '$877' : '$478'}</b></div>`,
+          `${product()}${product(2)}<div>Apple Pay</div><div>Card ending in 1234</div><div>Gift card</div><div class="priceLine">Total<b>$478</b></div>`,
+          'Standard shipping',
+        ][p]
+        return `<div class="sys">9:41<i></i><svg viewBox="0 0 54 14"><path fill="currentColor" d="M0 12V9H3V12M4 12V7H7V12M8 12V4H11V12M12 12V2H15V12M17 5Q25 -2 33 5L25 13Z"/><rect x="36" y="3" width="16" height="9" rx="2" fill="none" stroke="currentColor"/><rect x="38" y="5" width="11" height="5" rx="1"/></svg></div><div class="appTitle">${frameNames[p]}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h16l1 14H3L4 7zM8 9V6a4 4 0 0 1 8 0v3"/></svg></div>${content}<div class="space"></div>${pay ? `<div class="pay">${pay}${e.point ? '<i class="simTap"></i>' : ''}</div>` : `<div class="simNav"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M2 10L12 2l10 8v12H15V14H9v8H2Z"/></svg>${icon('search')}<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 22L3 12C-4 3 7-1 12 6C17-1 28 3 21 12Z"/></svg><svg viewBox="0 0 24 24"><circle cx="12" cy="6" r="5" fill="currentColor"/><path fill="currentColor" d="M1 23a11 10 0 1 1 22 0"/></svg></div>`}`
+      }
+      let layout = 'split',
+        ratio = 0.48,
+        autoScroll = true,
+        shownTask = null,
+        lastShown = -1
+      const mapWidth = () => (layout === 'sim' ? 0 : $('map').clientWidth)
+      const splitWidth = () =>
+        Math.round(
+          Math.min(
+            innerWidth - Math.min(365, innerWidth * 0.53),
+            Math.max(Math.min(320, innerWidth * 0.43), innerWidth * ratio),
+          ),
+        )
+      let rememberedWidth = 0,
+        rememberedHeight = innerHeight
+      function resizeViews() {
+        document.body.style.setProperty('--split', splitWidth() + 'px')
+        $('splitter').setAttribute('aria-valuenow', Math.round((splitWidth() / innerWidth) * 100))
+        const w = mapWidth()
+        if (w && rememberedWidth) {
+          const shift = (w - rememberedWidth) / 2
+          x += shift
+          if (beforeReveal) beforeReveal.x += shift
+        }
+        if (w) {
+          y += (innerHeight - rememberedHeight) / 2
+          rememberedHeight = innerHeight
+          rememberedWidth = w
+        }
+        camera()
+        locate()
+        drawStream()
+        restoreAnchor()
+      }
+      const cameras = new Map()
+      function setLayout(next) {
+        const changed = next !== layout
+        if (layout !== 'sim' && changed) {
+          cameras.set(layout, {
+            x: x - mapWidth() / 2,
+            y: y - innerHeight / 2,
+            scale,
+            beforeReveal: beforeReveal
+              ? { x: beforeReveal.x - mapWidth() / 2, y: beforeReveal.y - innerHeight / 2 }
+              : null,
+          })
+        }
+        if (layout !== 'map' && changed && !autoScroll) saveAnchor()
+        const hidden = layout === 'map'
+        layout = next
+        document.body.dataset.layout = layout
+        for (const el of $('views').querySelectorAll('button')) {
+          el.classList.toggle('on', el.dataset.view === layout)
+          el.setAttribute('aria-pressed', el.dataset.view === layout)
+        }
+        if (hidden) lastShown = -1
+        if (changed && layout !== 'sim') {
+          rememberedWidth = mapWidth()
+          rememberedHeight = innerHeight
+          const saved = cameras.get(layout)
+          if (saved) {
+            x = saved.x + mapWidth() / 2
+            y = saved.y + innerHeight / 2
+            scale = saved.scale
+            beforeReveal = saved.beforeReveal
+              ? { x: saved.beforeReveal.x + mapWidth() / 2, y: saved.beforeReveal.y + innerHeight / 2 }
+              : null
+          } else fit()
+        }
+        resizeViews()
+        drawStatus()
+        graph()
+        if (layout !== 'sim' && !scene && following) moveToEvent()
+      }
+      let anchor = null
+      function saveAnchor() {
+        const list = $('steps'),
+          top = list.getBoundingClientRect().top
+        if (!list.clientHeight) return
+        const event = [...list.querySelectorAll('.event')].find((el) => el.getBoundingClientRect().bottom > top)
+        if (event) anchor = { task: shownTask, event, offset: event.getBoundingClientRect().top - top }
+      }
+      function restoreAnchor() {
+        if (!anchor || !$('steps').clientHeight || autoScroll || anchor.task !== activeTask) return
+        const list = $('steps')
+        list.scrollTop +=
+          anchor.event.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset
+      }
+      $('simPlus').innerHTML = icon('plus')
+      $('simMinus').innerHTML = icon('minus')
+      $('toggleStream').innerHTML = icon('flow', 18)
+      $('simExpand').innerHTML = icon('expand')
+      const screenBox = document.querySelector('.screenWrap')
+      let deviceScale = 1
+      function syncZoomLabel() {
+        if (screenBox.offsetHeight)
+          $('simFit').textContent = Math.round((screenBox.offsetHeight / 844) * 100) + '%'
+      }
+      new ResizeObserver(syncZoomLabel).observe(screenBox)
+      function scaleDevice(change) {
+        deviceScale = change ? Math.max(0.5, Math.min(2, deviceScale + change * 0.25)) : 1
+        $('stage').style.setProperty('--deviceScale', deviceScale)
+        const el = $('deviceViewport')
+        el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2
+        el.scrollTop = (el.scrollHeight - el.clientHeight) / 2
+        $('simPlus').disabled = deviceScale === 2
+        $('simMinus').disabled = deviceScale === 0.5
+        syncZoomLabel()
+      }
+      let wideCollapsed = false,
+        compactExpanded = false
+      function layoutStream() {
+        const monitor = $('monitor')
+        const narrow = monitor.clientWidth < 660 || monitor.clientHeight < 540
+        if (narrow !== monitor.classList.contains('narrow')) compactExpanded = false
+        const hidden = narrow ? !compactExpanded : wideCollapsed
+        monitor.classList.toggle('narrow', narrow)
+        monitor.classList.toggle('hideStream', hidden)
+        $('toggleStream').setAttribute('aria-expanded', String(!hidden))
+        $('toggleStream').title = hidden ? '展开完整操作流' : narrow ? '收为单步字幕' : '收起操作流'
+      }
+      function toggleStream() {
+        const fromCaption = document.activeElement === $('caption')
+        if (!autoScroll) saveAnchor()
+        if ($('monitor').classList.contains('narrow')) compactExpanded = !compactExpanded
+        else wideCollapsed = !wideCollapsed
+        layoutStream()
+        if ($('steps').clientHeight) autoScroll ? scrollSteps() : restoreAnchor()
+        if (fromCaption) $('steps').focus({ preventScroll: true })
+      }
+      function scrollSteps() {
+        const el = $('steps')
+        el.scrollTop = el.scrollHeight
+      }
+      function returnToLive() {
+        autoScroll = true
+        cursor = null
+        updateObserver()
+        scrollSteps()
+      }
+      function drawStream() {
+        if (shownTask !== activeTask) {
+          $('screen').replaceChildren()
+          $('steps').replaceChildren()
+        }
+        if (layout === 'map') return
+        const t = activeTask,
+          e = viewed(),
+          i = cursor ?? t.received,
+          offline = !connected && t.external && !ended(t),
+          hasFrame = e.page != null
+        const seen = t.events.slice(0, t.received + 1),
+          results = seen.filter((a) => a.result),
+          bad = results.filter((a) => a.result === 'fail')
+        $('monitor').classList.toggle('noFeed', !hasFrame)
+        layoutStream()
+        if (hasFrame) {
+          const [cmd, target] = commandFor(e)
+          const result = e.result === 'fail' ? '× ' : e.result === 'pass' ? '✓ ' : ''
+          $('caption').innerHTML =
+            `<span class="captionLine"><span>${cases[e.key].name}</span><strong class="${e.result === 'fail' ? 'fail' : ''}">${result}${cmd} ${target}</strong></span>${icon('up', 14)}`
+        } else $('caption').replaceChildren()
+        const state = replaying() ? '回看' : offline ? '画面冻结' : ended(t) ? mode(t) : '实时'
+        $('observedDevice').innerHTML =
+          `<i class="signal ${offline ? 'off' : ended(t) || replaying() ? 'end' : ''}"></i>${hasFrame ? t.target + ' · ' + state + ' · 只读' : '无设备画面 · ' + mode(t)}`
+        const list = $('steps')
+        if (shownTask !== t) {
+          autoScroll = true
+          shownTask = t
+          lastShown = -1
+          list.replaceChildren()
+        }
+        if (lastShown !== t.received) {
+          for (let j = list.querySelectorAll('.event').length; j <= t.received; j++) {
+            const event = t.events[j],
+              [cmd, target] = commandFor(event)
+            if (j === 0 || event.index !== t.events[j - 1].index) {
+              list.insertAdjacentHTML(
+                'beforeend',
+                `<div class="caseCaption"><strong>${String((event.index ?? 0) + 1).padStart(2, '0')}</strong>${event.key == null ? '项目分析' : cases[event.key].name}</div>`,
+              )
+            }
+            list.insertAdjacentHTML(
+              'beforeend',
+              `<button class="event ${event.result === 'fail' ? 'bad' : ''}" data-event="${j}" onclick="reviewStep(${j})"><span class="glyph"></span><span><span class="command">${cmd}</span><span class="param">${target}</span>${event.result === 'fail' ? `<span class="reason">${event.action}</span>` : ''}</span><span class="time">${timeStamp(j, t)}</span></button>`,
+            )
+          }
+          lastShown = t.received
+        }
+        for (const row of list.querySelectorAll('.event')) {
+          const j = Number(row.dataset.event),
+            item = t.events[j]
+          row.classList.toggle('active', j === i)
+          row.classList.toggle('past', j === i && replaying())
+          if (j === i) row.setAttribute('aria-current', 'step')
+          else row.removeAttribute('aria-current')
+          const glyph = row.querySelector('.glyph')
+          const pending = j === t.received && !item.result && (!ended(t) || t.stopped)
+          glyph.textContent =
+            item.result === 'fail' ? '×' : pending ? (t.stopped ? '−' : offline || replaying() ? '…' : '→') : '✓'
+          glyph.setAttribute('aria-label', item.result === 'fail' ? '失败' : pending ? mode(t) : '已完成')
+        }
+        const running = !t.external && !ended(t)
+        const progress = t.list
+          ? `<span>${results.length}/${t.list.length} 完成</span><span>${results.length - bad.length} 通过</span>`
+          : ''
+        const failure = bad.length
+          ? `<button class="fail" onclick="reviewStep(${t.events.indexOf(bad.at(-1))})">${bad.length} 失败</button>`
+          : ''
+        const action = offline
+          ? '<button class="compact" onclick="network()">重连</button>'
+          : !autoScroll || replaying()
+            ? `<button class="backToNow" onclick="returnToLive()">${ended(t) ? '回到最新' : replaying() ? '回到实时' : '↓ 最新'}</button>`
+            : running
+              ? '<button class="compact" onclick="finish(true)">停止批次</button>'
+              : ended(t) && bad.length
+                ? `<button class="compact" ${job ? 'disabled' : ''} onclick="start([${bad.map((a) => a.key)}],true)" title="在 ${devices[device]} 上执行">${t.external ? '本机验证' : '重跑失败'}</button>`
+                : ''
+        const summary = progress + failure + action
+        if ($('streamFoot').innerHTML !== summary) $('streamFoot').innerHTML = summary
+        $('screen').innerHTML = hasFrame ? phoneFrame(e) : ''
+        if (autoScroll && !replaying()) scrollSteps()
+      }
+      function timeStamp(index, t) {
+        const secs = Math.round(index * (t.external ? (t.list ? 2.8 : 12.5) : 0.82))
+        return '0' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0')
+      }
+      function reviewStep(index) {
+        if ($('monitor').classList.contains('hideStream') && !$('monitor').classList.contains('noFeed'))
+          toggleStream()
+        autoScroll = false
+        cursor = index
+        following = true
+        showHistory = false
+        filter = ''
+        closeDetails()
+        moveToEvent()
+        $('steps').querySelector('.event.active')?.scrollIntoView({ block: 'nearest' })
+        saveAnchor()
+      }
+      $('steps').onscroll = () => {
+        const list = $('steps')
+        if (list.clientHeight && !replaying() && layout !== 'map') {
+          saveAnchor()
+          const bottom = list.scrollHeight - list.scrollTop - list.clientHeight < 8
+          if (autoScroll !== bottom) {
+            autoScroll = bottom
+            drawStream()
+          }
+        }
+      }
+      $('splitter').onpointerdown = (e) => {
+        $('splitter').setPointerCapture(e.pointerId)
+      }
+      $('splitter').onpointermove = (e) => {
+        if ($('splitter').hasPointerCapture(e.pointerId)) {
+          ratio = e.clientX / innerWidth
+          resizeViews()
+        }
+      }
+      $('splitter').ondblclick = () => {
+        ratio = 0.48
+        resizeViews()
+      }
+      $('splitter').onkeydown = (e) => {
+        if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          ratio = (splitWidth() + (e.key === 'ArrowLeft' ? -20 : 20)) / innerWidth
+          resizeViews()
+        }
+      }
+      Object.assign(paths, {
+        aim: 'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v6m0 10v6M1 12h6m10 0h6',
+        filter: 'M3 6h18M6 12h12M10 18h4',
+        clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2',
+        up: 'M6 15l6-6 6 6',
+      })
+      // Only the fixture producer advances on a clock. The observer renders confirmed snapshots.
+      const actions = [
+        '应用筛选',
+        '打开商店',
+        '搜索无线耳机',
+        '打开收藏商品',
+        '点击加入购物车',
+        '检查商品数量',
+        '确认支付结果',
+        '选择配送方式',
+      ]
+      function fixture(id, source, title, target, list, failed = [], retry = false) {
+        const events = []
+        for (const [index, key] of list.entries()) {
+          const c = cases[key]
+          for (const [step, page] of c.path.entries()) {
+            const last = step === c.path.length - 1
+            const result = last ? (failed.includes(key) && !retry ? 'fail' : 'pass') : null
+            const action =
+              result === 'fail'
+                ? '数量应为 2，实际为 1'
+                : last
+                  ? '断言通过'
+                  : key === 3 && page === 4
+                    ? '检查商品详情'
+                    : actions[page]
+            events.push({
+              index,
+              key,
+              step,
+              page,
+              action,
+              result,
+              // Normalized point from the product-page fixture's Add to cart control.
+              point: page === 4 && action === '点击加入购物车' ? [0.79, 0.92] : null,
+              observed: c.path.slice(0, step + 1),
+              planned: c.path,
+            })
+          }
+        }
+        return {
+          id,
+          source,
+          title,
+          target,
+          list,
+          events,
+          head: 0,
+          received: 0,
+          stopped: false,
+          external: source !== 'Studio',
+        }
+      }
+      function samples() {
+        const primary = fixture('EXT-017', 'Codex', '验证加购与支付', 'iPhone 16', [3, 4, 5, 6, 7], [5])
+        primary.head = primary.received = 5
+        const secondary = {
+          id: 'EXT-018',
+          source: 'Claude Code',
+          title: '分析配送覆盖',
+          target: '源码分析',
+          external: true,
+          head: 0,
+          received: 0,
+          events: ['读取配送模块', '检查页面状态与业务规则', '比对用例目录', '发现 2 个待补场景'].map(
+            (action) => ({
+              action,
+            }),
+          ),
+        }
+        return [primary, secondary]
+      }
+      let tasks = samples(),
+        activeTask = tasks[0],
+        following = true,
+        cursor = null,
+        connected = true,
+        compact = false,
+        showHistory = false,
+        localID = 0
+      const latest = (t) => t.events[t.received]
+      const viewed = () => activeTask.events[cursor ?? activeTask.received]
+      const ended = (t) => t.stopped || t.received === t.events.length - 1
+      const replaying = () => cursor !== null
+      function mode(t) {
+        return t.stopped ? '已停止' : ended(t) ? '已结束' : !connected && t.external ? '连接中断' : '运行中'
+      }
+      function menu(id) {
+        const opening = $(id).hidden
+        for (const name of ['tasks', 'filters', 'deviceMenu', 'palette']) $(name).hidden = true
+        if (opening) {
+          $(id).hidden = false
+          if (id === 'tasks') taskMenu()
+        }
+      }
+      function taskMenu() {
+        $('tasks').innerHTML =
+          '<div class="line">当前项目 · 模拟任务<span class="space"></span>外部任务只读</div>' +
+          tasks
+            .map(
+              (t, i) =>
+                `<button class="${t === activeTask ? 'on' : ''}" onclick="choose(${i})"><i class="signal ${ended(t) ? 'end' : !connected && t.external ? 'off' : ''}"></i><span><b>${t.source}</b> · ${t.title}<br><small>${t.id}　${t.target} · ${mode(t)}</small></span><span class="space"></span>${t === activeTask ? '✓' : ''}</button>`,
+            )
+            .join('') +
+          `<div class="split"></div><button onclick="network()">${connected ? '模拟外部连接中断' : '恢复外部连接'}</button><button onclick="resetDemo()">重新演示外部任务</button>`
+      }
+      function resetDemo() {
+        tasks = [...samples(), ...tasks.filter((t) => !t.external)]
+        connected = true
+        choose(0)
+        fit()
+      }
+      function network() {
+        connected = !connected
+        if (connected) for (const t of tasks) if (t.external) t.received = t.head
+        $('tasks').hidden = true
+        updateObserver()
+      }
+      function choose(index) {
+        autoScroll = true
+        $('tasks').hidden = true
+        activeTask = tasks[index]
+        following = true
+        cursor = null
+        compact = false
+        showHistory = false
+        filter = ''
+        closeDetails()
+        updateObserver()
+      }
+      function releaseCamera() {
+        if (!following) return
+        following = false
+        $('world').classList.remove('gliding')
+        drawStatus()
+        graph()
+      }
+      function followTask() {
+        autoScroll = true
+        if (following && !replaying()) {
+          releaseCamera()
+          return
+        }
+        cursor = null
+        following = true
+        filter = ''
+        compact = false
+        showHistory = false
+        closeDetails()
+        updateObserver(true)
+      }
+      function moveToEvent(force = false) {
+        if (layout === 'sim') return
+        if (!following || scene || filter || drag || (!connected && activeTask.external && !replaying())) return
+        const page = viewed().page
+        if (page == null) return
+        const [, a, b] = pages[page],
+          cx = x + (a + 77) * scale,
+          cy = y + (b + 146) * scale
+        const over =
+          cx - 77 * scale < 18 ||
+          cx + 77 * scale > mapWidth() - 18 ||
+          cy - 146 * scale < 95 ||
+          cy + 146 * scale > innerHeight - 130
+        if (over || force) {
+          $('world').classList.add('gliding')
+          x += mapWidth() / 2 - cx
+          y += innerHeight / 2 - cy - 10
+          camera()
+        }
+      }
+      function setRecord(n) {
+        autoScroll = false
+        cursor = n
+        following = true
+        showHistory = false
+        compact = false
+        filter = ''
+        closeDetails()
+        updateObserver(true)
+      }
+      function expandHistory() {
+        showHistory = !showHistory
+        compact = false
+        if (showHistory && scene) closeDetails()
+        drawStatus()
+      }
+      function toggleDock() {
+        if (scene) {
+          closeDetails()
+          compact = false
+        } else compact = !compact
+        showHistory = false
+        drawStatus()
+      }
+      function drawStatus() {
+        drawStream()
+        const t = activeTask,
+          e = viewed(),
+          n = cursor ?? t.received,
+          offline = !connected && t.external && !ended(t),
+          past = replaying(),
+          folded = !!scene || compact
+        const seen = t.events.slice(0, n + 1),
+          done = seen.filter((a) => a.result),
+          bad = done.filter((a) => a.result === 'fail')
+        const state = past ? '回看' : mode(t),
+          name = e.key != null ? cases[e.key].name : t.title
+        const point = e.page != null ? pages[e.page][0] : '无页面定位'
+        const count = t.list ? `${done.length}/${t.list.length} 已完成` : '分析任务'
+        $('taskButton').innerHTML =
+          `<i class="signal ${offline ? 'off' : ended(t) || past ? 'end' : ''}"></i><b>${t.source}</b><span class="name">${t.title}</span>${icon('down', 13)}`
+        $('follow').className = following && !past && !offline && e.page != null && !ended(t) ? 'on' : ''
+        $('follow').innerHTML = past
+          ? ended(t)
+            ? '回到结果'
+            : '回到实时'
+          : offline
+            ? '重新连接'
+            : e.page == null
+              ? '仅状态'
+              : `${icon('aim', 14)}${ended(t) ? (following ? '查看全图' : '定位终点') : following ? '跟随中' : '跟随'}`
+        $('follow').hidden = layout === 'sim' && !past && !offline
+        $('taskbar').querySelector('i.divider').hidden = $('follow').hidden
+        $('follow').disabled = !past && !offline && e.page == null
+        $('follow').onclick = offline && !past ? network : followTask
+        $('activity').classList.toggle('docked', folded)
+        $('history').hidden = !showHistory || folded
+        if (!$('history').hidden) {
+          $('history').innerHTML =
+            `<div class="line">${t.id} · ${t.target} · ${t.external ? '外部只读' : 'Studio 发起'}<span class="space"></span>已接收 ${t.received + 1} 条</div>` +
+            t.events
+              .slice(0, t.received + 1)
+              .map(
+                (ev, i) =>
+                  `<div class="row"><button class="${i === n ? 'on' : ''}" onclick="setRecord(${i})"><small>${String(i + 1).padStart(2, '0')}</small>${ev.page != null ? pages[ev.page][0] : '分析'}<span class="space"></span><span class="${ev.result || ''}">${ev.action}</span></button></div>`,
+              )
+              .reverse()
+              .join('')
+        }
+        const control =
+          !t.external && !ended(t)
+            ? `<button title="停止此批次" onclick="finish(true)">${icon('stop', 14)}</button>`
+            : ''
+        const retry =
+          !past && ended(t) && bad.length
+            ? `<button class="compact" ${job ? 'disabled' : ''} onclick="start([${bad.map((a) => a.key)}],true)" title="在 ${devices[device]} 上启动独立批次">${t.external ? '本机验证失败项' : '重跑失败'}</button>`
+            : ''
+        const highlight = bad.length
+          ? `<button class="fail stat" onclick="setRecord(${t.events.indexOf(bad.at(-1))})">${bad.length} 失败</button>`
+          : ''
+        const hint = offline ? '已断开 · 数据冻结' : past ? `回看 #${n + 1} · ${t.received - n} 条后续` : state
+        if (folded) {
+          $('status').innerHTML =
+            `<div class="summary"><button class="name" onclick="toggleDock()">${t.source} · ${hint} · ${count}</button>${highlight}${control}<button title="展开任务" onclick="toggleDock()">${icon('up')}</button></div>`
+        } else {
+          $('status').innerHTML =
+            `<div class="summary"><button class="name" title="查看已接收的事件" onclick="expandHistory()">${icon('clock')} ${name} ${icon(showHistory ? 'down' : 'up', 12)}</button><small>${count}</small>${t.list ? `<span class="pass stat">${done.length - bad.length} 通过</span>` : ''}${highlight}${control}<button title="收起任务" onclick="toggleDock()">${icon('minus', 14)}</button></div>
+          <div class="secondaryLine"><span class="${e.result === 'fail' ? 'fail' : ''}">${point} · ${e.action}</span>${retry}<small>${t.external && t.list ? '观察 · ' : ''}${t.target} · ${hint}</small></div>
+          ${t.list ? `<div id="segments" aria-label="回看已收到的事件">${t.events.map((ev, i) => `<button class="${i <= t.received ? 'seen' : ''} ${i === n ? 'now' : ''} ${i === n && past ? 'revisit' : ''} ${i <= t.received && ev.result === 'fail' ? 'error' : ''}" ${i > t.received ? 'disabled title="计划步骤"' : `onclick="setRecord(${i})" title="回看第 ${i + 1} 步 · ${ev.action}"`}></button>`).join('')}</div>` : ''}`
+        }
+        if (!$('tasks').hidden) taskMenu()
+      }
+      function updateObserver(force = false) {
+        drawStatus()
+        graph()
+        moveToEvent(force)
+      }
+      function advance(t) {
+        if (t.head === t.events.length - 1 || t.stopped) return
+        t.head++
+        if (!connected && t.external) return
+        t.received = t.head
+        if (t === activeTask) {
+          if (replaying() || !following || scene || filter) drawStatus()
+          else updateObserver()
+        } else if (!$('tasks').hidden) taskMenu()
+      }
+      setInterval(() => advance(tasks[0]), 2800)
+      setInterval(() => advance(tasks[1]), 12500)
+      function fit() {
+        if (layout === 'sim') return
+        $('world').classList.remove('gliding')
+        beforeReveal = null
+        scale = Math.max(0.15, initialFit())
+        x = mapWidth() / 2 - 679 * scale
+        y = innerHeight / 2 - 447 * scale - 18
+        camera()
+      }
+      function camera() {
+        if (layout === 'sim') return
+        $('world').style.transform = `translate(${x}px,${y}px) scale(${scale})`
+        $('world').style.setProperty('--inv', 1 / scale)
+        $('world').classList.toggle('far', scale < 0.57)
+        $('map').style.backgroundSize = `${22 * Math.max(0.65, scale)}px ${22 * Math.max(0.65, scale)}px`
+        $('map').style.backgroundPosition = `${x}px ${y}px`
+        $('percent').textContent = Math.round(scale * 100) + '%'
+        $('mini').innerHTML =
+          pages
+            .map(
+              ([, a, b], i) =>
+                `<rect x="${8 + a * 0.11}" y="${b * 0.1}" rx="1" width="16" height="29" fill="${scene?.page === i ? '#ddd' : '#ffffff38'}"/>`,
+            )
+            .join('') +
+          `<rect x="${8 - (x / scale) * 0.11}" y="${(-y / scale) * 0.1}" width="${(mapWidth() / scale) * 0.11}" height="${(innerHeight / scale) * 0.1}" stroke="#ffffff7d" fill="#ffffff0c" rx="3"/>`
+      }
+      function zoom(f, cx = mapWidth() / 2, cy = innerHeight / 2) {
+        beforeReveal = null
+        releaseCamera()
+        const s = Math.max(0.15, Math.min(2.6, scale * f))
+        x = cx + ((x - cx) * s) / scale
+        y = cy + ((y - cy) * s) / scale
+        scale = s
+        camera()
+      }
+      function match(p) {
+        const coverage = filter.includes('缺失') || filter.includes('部分')
+        return (
+          (!coverage ||
+            (filter.includes('缺失') && !direct(p).length) ||
+            (filter.includes('部分') && direct(p).length && missing(p).length)) &&
+          (!filter.includes('失败') || fails(p).length)
+        )
+      }
+      function controls() {
+        $('find').innerHTML = icon('search')
+        $('filterButton').innerHTML =
+          icon('filter') +
+          (filter ? '<span class="filterCount">' + pages.filter((_, p) => match(p)).length + '</span>' : '')
+        $('filters').innerHTML =
+          '<div class="line">筛选页面</div>' +
+          [
+            ['缺失', '未覆盖'],
+            ['部分', '部分覆盖'],
+            ['失败', '失败'],
+          ]
+            .map(
+              ([f, label]) =>
+                `<button class="filter ${filter.includes(f) ? 'on' : ''}" aria-pressed="${filter.includes(f)}" onclick="toggle('${f}')">${label}<span>${pages.filter((_, p) => (f === '缺失' ? !direct(p).length : f === '部分' ? direct(p).length && missing(p).length : fails(p).length)).length}</span></button>`,
+            )
+            .join('')
+        $('filters').innerHTML += `<button onclick="filter='';closeDetails();menu('filters')">清除筛选</button>`
+        $('device').innerHTML =
+          icon('phone') + `<span class="deviceName">手动测试 · ${devices[device]}</span>` + icon('down', 12)
+        $('device').disabled = !!job
+        $('deviceMenu').innerHTML =
+          '<div class="line">Studio 测试设备</div>' +
+          devices
+            .map((d, i) => `<button onclick="changeDevice(${i})">${d} ${device === i ? '✓' : ''}</button>`)
+            .join('')
+      }
+      function changeDevice(i) {
+        if (job) return
+        device = i
+        cases.forEach((c) => (c.result = resultsByDevice[i][c.id]))
+        $('deviceMenu').hidden = true
+        if (scene?.failed) scene.failed = false
+        filter = ''
+        render()
+      }
+      function toggle(f) {
+        if (layout === 'sim') setLayout('split')
+        releaseCamera()
+        filter = filter.includes(f) ? filter.replace(f, '') : filter + f
+        closeDetails()
+        if (
+          filter &&
+          pages.some((_, p) => match(p)) &&
+          !pages.some(
+            ([, a, b], p) =>
+              match(p) &&
+              x + (a + 77) * scale > 0 &&
+              x + (a + 77) * scale < mapWidth() &&
+              y + (b + 146) * scale > 0 &&
+              y + (b + 146) * scale < innerHeight,
+          )
+        )
+          fit()
+      }
+      const play = (ids, label) =>
+        `<button class="icon" title="运行${label}" ${job || !ids.length ? 'disabled' : ''} onclick="start([${ids.map((c) => c.id)}])">${icon('play', 14)}</button>`
+      function graph() {
+        const event = viewed(),
+          live = following && !scene && !filter && event.page != null
+        const route = live ? event.planned : cases[hover ?? scene?.test]?.path
+        const reached = live ? event.observed : []
+        const involved =
+          scene?.feature != null
+            ? [...cases, ...gaps].filter((c) => c.feature === scene.feature).flatMap((c) => c.path || c.direct)
+            : null
+        const bright = (p) =>
+          route ? route.includes(p) : involved ? involved.includes(p) : scene?.page === p || match(p)
+        $('edges').innerHTML =
+          '<defs>' +
+          ['tip', 'litTip']
+            .map(
+              (t, i) =>
+                `<marker id="${t}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4 0 8z" fill="${i ? '#83c9ff' : '#aaaab3'}"/></marker>`,
+            )
+            .join('') +
+          '</defs>' +
+          links
+            .map(([a, b]) => {
+              const [, ax, ay] = pages[a],
+                [, bx, by] = pages[b],
+                start = ax + 154,
+                end = bx,
+                mid = (start + end) / 2,
+                u = ay + 146,
+                v = by + 146,
+                r = Math.sign(v - u) * 13
+              const d =
+                u === v
+                  ? `M${start} ${u}H${end}`
+                  : `M${start} ${u}H${mid - 13}Q${mid} ${u} ${mid} ${u + r}V${v - r}Q${mid} ${v} ${mid + 13} ${v}H${end}`
+              const lit = route && route[route.indexOf(a) + 1] === b && route.includes(a)
+              const actual = reached.some((from, i) => from === a && reached[i + 1] === b)
+              return `<path d="${d}" class="edge ${lit ? (actual ? 'lit' : 'future') : ''}" opacity="${lit || (bright(a) && bright(b)) ? 1 : 0.16}"/>`
+            })
+            .join('')
+        $('nodes').innerHTML = pages
+          .map(([name, a, b], p) => {
+            const cs = direct(p),
+              n = cs.length,
+              total = n + missing(p).length,
+              failed = fails(p).length,
+              step = route?.indexOf(p) ?? -1
+            return `<div class="node ${bright(p) ? '' : 'subdued'} ${scene?.page === p ? 'selected' : ''} ${step >= 0 ? 'step' : ''} ${live && event.page === p ? 'here ' + (event.result === 'fail' ? 'failed' : replaying() || (!connected && activeTask.external) ? 'past' : '') : step >= 0 && !reached.includes(p) ? 'pending' : ''}" style="left:${a}px;top:${b}px">
+    <button class="shot" aria-label="${name}，已覆盖 ${n}/${total} 场景" onclick="openScene({page:${p}})" style="background-position:-${a}px -${b}px"></button>
+    ${live && event.page === p && event.point ? `<svg class="pointer" style="left:${event.point[0] * 100}%;top:${event.point[1] * 100}%" width="20" height="24" viewBox="0 0 20 24" aria-label="样例操作位置"><path fill="#83c9ff" d="M1 1L18 13L10 14L6 22Z"/></svg>` : ''}
+    <div class="actions">${live && event.page === p ? `${replaying() ? '回看' : ended(activeTask) ? '最后位置' : !connected && activeTask.external ? '上次位置' : '<i class="liveDot"></i>' + activeTask.source} · ` : step >= 0 ? `<span class="num">${step + 1}</span>` : ''}${name}${play(cs, name + '直接测试')}</div>
+    <div class="label"><button class="ratio" onclick="openScene({page:${p}})" title="查看${name}测试"><span class="meter">${Array.from({ length: total }, (_, i) => `<i class="${i < n ? 'full' : ''}"></i>`).join('')}</span>${n}/${total}</button>${failed ? `<button class="bad" onclick="openScene({page:${p},failed:true})" title="查看失败">${icon('fail', 13)}${failed}</button>` : ''}</div></div>`
+          })
+          .join('')
+      }
+      const ids = (cs) => cs.map((c) => c.id).join(',')
+      function launch(cs, title, style = 'primary') {
+        return `<div class="actionsRow"><button class="${style}" ${job || !cs.length ? 'disabled' : ''} onclick="start([${ids(cs)}])">${icon('play', 14)}${title} (${cs.length})</button></div>`
+      }
+      function testRows(cs) {
+        return cs
+          .map(
+            (c) =>
+              `<div class="row" onfocusin="preview(${c.id})" onfocusout="preview(null)" onmouseenter="preview(${c.id})" onmouseleave="preview(null)"><button onclick="openScene({test:${c.id}},true)"><span class="mark ${c.result}">${c.result === 'fail' ? '×' : c.result === 'pass' ? '✓' : '◷'}</span>${c.name}</button>${play([c], c.name)}</div>`,
+          )
+          .join('')
+      }
+      function preview(id) {
+        if (hover === id) return
+        hover = id
+        graph()
+      }
+      function featureRow(f) {
+        const cs = cases.filter((c) => c.feature === f),
+          n = cs.length + gaps.filter((c) => c.feature === f).length
+        return `<div class="row"><button onclick="openScene({feature:${f}},true)">${features[f]}<span class="space"></span><small>${cs.length}/${n}</small>${icon('next', 12)}</button>${play(cs, features[f])}</div>`
+      }
+      function openScene(next, keep = false) {
+        if (layout === 'sim') setLayout('split')
+        releaseCamera()
+        showHistory = false
+        compact = false
+        if (keep && scene) previous.push(scene)
+        else previous = []
+        scene = next
+        hover = null
+        $('palette').hidden = true
+        render()
+        locate()
+      }
+      function back() {
+        scene = previous.pop()
+        hover = null
+        render()
+        locate()
+      }
+      function closeDetails() {
+        if (beforeReveal) {
+          ;({ x, y } = beforeReveal)
+          beforeReveal = null
+        }
+        scene = null
+        hover = null
+        previous = []
+        render()
+      }
+      function details() {
+        const sheet = $('sheet')
+        sheet.hidden = !scene
+        if (!scene) return
+        const { page, feature, test, failed } = scene,
+          c = cases[test],
+          pageMode = page != null
+        let name, info, content
+        if (c) {
+          name = c.name
+          info =
+            features[c.feature] +
+            ' · ' +
+            (c.result === 'fail' ? '上次运行失败' : c.result ? '上次运行通过' : '未运行')
+          content =
+            launch([c], '运行用例') +
+            `<div class="line">${icon('path')}预期路径</div>` +
+            c.path
+              .map(
+                (p, i) =>
+                  `<div class="row"><button onclick="openScene({page:${p}},true)"><span class="num">${i + 1}</span>${pages[p][0]}<span class="space"></span><small>${c.direct.includes(p) ? '直接验证' : '途经'}</small></button></div>`,
+              )
+              .join('') +
+            `<div class="split"></div>` +
+            featureRow(c.feature)
+        } else {
+          const scope = (a) => a.filter((c) => (pageMode ? c.direct.includes(page) : c.feature === feature)),
+            cs = scope(cases),
+            gs = scope(gaps),
+            bad = cs.filter((c) => c.result === 'fail'),
+            other = pageMode ? via(page) : []
+          name = pageMode ? pages[page][0] : features[feature]
+          info = `${pageMode ? '页面' : '功能'} · ${cs.length}/${cs.length + gs.length} 场景已覆盖${bad.length ? `　<span class="fail">${bad.length} 失败</span>` : ''}`
+          content = launch(
+            failed ? bad : cs,
+            failed ? '重跑失败用例' : pageMode ? '运行全部直接测试' : '运行整个功能',
+          )
+          if (cs.length)
+            content +=
+              `<div class="line">${failed ? '失败用例' : '直接测试'}<span class="space"></span><small>悬停预览 · 按住空格看全图</small></div>` +
+              testRows(failed ? bad : cs)
+          if (failed)
+            content += `<button class="secondary" onclick="openScene({page:${page}})">查看页面全部场景</button>`
+          if (!failed && gs.length)
+            content +=
+              '<div class="line">未覆盖场景</div>' + gs.map((g) => `<div class="gap">○　${g.name}</div>`).join('')
+          if (pageMode && !failed) {
+            if (other.length)
+              content +=
+                `<details><summary class="line" style="cursor:pointer">${icon('next', 11)} 途经此页 (${other.length})</summary>${testRows(other)}</details>` +
+                launch([...cs, ...other], '运行所有关联用例', 'secondary')
+            content +=
+              '<div class="split"></div><div class="line">关联功能</div>' +
+              [...new Set([...cs, ...gs, ...other].map((c) => c.feature))].map(featureRow).join('')
+          }
+          if (!pageMode)
+            content +=
+              '<div class="line">涉及页面</div>' +
+              [...new Set([...cs, ...gs].flatMap((c) => c.path || c.direct))]
+                .map(
+                  (p) =>
+                    `<div class="row"><button onclick="openScene({page:${p}},true)">${pages[p][0]} ${icon('next', 12)}</button></div>`,
+                )
+                .join('')
+        }
+        sheet.innerHTML = `<div class="heading">${previous.length ? `<button class="icon" onclick="back()" title="返回">${icon('back')}</button>` : ''}<b>${name}</b><span class="space"></span><button class="icon" title="关闭" onclick="closeDetails()">${icon('close')}</button></div><div class="intro">${info}</div><div class="scroll">${content}</div>`
+      }
+      function locate() {
+        if (!scene || layout === 'sim') return
+        const sheet = $('sheet'),
+          p =
+            scene.page ??
+            cases[scene.test]?.direct[0] ??
+            [...gaps, ...cases].find((c) => c.feature === scene.feature)?.direct[0]
+        const center = x + (pages[p][1] + 77) * scale,
+          narrow = innerWidth <= 740
+        const left = !narrow && center > mapWidth() / 2
+        sheet.style.left = (narrow || left ? 12 : mapWidth() - sheet.offsetWidth - 14) + 'px'
+        sheet.style.top =
+          (narrow
+            ? innerHeight - sheet.offsetHeight - 70
+            : Math.max(68, (innerHeight - sheet.offsetHeight) / 2 - 12)) + 'px'
+        const box = sheet.getBoundingClientRect(),
+          limits = [
+            left ? box.right + 18 : 10,
+            narrow || left ? mapWidth() - 10 : box.left - 18,
+            96,
+            narrow ? box.top - 23 : innerHeight - 100,
+          ]
+        const shift = (a, length, min, max) => Math.max(min - a, Math.min(0, max - a - length))
+        const dx = shift(x + pages[p][1] * scale, 154 * scale, limits[0], limits[1]),
+          dy = shift(y + pages[p][2] * scale, 292 * scale, limits[2], limits[3])
+        if (dx || dy) {
+          beforeReveal ??= { x, y }
+          x += dx
+          y += dy
+          camera()
+        }
+      }
+      function render() {
+        controls()
+        graph()
+        details()
+        camera()
+        drawStatus()
+      }
+      function search() {
+        $('deviceMenu').hidden = true
+        $('tasks').hidden = true
+        $('filters').hidden = true
+        $('palette').hidden = false
+        $('query').value = ''
+        $('query').focus()
+        lookup()
+      }
+      function lookup() {
+        const term = $('query').value.trim(),
+          items = [
+            ['功能', features, 'feature'],
+            ['页面', pages.map((p) => p[0]), 'page'],
+            ['用例', cases.map((c) => c.name), 'test'],
+          ]
+        $('results').innerHTML =
+          items
+            .map(([label, list, key]) =>
+              list
+                .map((name, i) =>
+                  name.includes(term)
+                    ? `<div class="row"><button onclick="openScene({${key}:${i}})">${icon(key === 'feature' ? 'layer' : 'search', 14)}${name}<span class="space"></span><small>${label}</small></button></div>`
+                    : '',
+                )
+                .join(''),
+            )
+            .join('') || '<div class="gap">没有匹配项</div>'
+      }
+      function start(list, retry = false) {
+        if (job || !list.length) return
+        const ids = [...new Set(list)]
+        job = fixture(
+          'LOCAL-' + ++localID,
+          'Studio',
+          retry ? '重跑失败用例' : ids.length === 1 ? cases[ids[0]].name : '运行 ' + ids.length + ' 条测试',
+          devices[device],
+          ids,
+          [5],
+          retry,
+        )
+        tasks.push(job)
+        choose(tasks.length - 1)
+        const next = () => {
+          const e = latest(job)
+          if (e.result) {
+            cases[e.key].result = e.result
+            resultsByDevice[device][e.key] = e.result
+            controls()
+          }
+          if (ended(job)) {
+            finish(false)
+            return
+          }
+          job.timer = setTimeout(() => {
+            advance(job)
+            next()
+          }, 820)
+        }
+        next()
+      }
+      function finish(stopped) {
+        clearTimeout(job.timer)
+        job.stopped = stopped
+        job = null
+        if (scene?.failed && !fails(scene.page).length) scene.failed = false
+        if (!pages.some((_, i) => fails(i).length)) filter = filter.replace('失败', '')
+        render()
+      }
+      $('query').oninput = lookup
+      $('device').onclick = () => menu('deviceMenu')
+      $('zoom').innerHTML =
+        `<button title="缩小" onclick="zoom(.8)">${icon('minus')}</button><span id="percent"></span><button title="放大" onclick="zoom(1.25)">${icon('plus')}</button><i class="divider"></i><button title="适配画布" onclick="releaseCamera();fit();graph()">${icon('fit', 18)}</button>`
+      $('mini').onclick = (e) => {
+        releaseCamera()
+        beforeReveal = null
+        const r = $('mini').getBoundingClientRect()
+        x = mapWidth() / 2 - ((e.clientX - r.left - 8) / 0.11) * scale
+        y = innerHeight / 2 - ((e.clientY - r.top) / 0.1) * scale
+        camera()
+      }
+      $('map').onwheel = (e) => {
+        e.preventDefault()
+        zoom(Math.exp(-0.0016 * e.deltaY), e.clientX, e.clientY)
+      }
+      $('map').onpointerdown = (e) => {
+        if (e.target !== $('map')) return
+        drag = { x, y, a: e.clientX, b: e.clientY }
+        $('map').setPointerCapture(e.pointerId)
+      }
+      $('map').onpointermove = (e) => {
+        if (!drag) return
+        if (Math.hypot(e.clientX - drag.a, e.clientY - drag.b) > 3) {
+          beforeReveal = null
+          if (following) {
+            releaseCamera()
+            graph()
+          }
+        }
+        x = drag.x + e.clientX - drag.a
+        y = drag.y + e.clientY - drag.b
+        camera()
+      }
+      $('map').onpointerup = () => {
+        if (drag && Math.hypot(x - drag.x, y - drag.y) < 3) closeDetails()
+        drag = null
+      }
+      $('map').onpointercancel = () => (drag = null)
+      document.addEventListener('pointerdown', (e) => {
+        if (!e.target.closest('#tasks,#taskButton')) $('tasks').hidden = true
+        if (!e.target.closest('#filters,#filterButton')) $('filters').hidden = true
+        if (!e.target.closest('#palette')) $('palette').hidden = true
+        if (!e.target.closest('#deviceMenu,#device')) $('deviceMenu').hidden = true
+      })
+      document.onkeydown = (e) => {
+        if (e.key === 'Escape') {
+          if (!$('palette').hidden) $('palette').hidden = true
+          else if (!$('deviceMenu').hidden) $('deviceMenu').hidden = true
+          else if (!$('tasks').hidden) $('tasks').hidden = true
+          else if (!$('filters').hidden) $('filters').hidden = true
+          else if (showHistory) {
+            showHistory = false
+            drawStatus()
+          } else if (scene) closeDetails()
+          else if (replaying()) followTask()
+          else if (filter) {
+            filter = ''
+            render()
+          }
+          return
+        }
+        if (e.key === 'k' && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault()
+          search()
+          return
+        }
+        if (e.target === $('query')) {
+          if (e.key === 'Enter') $('results').querySelector('button')?.click()
+          return
+        }
+        if (e.code === 'Space' && scene && e.target.tagName !== 'BUTTON') {
+          e.preventDefault()
+          document.body.classList.add('peek')
+        }
+        if (layout === 'sim') return
+        if (e.key === '0') fit()
+        if (e.key === '+' || e.key === '=') zoom(1.25)
+        if (e.key === '-') zoom(0.8)
+      }
+      window.onkeyup = window.onblur = () => document.body.classList.remove('peek')
+      window.onresize = resizeViews
+      setLayout('split')
+      fit()
+      if (layout === 'split') {
+        scale = Math.min(0.84, (innerHeight - 158) / 655, mapWidth() / 860)
+        x = mapWidth() / 2 - 675 * scale
+        y = innerHeight / 2 - 447 * scale
+      }
+      render()
+    </script>
+  </body>
+</html>

@@ -2,7 +2,7 @@ import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appMapEntityFile, canonicalAppMapEntity, digest, stableId, validateAppMap, type AppMap, type AppMapEntity } from './LivingAppMap.js';
 
-export const mapDirectory = '.fliwright/app-map';
+export const mapDirectory = 'app-map/reviewed';
 const directories = { surfaces: 'surface', states: 'state', interactions: 'interaction', transitions: 'transition', annotations: 'annotation' } as const;
 
 export function checkMapPath(path: string) {
@@ -90,8 +90,8 @@ export function decodeMap(files: Record<string, string>): AppMap {
   return map;
 }
 
-export async function readMapFiles(projectRoot: string) {
-  const root = await safePath(projectRoot, mapDirectory, true);
+export async function readMapFiles(runtimeRoot: string, directory = mapDirectory) {
+  const root = await safePath(runtimeRoot, directory, true);
   const files: Record<string, string> = {};
   async function scan(directory = '') {
     const entries = await readdir(join(root, directory), { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {

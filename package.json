@@ -3,6 +3,8 @@
   "private": true,
   "packageManager": "pnpm@11.5.3",
   "scripts": {
+    "studio:dev": "node studio/scripts/dev.mjs",
+    "studio:package": "bash studio/scripts/package.sh",
     "cloud:init": "node packages/fliwright-cloud/fliwright-cloud init",
     "cloud:start": "node packages/fliwright-cloud/fliwright-cloud server",
     "cloud:health": "node packages/fliwright-cloud/fliwright-cloud health",

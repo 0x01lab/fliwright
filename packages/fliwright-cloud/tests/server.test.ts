@@ -289,14 +289,14 @@ it('accepts device inventories only from the owning worker and keeps discovery s
   ).toBe(200);
   expect(store.listWorkers()[0].inventory?.devices).toEqual([]);
 });
-it('manages projects with admin writes, monotonic revisions, case catalog checks and signed push deduplication', async () => {
+it('manages projects with admin writes, monotonic revisions, case catalog checks and ignored pushes', async () => {
   const { server, store, browser } = setup();
   const create = (headers: Record<string, string>, payload: unknown) => server.inject({ method: 'POST', url: '/api/projects', headers, payload });
   const project = {
     id: 'web', name: 'Web', repository: 'https://git.example.com/team/web.git', defaultBranch: 'main', projectPath: '.', entry: 'lib/main.dart',
     suites: { smoke: '.fliwright/tests/smoke.test.ts' }, scenarios: ['clean'], requiredCapabilities: [], install: [], flutterArgs: [], timeoutMs: 60000,
     configRevision: 1, repositoryCredentialRef: null, webhookSecretDigest: null, webhookStatus: 'disabled',
-    autoRun: { enabled: false, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }], revision: 1 },
+    autoRun: { enabled: false, branch: 'main', revision: 1 },
   };
   const { id: _id, configRevision: _revision, webhookSecretDigest: _secret, webhookStatus: _status, autoRun: _policy, ...creation } = project;
   expect((await create(browser(), creation)).statusCode).toBe(403);
@@ -316,12 +316,12 @@ it('manages projects with admin writes, monotonic revisions, case catalog checks
   expect((await scanBranch({ branch: 'releases/v1.6.0' })).json()).toMatchObject({ status: 'queued', branch: 'releases/v1.6.0' });
   expect((await scanBranch({ branch: 'releases/*' })).statusCode).toBe(400);
   expect((await scanBranch({ branch: 'main', commit: 'a'.repeat(40) })).statusCode).toBe(400);
-  await server.inject({ method: 'PUT', url: `/api/projects/${id}/auto-run`, headers: browser('admin'), payload: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }] } });
+  expect((await server.inject({ method: 'PUT', url: `/api/projects/${id}/auto-run`, headers: browser('admin'), payload: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }] } })).statusCode).toBe(400);
   const token = (await server.inject({ method: 'POST', url: `/api/projects/${id}/webhook-secret`, headers: browser('admin') })).json().token;
   const push = { object_kind: 'push', ref: 'refs/heads/main', checkout_sha: 'd'.repeat(40), before: 'e'.repeat(40), after: 'd'.repeat(40), project: { id: 1, web_url: 'https://git.example.com/team/web' } };
   const webhook = (delivery: string) => server.inject({ method: 'POST', url: `/api/webhooks/gitlab/${id}`, headers: { 'x-gitlab-token': token, 'x-gitlab-event': 'Push Hook', 'x-gitlab-event-uuid': delivery }, payload: push });
   expect((await webhook('delivery-1')).statusCode).toBe(202);
-  expect((await webhook('delivery-1')).json()).toMatchObject({ accepted: true, duplicate: true });
+  expect((await webhook('delivery-1')).json()).toMatchObject({ accepted: true, ignored: true });
   expect(store.branchHead(id, 'main')).toBeUndefined(); // Remote HEAD is verified by the scan worker.
   expect(store.queue().length).toBe(0);
 });
@@ -486,7 +486,7 @@ it('separates proxy, CI and worker identities and protects mutations against CSR
   ).toBe(403);
 });
 it('CI submits idempotently and cannot cancel another actor’s task', async () => {
-  const { server, browser } = setup();
+  const { server, browser, store } = setup();
   const input = {
     projectId: 'app',
     commit: 'b'.repeat(40),
@@ -503,7 +503,17 @@ it('CI submits idempotently and cannot cancel another actor’s task', async () 
       },
       payload: input,
     });
+  expect((await req()).statusCode).toBe(409);
+  expect(store.queue()).toHaveLength(0);
+  const scan = store.createCatalogScan('app', input.commit);
+  const lease = store.claimCatalogScan('mac')!;
+  store.finishCatalogScan('mac', scan.scanId, lease.token, {
+    catalogId: scan.scanId, projectId: 'app', commit: input.commit, configRevision: 1, status: 'ready', createdAt: 1,
+    scannerVersion: 'test', fliwrightVersion: 'test', scenarios: [{ name: 'clean', fingerprint: 'c'.repeat(64) }],
+    suites: [{ id: 'smoke', pattern: '*.test.ts', files: ['smoke.test.ts'], cases: [] }],
+  });
   const first = (await req()).json();
+  expect(store.getRequest(first.id).catalogId).toBe(scan.scanId);
   expect((await req()).json().id).toBe(first.id);
   const other = (
     await server.inject({
@@ -646,4 +656,52 @@ it('protects test history and lets administrators restore an archived project', 
   expect((await server.inject({ url: '/api/projects/app/test-plans', headers: browser() })).json()).toMatchObject([{ id: plan.json().id }]);
   expect((await archive('admin', false)).json()).not.toHaveProperty('archivedAt');
   expect(store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', 'after-archive').state).toBe('queued');
+});
+
+it('reports team scan activity including transitions since the last snapshot', async () => {
+  let now = 1000;
+  const { store, server, browser } = setup({}, () => now);
+  const activity = (since?: number) => server.inject({ url: '/api/scan-activity' + (since ? '?since=' + since : ''), headers: browser() });
+  expect((await server.inject({ url: '/api/scan-activity' })).statusCode).toBe(401);
+  const first = store.createCatalogScan('app', undefined, undefined, 'main');
+  const second = store.createCatalogScan('app', undefined, undefined, 'next');
+  const initial = (await activity()).json();
+  expect(initial.observedAt).toBe(now);
+  expect(initial.scans).toHaveLength(2);
+  now += 10;
+  store.claimCatalogScan('mac');
+  const snapshot = (await activity(initial.observedAt)).json();
+  expect(snapshot.scans).toEqual(expect.arrayContaining([
+    expect.objectContaining({ scanId: first.scanId, status: 'running', workerId: 'mac' }),
+    expect.objectContaining({ scanId: second.scanId, status: 'queued', queue: expect.objectContaining({ reason: 'scanner_disconnected' }) }),
+  ]));
+  expect(JSON.stringify(snapshot)).not.toContain('tokenHash');
+  now += 10;
+  await server.inject({ method: 'POST', url: '/api/projects/app/scans/' + second.scanId + '/cancel', headers: browser('ops'), payload: {} });
+  expect((await activity(snapshot.observedAt)).json().scans).toContainEqual(expect.objectContaining({ scanId: second.scanId, status: 'cancelled' }));
+  expect((await activity()).json().scans).toHaveLength(1);
+});
+
+it('allows CI to prepare a pinned commit, reuses the ready scan and enforces platform selection', async () => {
+  const { server, store, browser } = setup();
+  const commit = 'a'.repeat(40), headers = { authorization: 'Bearer ci-token', 'idempotency-key': 'pipeline' };
+  const prepare = (payload: object, auth: Record<string, string> = headers) => server.inject({ method: 'POST', url: '/api/projects/app/scans', headers: auth, payload });
+  expect((await prepare({ commit }, browser())).statusCode).toBe(403);
+  expect((await prepare({ branch: 'main' })).statusCode).toBe(403);
+  const scan = (await prepare({ commit })).json();
+  expect(scan.status).toBe('queued');
+  expect(store.queue()).toHaveLength(0);
+  const lease = store.claimCatalogScan('mac')!;
+  const file = 'nav.test.ts', titlePath = ['nav'];
+  store.finishCatalogScan('mac', scan.scanId, lease.token, {
+    catalogId: scan.scanId, projectId: 'app', commit, configRevision: 1, status: 'ready', createdAt: 1,
+    scannerVersion: 'test', fliwrightVersion: 'test', scenarios: [], suites: [{ id: 'smoke', pattern: '*.test.ts', files: [file],
+      cases: [{ file, titlePath, platform: 'android', duplicateIndex: 0, caseId: digest(JSON.stringify([file, titlePath, 0])) }] }],
+  });
+  expect((await prepare({ commit })).json()).toMatchObject({ scanId: scan.scanId, status: 'ready' });
+  const response = await server.inject({ method: 'POST', url: '/api/projects/app/requests', headers, payload: {
+    projectId: 'app', commit, mode: 'suite', suite: 'smoke', catalogId: scan.scanId, source: { branch: 'main' },
+  } });
+  expect(store.getRequest(response.json().id)).toMatchObject({ trigger: 'ci', selection: { platform: 'android' }, source: { branch: 'main' } });
+  expect(store.claim('mac', 'ios', 'device')).toBeNull();
 });

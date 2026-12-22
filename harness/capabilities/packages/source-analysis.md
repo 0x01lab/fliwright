@@ -1,7 +1,7 @@
 ---
 package: "fliwright_source_analysis"
 path: "packages/fliwright-core"
-source_fingerprint: "f2dc25751ac328d694647cd446ef6ef8f00d201aeb6af3d88fdd3f2d3c5e1343"
+source_fingerprint: "a8b4bdbb5f2518070be6f6a863de24c38474e5e33eda8036e42175e2248d1b20"
 generated: true
 ---
 

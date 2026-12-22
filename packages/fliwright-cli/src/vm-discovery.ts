@@ -3,7 +3,6 @@ import {
   explicitEndpointSource,
   normalizeVmServiceUrl,
   verifyVmServiceEndpoint,
-  workspaceEndpointSource,
   type VmServiceEndpoint,
   type VmServiceEndpointHealth,
   type VmServiceEndpointSource,
@@ -38,7 +37,6 @@ export async function resolveVmUrl(options: ResolveOptions = {}): Promise<string
     const envUrl = env.FLIWRIGHT_VM_URL ?? env.FLIWRIGHT_VM_SERVICE_URL;
     if (envUrl) sources.push(explicitEndpointSource(envUrl, { source: 'environment' }));
     if (options.configUrl) sources.push(explicitEndpointSource(options.configUrl, { source: 'project-config' }));
-    sources.push(workspaceEndpointSource({ cwd: options.cwd }));
     sources.push(portScanEndpointSource());
   }
 
@@ -49,7 +47,7 @@ export async function resolveVmUrl(options: ResolveOptions = {}): Promise<string
     const lease = await new VmServiceEndpointResolver(sources, {
       cwd: options.cwd,
       verify,
-      persistWorkspaceCache: options.verify,
+      persistWorkspaceCache: false,
     }).acquire({ platform: options.platform });
     return lease.url;
   } catch {

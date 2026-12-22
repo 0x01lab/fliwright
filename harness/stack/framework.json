@@ -95,7 +95,11 @@
         "zod": "^3.25.76",
         "zod-to-json-schema": "^3.25.2",
         "@fliwright/devices": "workspace:*",
-        "@fliwright/native": "workspace:*"
+        "@fliwright/native": "workspace:*",
+        "@fliwright/protocol": "workspace:*",
+        "@fliwright/client": "workspace:*",
+        "@fliwright/server": "workspace:*",
+        "@fliwright/plugin-riverpod": "workspace:*"
       },
       "peerDependencies": {
         "@fliwright/target-playwright": "workspace:*",
@@ -123,7 +127,9 @@
         "@fliwright/cli": "workspace:*",
         "@fliwright/core": "workspace:*"
       },
-      "engines": { "node": ">=22.12.0" },
+      "engines": {
+        "node": ">=22.12.0"
+      },
       "devDependencies": {
         "@types/node": "^26.0.1",
         "typescript": "^5.5.0",
@@ -140,6 +146,7 @@
         "react-dom": "^18.3.1"
       },
       "devDependencies": {
+        "@fliwright/client": "workspace:*",
         "@fliwright/cli": "workspace:*",
         "@fliwright/core": "workspace:*",
         "@fliwright/plugin-riverpod": "workspace:*",
@@ -185,30 +192,9 @@
         "@fliwright/core": "workspace:*",
         "@fliwright/cli": "workspace:*",
         "fastify": "^5.6.2",
-        "react": "^18.3.1",
-        "react-dom": "^18.3.1",
-        "react-resizable-panels": "^2.1.9",
         "zod": "^3.25.76",
-        "@radix-ui/react-slot": "^1.3.0",
-        "@radix-ui/react-tabs": "^1.1.15",
-        "@radix-ui/react-checkbox": "^1.3.3",
-        "@radix-ui/react-slider": "^1.3.6",
-        "@radix-ui/react-label": "^2.1.7",
-        "class-variance-authority": "^0.7.1",
-        "clsx": "^2.1.1",
-        "tailwind-merge": "^3.6.0",
-        "lucide-react": "^1.21.0",
-        "@tanstack/react-router": "^1.170.45",
-        "@tanstack/react-query": "^5.108.6",
-        "d3-scale": "^4.0.2",
         "@fliwright/cloud-protocol": "workspace:*",
-        "@radix-ui/react-navigation-menu": "^1.4.1",
-        "ws": "^8.17.0",
-        "@base-ui/react": "^1.9.0",
-        "@radix-ui/react-dialog": "^1.3.1",
-        "sonner": "^2.0.8",
-        "react-is": "18.3.1",
-        "recharts": "3.8.0"
+        "ws": "^8.17.0"
       },
       "devDependencies": {
         "@types/node": "^26.0.1",
@@ -221,7 +207,28 @@
         "@tailwindcss/vite": "^4.3.1",
         "happy-dom": "^21.0.3",
         "@types/d3-scale": "^4.0.9",
-        "@types/ws": "^8.5.10"
+        "@types/ws": "^8.5.10",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "react-resizable-panels": "^2.1.9",
+        "@radix-ui/react-slot": "^1.3.0",
+        "@radix-ui/react-tabs": "^1.1.15",
+        "@radix-ui/react-checkbox": "^1.3.3",
+        "@radix-ui/react-slider": "^1.3.6",
+        "@radix-ui/react-label": "^2.1.7",
+        "class-variance-authority": "^0.7.1",
+        "clsx": "^2.1.1",
+        "tailwind-merge": "^3.6.0",
+        "lucide-react": "^1.21.0",
+        "@tanstack/react-router": "^1.170.45",
+        "@tanstack/react-query": "^5.108.6",
+        "d3-scale": "^4.0.2",
+        "@radix-ui/react-navigation-menu": "^1.4.1",
+        "@base-ui/react": "^1.9.0",
+        "@radix-ui/react-dialog": "^1.3.1",
+        "sonner": "^2.0.8",
+        "react-is": "18.3.1",
+        "recharts": "3.8.0"
       }
     },
     "packages/fliwright-devices/package.json": {
@@ -309,11 +316,57 @@
         "typescript": "^5.5.0",
         "vitest": "5.0.5"
       }
+    },
+    "packages/fliwright-protocol/package.json": {
+      "engines": {
+        "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+      },
+      "dependencies": {
+        "zod": "^3.25.76",
+        "zod-to-json-schema": "^3.25.2"
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.1",
+        "typescript": "^5.5.0",
+        "vitest": "5.0.5"
+      }
+    },
+    "packages/fliwright-client/package.json": {
+      "engines": {
+        "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+      },
+      "dependencies": {
+        "@fliwright/protocol": "workspace:*"
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.1",
+        "typescript": "^5.5.0",
+        "vitest": "5.0.5"
+      }
+    },
+    "packages/fliwright-server/package.json": {
+      "engines": {
+        "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+      },
+      "dependencies": {
+        "@fliwright/protocol": "workspace:*",
+        "@fliwright/core": "workspace:*",
+        "@fliwright/tdd": "workspace:*",
+        "zod": "^3.25.76"
+      },
+      "devDependencies": {
+        "@types/node": "^26.0.1",
+        "typescript": "^5.5.0",
+        "vitest": "5.0.5"
+      }
     }
   },
   "dartDependencyManifests": {
     "packages/fliwright-core/pubspec.yaml": {
-      "dependencies": { "analyzer": "10.1.0", "yaml": "3.1.4" }
+      "dependencies": {
+        "analyzer": "10.1.0",
+        "yaml": "3.1.4"
+      }
     },
     "packages/fliwright-bridge/pubspec.yaml": {
       "dependencies": {
@@ -394,14 +447,30 @@
   },
   "nativeSourceFixtures": {
     "packages/fliwright-cli/scripts/vision-explorer": {
-      "sources": ["Annotate.swift"],
-      "allowedImports": ["AppKit"]
+      "sources": [
+        "Annotate.swift"
+      ],
+      "allowedImports": [
+        "AppKit"
+      ]
     },
     "packages/fliwright-native/scripts/simulator-frames": {
-      "sources": ["main.m"],
-      "allowedImports": ["Foundation", "CoreGraphics", "IOSurface", "ImageIO"],
-      "runtimeFrameworks": ["CoreSimulator"],
-      "validatedToolchain": { "xcode": "26.6", "simulatorSDK": "26.5" }
+      "sources": [
+        "main.m"
+      ],
+      "allowedImports": [
+        "Foundation",
+        "CoreGraphics",
+        "IOSurface",
+        "ImageIO"
+      ],
+      "runtimeFrameworks": [
+        "CoreSimulator"
+      ],
+      "validatedToolchain": {
+        "xcode": "26.6",
+        "simulatorSDK": "26.5"
+      }
     },
     "examples/form_demo/native_fixtures/android": {
       "sources": [
@@ -433,44 +502,123 @@
   "nativeProjects": {
     "studio/macos": {
       "sources": [
-        "Sources/StudioApp/StudioApp.swift",
-        "Sources/Runtime/HostConnection.swift",
-        "Sources/Runtime/ProjectRuntime.swift",
-        "Sources/Runtime/ResourceBrowser.swift",
-        "Sources/Explore/RobotPanel.swift",
-        "Sources/Explore/CoveragePanel.swift",
         "Sources/AppMap/MapReview.swift",
-        "Tests/ProjectRuntimeTests.swift",
-        "Tests/ResourceBrowserTests.swift",
-        "Sources/Shell/ProjectShell.swift",
-        "Sources/Shell/MapActions.swift",
-        "Sources/Shell/AppMapNavigator.swift",
-        "Sources/Shell/ProjectWindow.swift",
-        "Sources/Shell/ProjectNavigator.swift",
-        "Sources/Shell/ResourceWorkspace.swift",
-        "Sources/Shell/SourcePreview.swift",
-        "Sources/Shell/Inspector.swift",
-        "Sources/Canvas/CanvasLayout.swift",
         "Sources/Canvas/CanvasAutoLayout.swift",
+        "Sources/Canvas/CanvasEdge.swift",
+        "Sources/Canvas/CanvasLayout.swift",
         "Sources/Canvas/CanvasRenderer.swift",
         "Sources/Canvas/CanvasTextures.swift",
-        "Sources/Canvas/MetalCanvas.swift",
-        "Sources/Canvas/InteractionLayer.swift",
         "Sources/Canvas/DiscoveryPreview.swift",
-        "Sources/StudioContracts/MapContracts.swift",
+        "Sources/Canvas/InteractionLayer.swift",
+        "Sources/Canvas/MetalCanvas.swift",
+        "Sources/Explore/CoveragePanel.swift",
+        "Sources/Explore/ExplorationNotebook.swift",
+        "Sources/Explore/ExplorationPanel.swift",
+        "Sources/Explore/RobotPanel.swift",
+        "Sources/Runtime/AndroidRPC.h",
+        "Sources/Runtime/AndroidRPC.m",
+        "Sources/Runtime/AndroidWire.swift",
+        "Sources/Runtime/StudioBridge.h",
+        "Sources/Runtime/AndroidSimulator.swift",
+        "Sources/Runtime/AppleSimulator.h",
+        "Sources/Runtime/AppleSimulator.m",
+        "Sources/Runtime/AppRuns.swift",
+        "Sources/Runtime/DeviceLog.swift",
+        "Sources/Runtime/DeviceLogRows.swift",
+        "Sources/Runtime/LaunchConfiguration.swift",
+        "Sources/Runtime/MapRecovery.swift",
+        "Sources/Runtime/NodeRuntime.swift",
+        "Sources/Runtime/ProjectPreviews.swift",
+        "Sources/Runtime/ProjectRuntime.swift",
+        "Sources/Runtime/ResourceBrowser.swift",
+        "Sources/Runtime/RunObservation.swift",
+        "Sources/Runtime/ServerConnection.swift",
+        "Sources/Runtime/SimulatorCapture.swift",
+        "Sources/Runtime/SimulatorInput.swift",
+        "Sources/Shell/AppRunToolbar.swift",
+        "Sources/Shell/CanvasBackdrop.swift",
+        "Sources/Shell/CaptionLayout.swift",
+        "Sources/Shell/CaptionStream.swift",
+        "Sources/Shell/DestinationPicker.swift",
+        "Sources/Shell/DeviceContent.swift",
+        "Sources/Shell/DeviceGrid.swift",
+        "Sources/Shell/DeviceLogPanel.swift",
+        "Sources/Shell/DeviceLogTable.swift",
+        "Sources/Shell/Inspector.swift",
+        "Sources/Shell/InspectorConnections.swift",
+        "Sources/Shell/LiveWorkspace.swift",
+        "Sources/Shell/MapActions.swift",
+        "Sources/Shell/MapWorkspace.swift",
+        "Sources/Shell/ProjectShell.swift",
+        "Sources/Shell/ProjectToast.swift",
+        "Sources/Shell/ProjectWindow.swift",
+        "Sources/Shell/ResourceSearch.swift",
+        "Sources/Shell/ResourceWorkspace.swift",
+        "Sources/Shell/RunActivity.swift",
+        "Sources/Shell/SimulatorDisplay.swift",
+        "Sources/Shell/SimulatorManager.swift",
+        "Sources/Shell/SimulatorScreen.swift",
+        "Sources/Shell/SourcePreview.swift",
+        "Sources/Shell/SourcePreviewGrammars.c",
+        "Sources/Shell/TestCaseList.swift",
+        "Sources/Shell/ZoomControls.swift",
+        "Sources/Runtime/WorkspaceState.swift",
+        "Sources/StudioApp/ProjectLibrary.swift",
+        "Sources/StudioApp/ProjectWindows.swift",
+        "Sources/StudioApp/StudioApp.swift",
+        "Sources/StudioApp/StudioProject.swift",
+        "Sources/StudioApp/WelcomeView.swift",
         "Sources/StudioContracts/HostContracts.swift",
+        "Sources/StudioContracts/MapContracts.swift",
+        "Sources/StudioContracts/ObservedRun.swift",
         "Sources/StudioContracts/OfflineMap.swift",
-        "Tests/StudioContractsTests.swift",
-        "Tests/ProjectShellTests.swift",
+        "Tests/AppRunTests.swift",
+        "Tests/DeviceLogTests.swift",
+        "Tests/CanvasRenderingTests.swift",
         "Tests/CanvasTests.swift",
-        "Tests/CanvasRenderingTests.swift"
+        "Tests/NodeRuntimeTests.swift",
+        "Tests/ProjectRuntimeTests.swift",
+        "Tests/ProjectShellTests.swift",
+        "Tests/ResourceBrowserTests.swift",
+        "Tests/RunObservationTests.swift",
+        "Tests/SimulatorPreviewTests.swift",
+        "Tests/SimulatorRemovalTests.swift",
+        "Tests/StudioContractsTests.swift",
+        "Tests/StudioProjectTests.swift"
       ],
       "project": "Studio.xcodeproj/project.pbxproj",
-      "schemes": ["Studio.xcodeproj/xcshareddata/xcschemes/Studio.xcscheme"],
-      "allowedImports": ["AppKit", "CodeEditLanguages", "CodeEditSourceEditor", "Darwin", "Foundation", "Metal", "MetalKit", "SwiftUI", "StudioApp", "XCTest"],
+      "schemes": [
+        "Studio.xcodeproj/xcshareddata/xcschemes/Studio.xcscheme"
+      ],
+      "allowedImports": [
+        "Accelerate",
+        "AppKit",
+        "CodeEditLanguages",
+        "CodeEditSourceEditor",
+        "CryptoKit",
+        "Darwin",
+        "Foundation",
+        "Metal",
+        "MetalKit",
+        "StudioApp",
+        "SwiftUI",
+        "XCTest"
+      ],
       "swiftPackages": [
-        { "url": "https://github.com/CodeEditApp/CodeEditSourceEditor.git", "version": "0.15.2", "products": ["CodeEditSourceEditor"] },
-        { "url": "https://github.com/CodeEditApp/CodeEditLanguages.git", "version": "0.1.20", "products": ["CodeEditLanguages"] }
+        {
+          "url": "https://github.com/CodeEditApp/CodeEditSourceEditor.git",
+          "version": "0.15.2",
+          "products": [
+            "CodeEditSourceEditor"
+          ]
+        },
+        {
+          "url": "https://github.com/CodeEditApp/CodeEditLanguages.git",
+          "version": "0.1.20",
+          "products": [
+            "CodeEditLanguages"
+          ]
+        }
       ],
       "requiredBuildSettings": {
         "SWIFT_VERSION": "6.0",
@@ -481,7 +629,7 @@
       "validatedToolchain": {
         "xcode": "26.6",
         "macOSSDK": "26.5",
-        "bundledNode": "26.3.0"
+        "externalNode": "^22.12.0 || ^24.0.0 || >=26.0.0"
       }
     },
     "packages/fliwright-native/runners/ios": {

@@ -26,6 +26,7 @@ export interface TddLoopPanelOutbound {
 }
 
 export interface TddLoopPanelOptions {
+  onClose?: () => void;
   /** Called when the webview asks for a manual refresh. Defaults to a no-op. */
   onRefresh?: () => unknown | Promise<unknown>;
 }
@@ -58,6 +59,7 @@ export class TddLoopPanel implements vscode.Disposable {
       );
       this.panel.onDidDispose(() => {
         this.panel = undefined;
+        this.options.onClose?.();
       });
       this.panel.webview.onDidReceiveMessage((message: TddLoopPanelInbound) => {
         if (message?.type === 'ready') {

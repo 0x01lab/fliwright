@@ -18,8 +18,10 @@ struct ResourceAction: View {
         if !runtime.online || !runtime.trusted || runtime.busy { return true }
         if action == "stopRecording" || action == "cancel" { return false }
         if browser.running != nil || browser.recording || runtime.task?.active == true { return true }
-        if action == "run" { return browser.selection?.test?.disabled == true }
-        return browser.endpoint.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if action == "run" {
+            return browser.selection?.test?.disabled == true || browser.collecting.contains(browser.selection?.path ?? "")
+        }
+        return browser.deviceID != nil
     }
 
     var body: some View {
@@ -71,6 +73,9 @@ struct ResourceWorkspace: View {
         } else if browser.loading { ProgressView() }
         else if let asset = browser.asset, let document = browser.document {
             sourceHeader(asset)
+            if asset.kind == .test, runtime.trusted {
+                TestCaseList(runtime: runtime, asset: asset)
+            }
             if let issue = asset.issue { Label(issue, systemImage: "exclamationmark.triangle") }
             SourcePreview(document: document, path: asset.path, selectedLine: browser.line)
                 .id(document.revision)
@@ -102,7 +107,7 @@ struct ResourceWorkspace: View {
                 if asset.kind == .test {
                     Button("Collect test cases", systemImage: "arrow.clockwise") {
                         Task { await runtime.perform { try await browser.collect(asset, runtime) } }
-                    }.disabled(!runtime.trusted || !runtime.online || runtime.busy)
+                    }.disabled(!runtime.trusted || !runtime.online || runtime.busy || browser.collecting.contains(asset.path))
                 }
                 Spacer()
                 Button("Reveal in Finder", systemImage: "folder") {
@@ -119,18 +124,24 @@ struct ResourceWorkspace: View {
     private var deviceDetail: some View {
         Form {
             if let warning = browser.deviceWarning { Text(warning).foregroundStyle(.secondary) }
-            if let device = browser.selectedDevice {
-                Button("Use VM Service", systemImage: "link") { browser.selectDevice(nil) }
+            if browser.deviceID != nil {
+                Button("Use Shared Session", systemImage: "link") { browser.selectDevice(nil) }
                     .disabled(browser.running != nil || browser.recording || runtime.busy)
+            }
+            if let device = browser.selectedDevice {
                 Section(device.name) {
                     LabeledContent("System", value: "\(device.platform) \(device.osVersion ?? "") · \(device.kind)")
                     LabeledContent("Status", value: device.state)
                     LabeledContent("Device ID", value: device.id).textSelection(.enabled)
-                    Text("Run a test on this device, or choose VM Service to attach to an already running app.")
+                    Text("Run a test on this device, or choose Shared Session to attach to an already running app.")
                 }
             } else {
                 Section("Running Flutter app") {
-                    SecureField("VM Service URL", text: $browser.endpoint)
+                    if let app = runtime.observation.app {
+                        LabeledContent("Connected", value: app.name)
+                        LabeledContent("Session", value: app.id).textSelection(.enabled)
+                    }
+                    SecureField("Optional VM Service URL", text: $browser.endpoint)
                         .disabled(browser.recording || browser.running != nil || runtime.busy || !runtime.trusted)
                     HStack {
                         ResourceAction(runtime, "probe", "Check connection", "link")
@@ -142,10 +153,10 @@ struct ResourceWorkspace: View {
                         ResourceAction(runtime, "longScreenshot", "Long screenshot", "rectangle.portrait")
                         ResourceAction(runtime, "record", "Record", "record.circle")
                     }
-                    Text("The URL is used only in this window. Studio connects for each action.")
+                    Text("Leave blank to reuse the project’s running Flutter session. An address is used once to register a new session.")
                 }
             }
-            if !runtime.trusted { Text("Trust this project to use devices.") }
+            if !runtime.trusted { Text("Trust this project to discover physical devices and run tests.") }
         }.formStyle(.grouped)
     }
 
@@ -161,18 +172,15 @@ struct ResourceWorkspace: View {
                 Button("Ask Agent…", systemImage: "sparkles") { agentRequest = AgentRequest(browser: browser) }.disabled(!runtime.trusted)
             }
             HStack {
-                let tests = browser.tests[asset.path] ?? []
-                if !asset.items.isEmpty || !tests.isEmpty {
+                if asset.kind == .test, let test = browser.selection?.test {
+                    Button("Entire file", systemImage: "doc") { read(AssetSelection(path: asset.path)) }
+                    Text(test.title).lineLimit(1).help(test.title)
+                } else if !asset.items.isEmpty {
                     Menu(browser.selection?.test?.title ?? browser.item ?? asset.title) {
                         Button("Entire file") { read(AssetSelection(path: asset.path)) }
                         Divider()
                         ForEach(asset.items.indices, id: \.self) { index in
                             Button(asset.items[index]) { read(AssetSelection(path: asset.path, index: index)) }
-                        }
-                        ForEach(tests) { test in
-                            Button(test.title, systemImage: test.disabled == true ? "minus.diamond" : "diamond") {
-                                read(AssetSelection(path: asset.path, test: test))
-                            }
                         }
                     }.lineLimit(1)
                 } else {
@@ -203,8 +211,8 @@ struct ResourceWorkspace: View {
                 }
             }
             if !runtime.trusted { Text("Trust the project to run actions or prepare an Agent request.").foregroundStyle(.secondary) }
-            else if [.http, .ws, .form, .flow].contains(asset.kind), browser.endpoint.isEmpty {
-                Button("Choose VM Service in Devices…") {
+            else if [.http, .ws, .form, .flow].contains(asset.kind), browser.deviceID != nil {
+                Button("Choose Shared Session in Devices…") {
                     browser.selectDevice(nil)
                     runtime.shell.resource = .devices
                 }.disabled(browser.running != nil || browser.recording)
@@ -315,13 +323,13 @@ struct AgentRequestSheet: View {
     }
 
     private func discard(_ item: Proposal) {
-        Task { let _: Proposal? = try? await runtime.request("resources.agent", ["action": "discard", "id": item.id]) }
+        Task { let _: Proposal? = try? await runtime.request("proposal.discard", [ "id": item.id]) }
     }
 
     private func send() async {
         errorMessage = nil
         defer { sending = false }
-        var params: [String: Any] = ["action": "start", "location": request.location, "generate": request.generate,
+        var params: [String: Any] = ["location": request.location, "generate": request.generate,
             "instruction": instruction, "provider": runtime.form.agent, "shareSource": true]
         if let kind = request.kind {
             params["kind"] = kind.rawValue
@@ -331,11 +339,11 @@ struct AgentRequestSheet: View {
             params["revision"] = document.revision
         } else { return }
         do {
-            let job: Proposal = try await runtime.request("resources.agent", params)
+            let job: Proposal = try await runtime.request("proposal.start", params)
             proposal = job
             while true {
                 try await Task.sleep(for: .milliseconds(500))
-                let result: Proposal = try await runtime.request("resources.agent", ["action": "status", "id": job.id])
+                let result: Proposal = try await runtime.request("proposal.status", [ "id": job.id])
                 try Task.checkCancellation()
                 guard let source = result.source else { continue }
                 review = Self.diff(original: result.create == true ? "" : request.document?.source ?? "", updated: source)
@@ -353,7 +361,7 @@ struct AgentRequestSheet: View {
         applying = true
         defer { applying = false }
         do {
-            let result: Proposal = try await runtime.request("resources.agent", ["action": "approve", "approved": true, "id": item.id])
+            let result: Proposal = try await runtime.request("proposal.approve", [ "approved": true, "id": item.id])
             proposal = nil
             let browser = runtime.browser
             await browser.refresh(runtime)

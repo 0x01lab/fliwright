@@ -44,10 +44,11 @@ export function PlanBlock({ title, action, children }: { title: ReactNode; actio
   </section>;
 }
 
-function CaseEditor({ entry, change, remove, configs, sources, hidden }: {
+export function CaseEditor({ entry, change, remove, configs, sources, hidden, expandedByDefault }: {
+  expandedByDefault?: boolean;
   entry: PlanCase; hidden: boolean; change: (value: PlanCase) => void; remove: () => void; configs?: PlanConfiguration[]; sources?: PlanSource[];
 }) {
-  const [expanded, setExpanded] = useState(!entry.title);
+  const [expanded, setExpanded] = useState(expandedByDefault || !entry.title);
   return <details className="plan-entry" hidden={hidden && !!entry.title && !!entry.version} open={expanded} onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary><ChevronRight aria-hidden="true" /><span>{entry.title || '新验证用例'}</span>
       {entry.module && <small>{entry.module}</small>}<small>{methods[entry.method]}</small>
@@ -132,8 +133,8 @@ function Cases({ projectId, entries, change, configs, sources, branch, configRev
   return <PlanBlock title={configs ? '计划用例' : '回归用例'} action={<div className="plan-actions">
     <Button variant="secondary" onClick={() => { setSearch(''); change([...entries, newCase()]); }}><Plus aria-hidden="true" />新增人工用例</Button>
   </div>}>
-    {branch && <p className="text-muted-foreground wrap-anywhere">分支 <code>{branch}</code> 默认运行所选提交的全部自动化用例。需要关联验收标准时，可从目录加入用例。</p>}
-    <details className="plan-entry plan-catalog">
+
+    <details className="plan-entry plan-catalog" open={!entries.length}>
       <summary><ChevronRight aria-hidden="true" /><FolderOpen aria-hidden="true" /><span>{branch ? '从分支目录加入' : '从测试目录加入'}</span>
         {latest && <small>{latest.commit.slice(0, 10)}</small>}
       </summary>
@@ -219,7 +220,7 @@ function Sources({ items, change, importPlan, importing }: { items: PlanSource[]
   </PlanBlock>;
 }
 
-export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: string; plan?: PlanRevision; done: (plan: PlanRevision) => void; cancel: () => void }) {
+export function TestPlanEditor({ projectId, projectName, plan, done, cancel, initialTab }: { initialTab?: 'settings' | 'sources' | 'cases' | 'sets'; projectId: string; projectName?: string; plan?: PlanRevision; done: (plan: PlanRevision) => void; cancel: () => void }) {
   const { data: project, error: projectError, reload: reloadProject } = useResource<Project>(`/api/projects/${projectId}`);
   const [draft, setDraft] = useState<TestPlanDefinition>(() => {
     if (!plan) return newPlan();
@@ -229,7 +230,7 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
   const { data: sets, error: setsError } = useResource<RegressionRevision[]>(`/api/projects/${projectId}/regression-sets`);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState(plan && !plan.branch && !plan.checks.length ? 'cases' : 'settings');
+  const [tab, setTab] = useState<string>(initialTab ?? (plan && !plan.branch && !plan.checks.length ? 'cases' : 'settings'));
   const [importing, setImporting] = useState(false);
   const submitting = useRef(false);
   const basePath = `/api/projects/${projectId}/test-plans`;
@@ -279,7 +280,7 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
   return <form className="plan-editor" noValidate onSubmit={save}>
     <WorkspacePanelHeader title={plan ? '编辑测试计划' : '新建测试计划'} onClose={cancel} busy={busy}
       actions={<>
-        {plan && <span className="min-w-0 flex-1 truncate text-muted-foreground" title={plan.name}>{plan.name}</span>}
+        {(plan || projectName) && <span className="min-w-0 flex-1 truncate text-muted-foreground" title={plan?.name ?? projectName}>{plan?.name ?? projectName}</span>}
         <Button type="submit" disabled={busy || importing}>{busy ? '保存中…' : importing ? '导入中…' : '保存计划'}</Button>
       </>} />
     <PlanError error={error} />
@@ -294,9 +295,11 @@ export function TestPlanEditor({ projectId, plan, done, cancel }: { projectId: s
           <div className="plan-basic-fields">
             <Field label="计划名称"><Input required value={draft.name} onChange={event => setDraft({ ...draft, name: event.target.value })} /></Field>
             <Field label="计划类型"><NativeSelect value={draft.kind} onChange={event => setDraft({ ...draft, kind: event.target.value as TestPlanDefinition['kind'] })}>{Object.entries(kinds).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</NativeSelect></Field>
-            <Field label="绑定分支（可选）"><Input maxLength={200} placeholder="例如 feature/sprint-24" value={draft.branch ?? ''} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined })} /></Field>
+            <Field label="绑定分支（可选）"><Input maxLength={200} placeholder="例如 feature/sprint-24" value={draft.branch ?? ''} onChange={event => setDraft({ ...draft, branch: event.target.value || undefined, scope: event.target.value ? draft.scope : undefined })} /></Field>
           </div>
-          <p className="text-muted-foreground wrap-anywhere">绑定后默认运行所选提交的全部自动化用例。{project?.defaultBranch && `项目默认分支为 ${project.defaultBranch}。`}</p>
+          {draft.branch?.trim() && <Field label="默认运行范围"><NativeSelect value={draft.scope ?? 'catalog'} onChange={event => setDraft({ ...draft, scope: event.target.value === 'plan' ? 'plan' : 'catalog' })}>
+            <option value="catalog">分支全部用例</option><option value="plan">指定用例与回归集</option>
+          </NativeSelect></Field>}
         </PlanBlock>
         <Configurations items={draft.configurations} change={configurations => setDraft({ ...draft, configurations, cases: draft.cases.map(entry => {
           const remaining = entry.configurations?.filter(id => configurations.some(config => config.id === id));

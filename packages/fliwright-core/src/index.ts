@@ -373,6 +373,7 @@ export {
   projectRunsRoot,
   projectRunsRootCandidates,
   resolveFliwrightRuntimeRoot,
+  withRuntimeRoot,
   resolveFliwrightPath,
   FLIWRIGHT_RUNTIME_ROOT_ENV,
   resolveFliwrightRunsRoot,

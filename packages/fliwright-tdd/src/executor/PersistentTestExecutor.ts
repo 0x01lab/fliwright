@@ -3,7 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { FLIWRIGHT_RUNS_ROOT_ENV, RunArtifactStore, parseTimelineData, resolveFliwrightRunsRoot, resolveFliwrightRuntimeRoot, resolveFliwrightCacheRoot, mergeFliwrightConfig, readFliwrightEnvironment, writeFliwrightConfigSnapshot } from '@fliwright/core';
 import type { RunSessionResult } from '@fliwright/core';
 import { fileURLToPath } from 'node:url';
-import { startVitest, type Vitest } from 'vitest/node';
+import type { Vitest } from 'vitest/node';
 import { focusAndRerun } from './FocusedRerunRecipe.js';
 import { collectResultsFromModules, type CollectedResult } from './TestRunResults.js';
 import type { TddFailureArtifacts, TddFailureAssertion, TddFailureSource } from '../diagnostics/TddFailureContext.js';
@@ -27,6 +27,8 @@ export interface BootOptions {
 }
 
 export class PersistentTestExecutor {
+  constructor(private readonly resolveImport: (specifier: string) => string = specifier => import.meta.resolve(specifier)) {}
+
   private vitest?: Vitest;
   private previousDefaultScenario?: string;
   private previousScenarioMode?: string;
@@ -49,6 +51,8 @@ export class PersistentTestExecutor {
     // left with TDD env vars leaking into unrelated (batch) test runs.
     await this.applyRuntimeEnv(opts);
     try {
+      const { startVitest } = await import(this.resolveImport('vitest/node')) as typeof import('vitest/node');
+      const resolveRunner = () => fileURLToPath(this.resolveImport('@fliwright/vitest/runner'));
       this.vitest = await startVitest('test', [], {
         root: looksLikeConfigFile(opts.configRoot) ? undefined : resolve(opts.configRoot),
         config: looksLikeConfigFile(opts.configRoot) ? resolve(opts.configRoot) : undefined,
@@ -65,7 +69,7 @@ export class PersistentTestExecutor {
           name: 'fliwright-runner',
           config(config) {
             const runtimeConfig = config as typeof config & { test?: { runner?: string } };
-            (runtimeConfig.test ??= {}).runner ??= fileURLToPath(import.meta.resolve('@fliwright/vitest/runner'));
+            (runtimeConfig.test ??= {}).runner ??= resolveRunner();
           },
         }],
       });

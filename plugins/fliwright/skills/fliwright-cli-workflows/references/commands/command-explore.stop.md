@@ -17,7 +17,7 @@ Stop scheduling work and release the endpoint lease.
 
 - No live app required by the registry. Check command-specific runtime requirements below.
 - No persistent session required. See usage for finite/session variants.
-- Poll status for completion. Close the connection session separately.
+- Poll status for completion. Close only your own idle session separately.
 
 ## Input
 
@@ -88,5 +88,5 @@ Refresh the installed contract with `fliwright schema explore.stop --json`. That
 ## Related commands
 
 - [explore status](./command-explore.status.md) — Read a Robot task snapshot.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

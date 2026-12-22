@@ -1,6 +1,7 @@
+import type { ServerSession } from '../session/ServerSession.js';
 import * as path from 'node:path';
 import type * as vscode from 'vscode';
-import type { FliwrightDriver, FormAnalyzeResult, FormFillResult, FormHelperOptions, SelectorQuery } from '@fliwright/core';
+import type { FormAnalyzeResult, FormFillResult, FormHelperOptions, SelectorQuery } from '@fliwright/core';
 import {
   analyzeFormCapability,
   fillFormCapability,
@@ -42,7 +43,7 @@ export class FormHelperService {
     return this.lastAnalyze;
   }
 
-  async analyze(driver: FliwrightDriver, workspaceRoot: vscode.Uri, rulesFile?: FormRulesEntry, dataIndex?: number): Promise<FormAnalyzeResult> {
+  async analyze(driver: ServerSession, workspaceRoot: vscode.Uri, rulesFile?: FormRulesEntry, dataIndex?: number): Promise<FormAnalyzeResult> {
     const options = this.options(workspaceRoot, rulesFile, dataIndex);
     const result = await this.runOperation(
       'analyze',
@@ -60,7 +61,7 @@ export class FormHelperService {
     return result;
   }
 
-  async fill(driver: FliwrightDriver, workspaceRoot: vscode.Uri, rulesFile?: FormRulesEntry, dataIndex?: number): Promise<FormFillResult> {
+  async fill(driver: ServerSession, workspaceRoot: vscode.Uri, rulesFile?: FormRulesEntry, dataIndex?: number): Promise<FormFillResult> {
     const options = this.options(workspaceRoot, rulesFile, dataIndex);
     const result = await this.runOperation(
       'fill',
@@ -82,7 +83,7 @@ export class FormHelperService {
   }
 
   async fillSelected(
-    driver: FliwrightDriver,
+    driver: ServerSession,
     workspaceRoot: vscode.Uri,
     fieldHints: string[],
     rulesFile?: FormRulesEntry,

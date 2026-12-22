@@ -6,6 +6,10 @@ import { describe, expect, it } from 'vitest';
 const manifest = JSON.parse(readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), 'package.json'), 'utf8'));
 
 describe('VS Code manifest', () => {
+  it('leaves home navigation to the project', () => {
+    expect(Object.keys(manifest.contributes.configuration.properties)).not.toContain('fliwright.testAppHomeRoute');
+  });
+
   it('offers a toggle button for active rules in the Mock APIs toolbar', () => {
     expect(manifest.contributes.commands).toContainEqual(expect.objectContaining({
       command: 'fliwright.toggleActiveMockRules', icon: '$(filter)',
@@ -75,6 +79,7 @@ describe('VS Code manifest', () => {
       'fliwright.connect',
       'fliwright.disconnect',
       'fliwright.discoverVmService',
+      'fliwright.restartServer',
       'fliwright.runCurrentTest',
       'fliwright.runWorkspaceTests',
       'fliwright.refreshTestFile',

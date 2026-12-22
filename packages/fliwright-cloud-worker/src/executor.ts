@@ -36,7 +36,8 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { runCommandProcess } from './processes.js';
-import { writeJournal, type ExecutionResult } from './WorkerAgent.js';
+import { PlanSimulatorApp } from './PlanSimulatorApp.js';
+import { writeJournal, type ExecutionResult, type PlanSimulator } from './WorkerAgent.js';
 import { workerPhaseStage, type ExecutionLease, type WorkerPhase } from '@fliwright/cloud-protocol';
 import { executorTimeline } from './worker-timeline-ipc.js';
 import { CatalogWorkspaceUnavailable, openCatalogWorkspace } from './catalog-workspace.js';
@@ -197,6 +198,7 @@ function resolveFlutterLaunch(project: string, entry: string) {
   throw new Error('Flutter entry has no package inside the configured project');
 }
 interface Job {
+  simulator?: PlanSimulator;
   nativeSupervisor?: boolean;
   lease: ExecutionLease;
   directory: string;
@@ -223,6 +225,7 @@ export async function executeJob(
     stage(workerPhaseStage(name));
     return timeline.run(name, action, { signal });
   };
+  const simulator = job.simulator && new PlanSimulatorApp(lease.deviceId, job.simulator);
   let daemon: FlutterDaemonController | undefined;
   let nativeRun: ManagedNativeRun | undefined;
   let nativeDelegation: ManagedNativeRun['delegation'] | undefined;
@@ -292,8 +295,25 @@ export async function executeJob(
     };
     const resolver = new VmServiceEndpointResolver([{
       name: source.name,
-      acquire: (request: VmServiceAcquisitionRequest) => phase('app.launch', spanId => {
+      acquire: (request: VmServiceAcquisitionRequest) => phase('app.launch', async spanId => {
         launchSpanId = spanId;
+        if (simulator?.installed) {
+          try {
+            const reused = await simulator.launch(acquisitionSignal);
+            if (reused) {
+              await timeline.milestone('app.process_started', spanId);
+              await timeline.milestone('vm.endpoint_observed', spanId);
+              await timeline.milestone('app.started', spanId);
+              appendFileSync(log, 'Reused installed simulator app\n', { mode: 0o600 });
+              return reused;
+            }
+          } catch {
+            simulator.installed = undefined;
+            await simulator.stop();
+            acquisitionSignal.throwIfAborted();
+            appendFileSync(log, 'Simulator reuse unavailable, running Flutter again\n', { mode: 0o600 });
+          }
+        }
         return source.acquire(request);
       }),
     }], {
@@ -321,6 +341,11 @@ export async function executeJob(
           }
           if (health.status !== 'ok' || target.requiredCapabilities.some(capability => health.bridgeCapabilities?.[capability] !== true))
             throw new Error('Required VM Service or Bridge capabilities are unavailable');
+          if (simulator && endpoint.source === source.name) {
+            try { await simulator.remember(endpoint.url, acquisitionSignal); }
+            catch { appendFileSync(log, 'Simulator installation could not be confirmed for reuse\n', { mode: 0o600 }); }
+            acquisitionSignal.throwIfAborted();
+          }
           return health;
         }),
     });
@@ -333,6 +358,7 @@ export async function executeJob(
       async stop(attemptSignal) {
         attemptSignal.throwIfAborted();
         await releaseEndpoint();
+        await simulator?.stop();
         if (source.lastApp) await daemon!.stop(source.lastApp.appId);
         await daemon!.dispose();
       },
@@ -446,9 +472,15 @@ export async function executeJob(
       try { await managedApp?.dispose(); }
       finally {
         try { await releaseEndpoint(); }
-        finally { if (daemon) await timeline.run('processes.stop', () => daemon!.dispose()); }
+        finally {
+          if (daemon) await timeline.run('processes.stop', async () => {
+            try { await simulator?.stop(); }
+            finally { await daemon!.dispose(); }
+          });
+        }
       }
       cleanupConfirmed = true;
+      if (simulator?.installed) outcome.simulatorApp = simulator.installed;
     }
     catch {
       outcome.appCleanupFailed = true;

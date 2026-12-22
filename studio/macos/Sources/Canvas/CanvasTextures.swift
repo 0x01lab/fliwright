@@ -15,8 +15,10 @@ struct CanvasAssets {
     static func project() -> Self {
         CanvasAssets { reference in
             let file = URL(fileURLWithPath: reference)
+            let notebook = file.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent == "exploration"
+            let pattern = notebook ? #"^[0-9a-f]{64}\.png$"# : #"^observation-[0-9a-f]{64}\.png$"#
             guard reference.hasPrefix("/"), file.path == file.resolvingSymlinksInPath().path,
-                  file.lastPathComponent.range(of: #"^observation-[0-9a-f]{64}\.png$"#, options: .regularExpression) != nil,
+                  file.lastPathComponent.range(of: pattern, options: .regularExpression) != nil,
                   let provider = CGDataProvider(url: file as CFURL),
                   let image = CGImage(pngDataProviderSource: provider, decode: nil, shouldInterpolate: true,
                                       intent: .defaultIntent) else { return nil }
@@ -192,7 +194,9 @@ final class CanvasTextures {
         }
 
         private static func title(_ text: String) -> CGImage? {
-            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 420, pixelsHigh: 70,
+            let font = NSFont.systemFont(ofSize: 24, weight: .medium)
+            let width = min(360, Int(ceil((text as NSString).size(withAttributes: [.font: font]).width)) + 4)
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: 36,
                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
                     bytesPerRow: 0, bitsPerPixel: 0), let context = NSGraphicsContext(bitmapImageRep: bitmap)
             else { return nil }
@@ -201,8 +205,8 @@ final class CanvasTextures {
             NSGraphicsContext.current = context
             let paragraph = NSMutableParagraphStyle()
             paragraph.lineBreakMode = .byTruncatingTail
-            (text as NSString).draw(in: NSRect(x: 16, y: 4, width: 388, height: 61), withAttributes: [
-                .font: NSFont.systemFont(ofSize: 44, weight: .semibold), .foregroundColor: NSColor.white,
+            (text as NSString).draw(in: NSRect(x: 2, y: 3, width: width - 4, height: 31), withAttributes: [
+                .font: font, .foregroundColor: NSColor.white,
                 .paragraphStyle: paragraph
             ])
             return bitmap.cgImage

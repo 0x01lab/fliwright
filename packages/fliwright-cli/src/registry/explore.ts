@@ -6,7 +6,8 @@ import { discoveryFlags, optionalAccess } from '../commands/discovery-access.js'
 import { delegateInput, explorationDelegateCommand } from '../commands/exploration-delegate.js';
 import { explorationPathCommand, pathInput } from '../commands/exploration-path.js';
 import { explorationHandoffCommand, explorationReviewCommand, handoffInput, reviewInput, planInput, planMapCommand, sourcePlanCommand } from '../commands/exploration-plan.js';
-import { controlRobot, replay, start, submit, taskId } from '../session/RobotSession.js';
+import { controlRobot, startRobot, replayRobot } from '../session/shared/robot.js';
+import { replay, start, taskId } from '../session/RobotSession.js';
 
 export function registerExplore(registry: CommandRegistry) {
   registerNotebook(registry);
@@ -28,9 +29,9 @@ export function registerExplore(registry: CommandRegistry) {
   registry.add({ path: 'explore.review', description: 'Review a batch of source and Robot evidence with the configured Agent and optionally run approved steps',
     input: reviewInput, effects: [...effects, 'optional-model'], execute: explorationReviewCommand });
   registry.add({ path: 'explore.start', description: 'Start bounded Robot, Hybrid or Agent exploration', input: start, effects: [...effects, 'optional-model'],
-    execute: (input, context) => submit(input, context) });
+    execute: startRobot });
   registry.add({ path: 'explore.replay', description: 'Replay an observed path to a surface', input: replay, effects,
-    execute: (input, context) => submit({ ...input, scope: 'replay' }, context) });
+    execute: replayRobot });
   for (const command of ['status', 'pause', 'resume', 'stop'] as const) {
     registry.add({ path: `explore.${command}`, description: `Robot task ${command}`, input: z.object({ taskId, ...optionalAccess }),
       effects: command === 'status' ? [] : ['session-state'], execute: (input, context) => controlRobot(command, input.taskId, context, input) });

@@ -16,9 +16,9 @@ describe('one-command Codex setup', () => {
     await mkdir(join(project, 'lib'));
     await writeFile(join(project, 'pubspec.yaml'), 'name: sample_app\n');
     await writeFile(join(project, 'lib/main.dart'), 'void main() {}\n');
-    for (const name of ['fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
+    for (const name of ['fliwright-tdd', 'fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules']) {
       await mkdir(join(skillsRoot, name, 'references'), { recursive: true });
-      const skillBody = name === 'fliwright-agent-memory' ? 'Memory belongs to the Flutter project at `.fliwright/memory/`.\n' : '';
+      const skillBody = name === 'fliwright-agent-memory' ? 'Memory belongs to the Flutter project at `<runtimeRoot>/memory/`.\n' : '';
       await writeFile(join(skillsRoot, name, 'SKILL.md'), `---\nname: ${name}\ndescription: Test\n---\n${skillBody}`);
       await writeFile(join(skillsRoot, name, 'references/guide.md'), 'bundled reference v1\n');
     }
@@ -33,12 +33,20 @@ describe('one-command Codex setup', () => {
     await writeFile(join(project, 'AGENTS.md'), '# Team rules\n\nKeep these instructions.\n');
     const result = await initCommand(project, { agent: 'codex', yes: true, install: false }, { ...silent, skillsRoot });
     expect(await readFile(join(project, '.agents/skills/fliwright-cli-workflows/references/guide.md'), 'utf8')).toBe('bundled reference v1\n');
-    expect(await readFile(join(project, '.agents/skills/fliwright-agent-memory/SKILL.md'), 'utf8')).toContain('project at `.fliwright/memory/`');
+    expect(await readFile(join(project, '.agents/skills/fliwright-agent-memory/SKILL.md'), 'utf8')).toContain('project at `<runtimeRoot>/memory/`');
     expect(await readFile(join(project, '.agents/skills/fliwright-agent-memory/references/guide.md'), 'utf8')).toBe('bundled reference v1\n');
     const agents = await readFile(join(project, 'AGENTS.md'), 'utf8');
     expect(agents).toContain('# Team rules\n\nKeep these instructions.');
     expect(agents).toContain('<!-- fliwright:start -->');
     expect(agents).toContain('auth.seedLoggedIn');
+    expect(agents).toContain('server status --json');
+    expect(agents).toContain('session list --json');
+    expect(agents).toContain('Close only sessions you created');
+    expect(agents).toContain('record --session');
+    expect(agents).not.toContain('run/script/record are finite');
+    expect(result.agent?.skills).toContain('fliwright-tdd');
+    expect(await readFile(join(project, '.agents/skills/fliwright-tdd/references/guide.md'), 'utf8')).toBe('bundled reference v1\n');
+    expect(agents).toContain('fliwright-tdd');
     expect(result.agent?.skills).toContain('fliwright-exploration');
     expect(await readFile(join(project, '.agents/skills/fliwright-exploration/SKILL.md'), 'utf8')).toContain('name: fliwright-exploration');
     expect(agents).toContain('fliwright-agent-memory');
@@ -164,6 +172,7 @@ describe('one-command Codex setup', () => {
     expect(envelope.ok).toBe(true);
     expect(envelope.data.agent.skills).toContain('fliwright-cli-workflows');
     expect(envelope.data.agent.skills).toContain('fliwright-agent-memory');
+    expect(envelope.data.agent.skills).toContain('fliwright-tdd');
     expect(envelope.data.agent.skills).toContain('fliwright-exploration');
     expect(envelope.data.runtimeVerified).toBe(false);
   });
