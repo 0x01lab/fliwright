@@ -138,8 +138,14 @@ protocol MapSource: Sendable {
     func inspect(_ request: InspectorRequest) async throws -> InspectorDetails
 }
 
+enum MapViewMode: String, CaseIterable, Identifiable, Sendable {
+    case normal = "Normal", emphasize = "Emphasize", spotlight = "Spotlight"
+    var id: Self { self }
+}
+
 enum CanvasCommand: Equatable, Sendable {
     case fit, restore(Viewport), reveal(String), follow(String), focusSelection, zoomBy(CGFloat)
+    case viewMode(MapViewMode)
 }
 
 enum CanvasEvent: Equatable, Sendable {
@@ -147,6 +153,7 @@ enum CanvasEvent: Equatable, Sendable {
     case inspect(SelectionIntent)
     case selectInteractionTarget(String)
     case viewport(Viewport, userInitiated: Bool)
+    case spotlightViewport(Viewport, userInitiated: Bool)
     case anchor(SelectionAnchor?)
 }
 

@@ -139,7 +139,7 @@ struct DeviceContent<Screen: View, Controls: View>: View {
                 }
                 if narrow { Spacer(minLength: 0) }
                 if !playback.following || playback.review != nil {
-                    Button("Live") { playback.resume() }
+                    Button("Follow Latest Steps") { playback.resume() }
                         .foregroundStyle(Color.accentColor)
                 }
                 Button(expanded ? "Collapse steps" : "Show steps", systemImage: "list.bullet") {

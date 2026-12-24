@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { serverDirectory, serverLocations } from '@fliwright/client';
-import { alive, startServer, type Project, type Runtime } from '@fliwright/server';
+import { alive, startServer, type DeviceActivity, type Project, type Runtime } from '@fliwright/server';
 import { executeDomain, readImage } from './domain.js';
 import { isProfile, isDomain, parseInput, RpcError, type Method, type Params } from '@fliwright/protocol';
 import { CliError } from '../../CommandRegistry.js';
@@ -34,6 +34,7 @@ interface Entry {
   projectId: string; runtimeRoot?: string; cwd: string; mode: string; sessionId: string; generation: string; pid: number;
   taskId?: string; directory?: string; kind?: string; created: number;
 }
+type WorkerEntry = Pick<Entry, 'cwd' | 'runtimeRoot' | 'sessionId' | 'generation' | 'pid'>;
 async function records() {
   await mkdir(index, { recursive: true, mode: 0o700 });
   return Promise.all((await readdir(index)).filter(name => name.endsWith('.json')).map(async name =>
@@ -71,6 +72,34 @@ class LocalRuntime implements Runtime {
   constructor(private instanceId: string) {}
   listSimulators() {
     return new DeviceDiscovery().scan({ simulatorsOnly: true });
+  }
+  private activityRead?: Promise<DeviceActivity[]>;
+  private readonly observedWorkers = new Map<string, WorkerEntry[]>();
+  deviceActivities() {
+    return this.activityRead ??= this.readDeviceActivities().finally(() => { this.activityRead = undefined; });
+  }
+  private async readDeviceActivities(): Promise<DeviceActivity[]> {
+    const sessions = new Map<string, WorkerEntry>();
+    for (const entry of await records()) if (alive(entry.pid)) sessions.set(entry.sessionId, entry);
+    for (const [project, workers] of this.observedWorkers) {
+      const live = workers.filter(worker => alive(worker.pid));
+      if (live.length) this.observedWorkers.set(project, live);
+      else this.observedWorkers.delete(project);
+      for (const worker of live) if (!sessions.has(worker.sessionId)) sessions.set(worker.sessionId, worker);
+    }
+    const results = await Promise.allSettled([...sessions.values()].map(entry => withRuntimeRoot(entry.runtimeRoot, async () => {
+      const status = await sessionRequest(entry.cwd, entry.sessionId, { type: 'status' }, AbortSignal.timeout(1000)) as {
+        generation: string; connected: boolean; leaseScope: string; deviceId?: string; automationDeviceIds?: string[];
+        activeTaskIds?: string[];
+      };
+      if (status.generation !== entry.generation) return [];
+      const activities: DeviceActivity[] = (status.automationDeviceIds ?? []).map(deviceId => ({ deviceId, activity: 'automation' }));
+      if (status.connected && status.leaseScope !== 'none' && status.deviceId) {
+        activities.push({ deviceId: status.deviceId, activity: status.activeTaskIds?.length ? 'automation' : 'session' });
+      }
+      return activities;
+    })));
+    return results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
   }
   async status() {
     const sessions = new Map<string, Entry>();
@@ -307,6 +336,12 @@ class LocalRuntime implements Runtime {
     }
     if (method === 'session.list') {
       const { sessions } = await sessionListCommand(cwd);
+      const key = JSON.stringify([cwd, project.runtimeRoot]);
+      const workers = sessions.flatMap(({ sessionId, generation, pid }: Params): WorkerEntry[] =>
+        typeof sessionId === 'string' && typeof generation === 'string' && typeof pid === 'number'
+          ? [{ cwd, runtimeRoot: project.runtimeRoot, sessionId, generation, pid }] : []);
+      if (workers.length) this.observedWorkers.set(key, workers);
+      else this.observedWorkers.delete(key);
       return page(await Promise.all(sessions.map(session => sessionView(project, session))), project, params);
     }
     if (method === 'session.detach') return { detached: true };

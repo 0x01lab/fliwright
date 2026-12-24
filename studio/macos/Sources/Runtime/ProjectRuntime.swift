@@ -43,6 +43,19 @@ final class ProjectRuntime {
     private var liveRefresh: Task<Void, Never>?
     let observation = RunObservation()
     let appRuns = AppRuns()
+    var currentDevice: LocalDevice? {
+        if !browser.destinationKeys.isEmpty { return browser.selectedDevice }
+        guard let sharedDevice = observation.app?.deviceID else { return nil }
+        return browser.devices.first { $0.id == sharedDevice }
+    }
+    var simulatorFocus: String?
+    private(set) var simulatorReveal = UUID()
+    var screenRecordings: [String: SimulatorPreview] = [:]
+
+    func showSimulator(_ device: LocalDevice?) {
+        simulatorFocus = device?.destinationKey
+        simulatorReveal = UUID()
+    }
     var supportsLaunchFlavors: Bool { host?.supportsLaunchFlavors == true }
     private var host: ServerConnection?
     private(set) var projectId = ""
@@ -328,7 +341,9 @@ final class ProjectRuntime {
         guard self.host === host, online, trusted, rememberedTrust == ProjectDirectoryID(root),
               !apps.contains(where: { $0.deviceID == device.id }),
               !observation.runs.contains(where: { $0.active && $0.deviceId == device.id }),
-              !((browser.running != nil || browser.recording || browser.preparation != nil) && browser.deviceIDs.contains(device.id)) else {
+              browser.running?.deviceID != device.id,
+              !(browser.preparation != nil && browser.deviceIDs.contains(device.id)),
+              device.activity != .automation else {
             throw HostFailure("Check project access and release any active session on this simulator before launching.")
         }
         return device
@@ -654,7 +669,13 @@ final class ProjectRuntime {
         await perform { try await connect() }
         while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard online, !busy else { continue }
+            guard online else { continue }
+            if currentDevice?.kind == "physical" || shell.resource == .devices {
+                await browser.scanDevices(self)
+            } else {
+                await browser.scanProjectSimulators(self, refresh: false)
+            }
+            guard !busy else { continue }
             await appRuns.refreshIfNeeded(self)
             let directory = root.appending(path: ".fliwright")
             let files = await Task.detached(priority: .utility) {
@@ -673,11 +694,8 @@ final class ProjectRuntime {
 }
 
 extension ProjectRuntime {
-    var simulatorReadOnlyReason: String? {
+    func simulatorReadOnlyReason(for device: LocalDevice) -> String? {
         guard trusted, online else { return "Read-only preview" }
-        if !observation.activeRuns.isEmpty || browser.running != nil || browser.preparation != nil {
-            return "Read-only during test run"
-        }
-        return nil
+        return device.previewReadOnlyReason
     }
 }

@@ -4,13 +4,18 @@ private typealias ColorVector = SIMD4<Float>
 
 private struct Tile {
     let rect: SIMD4<Float>
-    let color: ColorVector
+    var color: ColorVector
     let style: SIMD4<Float>
 }
 
 private struct Batch {
     var tiles: [Tile] = []
     var images: [MTLTexture] = []
+
+    mutating func fade(from first: Int, opacity: Float) {
+        guard opacity < 1 else { return }
+        for index in first..<tiles.count { tiles[index].color.w *= opacity }
+    }
 
     mutating func add(_ rect: CGRect, _ color: ColorVector, radius: CGFloat = 0, mode: Float = 0,
                       image: MTLTexture? = nil, phase: Float = 0) {
@@ -25,18 +30,27 @@ private struct Batch {
     }
 
     mutating func route(_ edge: CanvasEdge, transform: CGAffineTransform, active: Bool,
-                        small: Bool = false, muted: Bool = false, light: Bool = false) {
+                        small: Bool = false, muted: Bool = false, light: Bool = false,
+                        style: CanvasGraphStyle = .init()) {
+        guard let first = edge.points.first, let last = edge.points.last else { return }
         let zoom = transform.a
         let opacity: Float = small || muted ? 0.35 : edge.secondary ? 0.46 : zoom < 0.4 ? 0.78 : 1
-        let color: ColorVector = light
+        var color: ColorVector = light
             ? (active ? [0.10, 0.36, 0.83, 1] : [0.52, 0.59, 0.68, opacity])
             : (active ? [0.5, 0.77, 1, 1] : [0.83, 0.85, 0.91, opacity])
+        color.w = style.edge(edge.transition.id, normal: color.w)
         let width: CGFloat = small ? 0.8 : active ? 2.5 : min(1.5, 1 + zoom * 2.5)
         let pattern: Float = edge.transition.status == .candidate ? 10 : edge.transition.status == .recheck ? 11 : 0
-        let first = active ? 0 : edge.paintFrom
-        var start = edge.points[first].applying(transform)
+        let arrow: (index: Int, base: CGPoint)?
+        if !small && (active || zoom > 0.14) {
+            let length = active ? max(3, min(10, 15 * zoom)) : min(10, 15 * zoom) * min(1, (zoom - 0.14) / 0.08)
+            arrow = Self.arrowBase(on: edge.points, tip: last, length: length / zoom)
+        } else {
+            arrow = nil
+        }
+        var start = first.applying(transform)
         var phase: CGFloat = 0
-        for point in edge.points.dropFirst(first + 1) {
+        func stroke(to point: CGPoint) {
             let end = point.applying(transform)
             let dx = end.x - start.x, dy = end.y - start.y
             let length = hypot(dx, dy)
@@ -47,12 +61,31 @@ private struct Batch {
             }
             start = end
         }
-        if !small && (active || zoom > 0.14) {
-            let length = active ? max(3, min(10, 15 * zoom)) : min(10, 15 * zoom) * min(1, (zoom - 0.14) / 0.08)
-            let left = edge.points[edge.points.count - 2].x > edge.points[edge.points.count - 1].x
-            add(CGRect(x: start.x - (left ? 0 : length), y: start.y - length / 2,
-                       width: length, height: length), color, mode: left ? 3 : 2)
+        let bodyEnd = arrow?.index ?? edge.points.count - 1
+        for point in edge.points.dropFirst().prefix(bodyEnd) { stroke(to: point) }
+        if let arrow {
+            stroke(to: arrow.base)
+            let tip = last.applying(transform)
+            tiles.append(Tile(rect: [Float(tip.x), Float(tip.y), Float(tip.x - start.x), Float(tip.y - start.y)],
+                              color: color, style: [0, 12, -1, 0]))
         }
+    }
+
+    private static func arrowBase(on points: [CGPoint], tip: CGPoint, length: CGFloat) -> (index: Int, base: CGPoint)? {
+        // Reserve the tail across as many tessellated segments as the arrow needs.
+        var remaining = length
+        for index in points.indices.dropLast().reversed() {
+            let start = points[index], end = points[index + 1]
+            let dx = end.x - start.x, dy = end.y - start.y
+            let segment = hypot(dx, dy)
+            if segment > 0 && remaining <= segment {
+                let fraction = remaining / segment
+                let base = CGPoint(x: end.x - fraction * dx, y: end.y - fraction * dy)
+                return base == tip ? nil : (index, base)
+            }
+            remaining -= segment
+        }
+        return nil
     }
 
     mutating func skeleton(_ frame: CGRect, widgets: [String], ink: ColorVector) {
@@ -126,7 +159,11 @@ final class CanvasRenderer {
                 hoveredID: String? = nil, selectedRoute: String? = nil,
                 box: CGRect? = nil, layer: InteractionLayer? = nil, selectedTargetID: String? = nil,
                 drawable: CAMetalDrawable? = nil, light: Bool = false,
+                presentation: CanvasGraphFrame? = nil,
                 onResourcesReady: (() -> Void)? = nil) -> MTLCommandBuffer? {
+        let formal = layout
+        let layout = presentation?.layout ?? formal
+        let style = presentation?.style ?? CanvasGraphStyle()
         let now = ProcessInfo.processInfo.systemUptime
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         animating = false
@@ -173,10 +210,12 @@ final class CanvasRenderer {
             let active = selected.contains(id) || edge.transition.fromId == focus || edge.transition.toId == focus
             if edge.focusOnly && !active { continue }
             if active { highlighted.append(edge) }
-            else { batch.route(edge, transform: transform, active: false, muted: !selected.isEmpty, light: light) }
+            else {
+                batch.route(edge, transform: transform, active: false, muted: !selected.isEmpty, light: light, style: style)
+            }
         }
         for edge in highlighted {
-            batch.route(edge, transform: transform, active: true, light: light)
+            batch.route(edge, transform: transform, active: true, light: light, style: style)
         }
         edgeTileCount = batch.tiles.count - 1 // Exclude the grid.
         for id in visible {
@@ -184,10 +223,14 @@ final class CanvasRenderer {
             if batch.images.count > 29 { flush() }
             let frame = node.frame.applying(transform)
             let active = selected.contains(id)
+            let firstTile = batch.tiles.count
             let radius = min(frame.width, frame.height) * 0.14
-            let showPreview = node.page.thumbnailRef != nil && frame.width >= 8
+            let hasThumbnail = node.page.thumbnailRef != nil
+            let showPreview = hasThumbnail && frame.width >= 16
             if frame.width < 32 && !showPreview && !active && node.page.exploring != true {
-                batch.add(frame, [0.71, 0.71, 0.75, 1], radius: radius)
+                var fill: ColorVector = hasThumbnail ? [0.84, 0.85, 0.87, 1] : [0.71, 0.71, 0.75, 1]
+                fill.w = style.node(id)
+                batch.add(frame, fill, radius: radius)
                 continue
             }
             let entry = textures.screenshot(node.page.thumbnailRef, pixels: frame.width * pixelsPerPoint, selected: active)
@@ -237,6 +280,7 @@ final class CanvasRenderer {
                 batch.add(frame, [0.29, 0.64, 1, 0.38], radius: radius, mode: 9, phase: phase)
                 if motion { animating = true }
             }
+            batch.fade(from: firstTile, opacity: style.node(id))
         }
         // Text lives in screen coordinates. It never changes layout, hit targets or edge routes.
         var selectedLabel = CGRect.null
@@ -257,6 +301,7 @@ final class CanvasRenderer {
             guard !rect.intersects(selectedLabel) else { continue }
             if id == focus { selectedLabel = rect }
             let fill: ColorVector = light ? [0.91, 0.92, 0.94, 1] : [0.24, 0.25, 0.28, 1]
+            let firstTile = batch.tiles.count
             batch.add(rect, fill, radius: 6)
             batch.add(CGRect(x: rect.minX + 8, y: rect.minY + 3, width: titleWidth, height: 18), ink, mode: 4, image: title)
             if let path {
@@ -265,26 +310,28 @@ final class CanvasRenderer {
                 batch.add(CGRect(x: rect.minX + 16 + titleWidth, y: rect.minY + 3, width: CGFloat(path.width) / 2,
                                  height: 18), secondary, mode: 4, image: path)
             }
+            batch.fade(from: firstTile, opacity: style.node(id))
         }
         if let box { batch.add(box, [0.78, 0.86, 1, 0.2], radius: 2) }
-        if !camera.miniMap.isEmpty && !layout.bounds.isEmpty {
-            let overview = camera.overview(layout.bounds)
-            if overviewCache?.scene != layout.identity || overviewCache?.rect != camera.miniMap || overviewCache?.light != light {
+        // The minimap remains a stable overview while the Spotlight geometry moves.
+        if !camera.miniMap.isEmpty && !formal.bounds.isEmpty {
+            let overview = camera.overview(formal.bounds)
+            if overviewCache?.scene != formal.identity || overviewCache?.rect != camera.miniMap || overviewCache?.light != light {
                 var base = Batch()
                 base.add(camera.miniMap, light ? [0.96, 0.96, 0.97, 0.97] : [0.16, 0.16, 0.19, 0.97], radius: 9)
-                if layout.nodes.count <= 160 {
-                    for edge in layout.edges.values where !edge.focusOnly { base.route(edge, transform: overview, active: false, small: true, light: light) }
+                if formal.nodes.count <= 160 {
+                    for edge in formal.edges.values where !edge.focusOnly { base.route(edge, transform: overview, active: false, small: true, light: light) }
                 }
                 var thumbnail = ink
                 thumbnail.w = 0.38
-                for node in layout.nodes.values {
+                for node in formal.nodes.values {
                     base.add(node.frame.applying(overview), thumbnail, radius: 2)
                 }
-                overviewCache = (layout.identity, camera.miniMap, light, base.tiles)
+                overviewCache = (formal.identity, camera.miniMap, light, base.tiles)
             }
             if let overviewCache { batch.tiles.append(contentsOf: overviewCache.tiles) }
             for id in selected {
-                guard let node = layout.nodes[id] else { continue }
+                guard let node = formal.nodes[id] else { continue }
                 batch.add(node.frame.applying(overview), ink, radius: 2)
             }
             let window = camera.bounds.applying(transform.inverted()).applying(overview)
@@ -325,6 +372,10 @@ final class CanvasRenderer {
             tile.rect.zw = float2(len, 0);
             uv = local;
         }
+        if (mode == 12) {
+            float2 delta = tile.rect.zw;
+            point = tile.rect.xy - (1 - uv.x) * delta + (uv.y - 0.5) * float2(-delta.y, delta.x);
+        }
         float2 clip = (point / view.xy * 2 - 1) * float2(1, -1);
         return {float4(clip, 0, 1), uv, tile.rect.zw, point - view.zw, tile.color, tile.style};
     }
@@ -356,9 +407,8 @@ final class CanvasRenderer {
             float d = abs(input.uv.y - (input.style.w * 1.44 - 0.22));
             color.a *= 0.18 + 0.82 * (1 - smoothstep(0.0, 0.22, d));
         }
-        if (mode == 2 || mode == 3) {
-            float2 uv = mode == 2 ? input.uv : float2(1 - input.uv.x, input.uv.y);
-            color.a *= 1 - smoothstep(0.45, 0.55, abs(uv.y - 0.5) + 0.5 * uv.x);
+        if (mode == 12) {
+            color.a *= 1 - smoothstep(0.45, 0.55, abs(input.uv.y - 0.5) + 0.5 * input.uv.x);
             return color;
         }
         int slot = int(input.style.z);

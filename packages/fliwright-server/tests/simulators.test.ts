@@ -112,6 +112,23 @@ it('shuts down only the selected online simulator and refreshes its power action
   expect((await inventory.list()).devices[0].canBoot).toBe(true);
 });
 
+it('checks current occupancy before shutdown and preserves completed operation receipts', async () => {
+  const target = { ...phone, state: 'online' };
+  const run = vi.fn(async () => { target.state = 'shutdown'; });
+  const inventory = new SimulatorInventory(async () => ({ devices: [target] }), run);
+  const input = { operationId: 'stop', id: target.id };
+  let occupied = true;
+  const check = async () => occupied ? [{ deviceId: target.id, activity: 'automation' as const }] : [];
+  await expect(inventory.shutdown(input, check)).rejects.toThrow('DEVICE_BUSY');
+  expect(run).not.toHaveBeenCalled();
+  occupied = false;
+  const retry = { ...input, operationId: 'retry' };
+  await expect(inventory.shutdown(retry, check)).resolves.toMatchObject({ state: 'shutdown' });
+  occupied = true;
+  await expect(inventory.shutdown(retry, check)).resolves.toMatchObject({ state: 'shutdown' });
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 it('tracks Android by AVD name across serial changes', async () => {
   const base = { platform: 'android', name: 'QA', avdName: 'QA', kind: 'simulator' };
   const stopped = { ...base, id: 'avd:QA', state: 'shutdown' };
@@ -139,11 +156,29 @@ it('keeps inventory reads responsive while a simulator boots', async () => {
   });
   const boot = inventory.boot({ operationId: 'start', id: target.id });
   try {
-    expect((await inventory.list(true)).devices.map(device => device.id)).toEqual([phone.id, other.id]);
+    expect((await inventory.list(true)).devices).toMatchObject([
+      { id: phone.id, powerTransition: 'starting' }, { id: other.id },
+    ]);
   } finally { finish(); }
   await boot;
   expect((await inventory.list()).devices[0].state).toBe('online');
 }, 1000);
+
+it('reads current per-device activity independently of cached discovery', async () => {
+  const android = { id: 'emulator-5554', avdName: 'Pixel', name: 'Pixel', platform: 'android', kind: 'simulator', state: 'online' };
+  const scan = vi.fn(async () => ({ devices: [{ ...phone, state: 'online' }, android] }));
+  const inventory = new SimulatorInventory(scan);
+  const app = { deviceId: phone.id, activity: 'appRunning' as const };
+  expect((await inventory.states([app, { deviceId: phone.id, activity: 'automation' }])).devices).toMatchObject([
+    { id: phone.id, destinationKey: phone.id, activity: 'automation' },
+    { id: android.id, destinationKey: 'avd:Pixel', activity: 'idle' },
+  ]);
+  expect((await inventory.states([app, { deviceId: 'avd:Pixel', activity: 'automation' }])).devices).toMatchObject([
+    { id: phone.id, activity: 'appRunning' }, { id: android.id, activity: 'automation' },
+  ]);
+  expect((await inventory.states([])).devices.map(device => device.activity)).toEqual(['idle', 'idle']);
+  expect(scan).toHaveBeenCalledTimes(1);
+});
 
 it('requests host rendering and authenticated control on Apple Silicon without changing other hosts', () => {
   expect(emulatorArguments('Pixel', 'darwin', 'arm64')).toEqual(['-avd', 'Pixel', '-gpu', 'host', '-grpc-use-token']);

@@ -54,19 +54,19 @@ import XCTest
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "simctl delete \(second)\n")
         let stopped = try XCTUnwrap(after.devices.first)
         XCTAssertEqual(stopped.canBoot, true)
-        var launches: [[String]] = []
-        try await SimulatorManager.boot(stopped, using: connection) { app, arguments in
-            XCTAssertEqual(app.lastPathComponent, "Simulator.app")
-            XCTAssertTrue(try String(contentsOf: log, encoding: .utf8).hasSuffix("simctl boot \(first)\n"))
-            launches.append(arguments)
-        }
-        XCTAssertEqual(launches, [["-CurrentDeviceUDID", first]])
+        try await connection.bootSimulator(stopped)
         let running = try await connection.listSimulators(refresh: false)
         XCTAssertEqual(running.devices.first?.state, "online")
         XCTAssertEqual(running.devices.first?.canBoot, false)
         XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), "simctl delete \(second)\nsimctl boot \(first)\n")
         let online = try XCTUnwrap(running.devices.first)
         XCTAssertEqual(online.canShutdown, true)
+        var launches: [[String]] = []
+        try await SimulatorManager.openNativeWindow(online) { app, arguments in
+            XCTAssertEqual(app.lastPathComponent, "Simulator.app")
+            launches.append(arguments)
+        }
+        XCTAssertEqual(launches, [["-CurrentDeviceUDID", first]])
         try await connection.shutdownSimulator(online)
         let off = try await connection.listSimulators(refresh: false)
         XCTAssertEqual(off.devices.first?.canBoot, true)

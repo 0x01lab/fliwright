@@ -318,6 +318,7 @@ import SwiftUI
     func launch(_ runtime: ProjectRuntime) {
         guard runtime.online, runtime.trusted, let view = begin() else { return }
         self.runtime = runtime
+        runtime.showSimulator(view.device)
         view.task = Task {
             do {
                 try Task.checkCancellation()

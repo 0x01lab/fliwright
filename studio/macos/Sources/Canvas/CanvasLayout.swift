@@ -20,6 +20,19 @@ struct CanvasCamera {
         viewport = Viewport(center: CGPoint(x: content.midX, y: content.midY + 26 / zoom), zoom: zoom)
     }
 
+    mutating func fitGraph(_ content: CGRect, padding: CGFloat) {
+        guard !content.isEmpty, size.width > 0, size.height > 0 else { return }
+        let top = max(padding, Self.toolbarClearance)
+        let bottom = max(padding, miniMap.isEmpty ? 60 : 148)
+        let horizontal = min(padding, size.width / 4)
+        let verticalScale = min(1, size.height / (2 * (top + bottom)))
+        let area = CGRect(x: horizontal, y: top * verticalScale, width: size.width - 2 * horizontal,
+                          height: size.height - (top + bottom) * verticalScale)
+        let zoom = min(area.width / content.width, area.height / content.height, 4)
+        viewport = Viewport(center: CGPoint(x: content.midX + (bounds.midX - area.midX) / zoom,
+                                           y: content.midY + (bounds.midY - area.midY) / zoom), zoom: zoom)
+    }
+
     mutating func pan(_ offset: CGPoint) {
         viewport = Viewport(center: world(CGPoint(x: bounds.midX - offset.x, y: bounds.midY - offset.y)),
                             zoom: viewport.zoom)
@@ -106,9 +119,8 @@ struct CanvasLayout: Sendable {
     let edges: [String: CanvasEdge]
     let bounds: CGRect
     private let index: QuadTree
-    let columnSpacing: CGFloat
-    let rowSpacing: CGFloat
     private let orderedIDs: [String]
+    private let foreground: Set<String>
     let identity: UUID
 
     init(_ snapshot: MapSnapshot, fixed: [String: CGRect] = [:], previous: CanvasLayout? = nil) {
@@ -128,18 +140,15 @@ struct CanvasLayout: Sendable {
             nodes = updated
             edges = retained.edges
             bounds = retained.bounds
-            columnSpacing = retained.columnSpacing
-            rowSpacing = retained.rowSpacing
             index = retained.index
             orderedIDs = retained.orderedIDs
+            foreground = retained.foreground
             identity = retained.identity
             return
         }
         identity = UUID()
         let transitions = CanvasAutoLayout.visibleTransitions(snapshot)
         let layout = CanvasAutoLayout.frames(for: snapshot, transitions: transitions, previous: retained, fixed: fixed)
-        columnSpacing = layout.columnSpacing
-        rowSpacing = layout.rowSpacing
         var pages: [String: CanvasNode] = [:]
         for page in snapshot.surfaces {
             guard let frame = fixed[page.id] ?? layout.frames[page.id] else { continue }
@@ -170,10 +179,11 @@ struct CanvasLayout: Sendable {
             structural.insert(id)
             main.append(MapTransition(id: id, fromId: parent, toId: child))
         }
-        var routes = CanvasEdge.routes(main, pages: pages, spacing: columnSpacing)
+        let router = CanvasEdgeRouter(pages: pages, layers: layout.columns)
+        var routes = router.routes(main)
         for id in structural { routes[id]?.structural = true }
         if !extra.isEmpty {
-            for (id, var route) in CanvasEdge.routes(extra, pages: pages, spacing: columnSpacing) {
+            for (id, var route) in router.routes(extra) {
                 route.focusOnly = true
                 routes[id] = route
             }
@@ -183,10 +193,35 @@ struct CanvasLayout: Sendable {
         bounds = entries.reduce(CGRect.null) { $0.union($1.1) }
         index = QuadTree(entries, bounds: bounds)
         orderedIDs = entries.map(\.0).sorted()
+        foreground = []
+    }
+
+    init(projecting layout: CanvasLayout, frames: [String: CGRect], routes: [String: [CGPoint]],
+         foreground: Set<String>) {
+        snapshot = layout.snapshot
+        nodes = layout.nodes.mapValues { CanvasNode(page: $0.page, frame: frames[$0.page.id] ?? $0.frame) }
+        edges = layout.edges.mapValues { edge in
+            guard let points = routes[edge.transition.id] else { return edge }
+            return CanvasEdge(transition: edge.transition, points: points, secondary: edge.secondary,
+                              focusOnly: edge.focusOnly, structural: edge.structural)
+        }
+        let entries = nodes.map { ($0.key, $0.value.bounds) } + edges.map { ($0.key, $0.value.bounds) }
+        bounds = entries.reduce(CGRect.null) { $0.union($1.1) }
+        index = QuadTree(entries, bounds: bounds)
+        self.foreground = foreground
+        orderedIDs = entries.map(\.0).sorted { Self.drawsBefore($0, $1, foreground: foreground) }
+        identity = layout.identity
+    }
+
+    private static func drawsBefore(_ a: String, _ b: String, foreground: Set<String>) -> Bool {
+        if foreground.contains(a) != foreground.contains(b) { return foreground.contains(b) }
+        return a < b
     }
 
     func visible(in area: CGRect) -> [String] {
-        area.contains(bounds) ? orderedIDs : index.query(area).sorted()
+        if area.contains(bounds) { return orderedIDs }
+        let ids = index.query(area)
+        return foreground.isEmpty ? ids.sorted() : ids.sorted { Self.drawsBefore($0, $1, foreground: foreground) }
     }
 
     func hit(_ point: CGPoint, tolerance: CGFloat, zoom: CGFloat = 1, focus: String? = nil, extending selection: SelectionIntent? = nil) -> SelectionIntent {

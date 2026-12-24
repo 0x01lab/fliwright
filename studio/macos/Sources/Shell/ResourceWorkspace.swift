@@ -135,7 +135,10 @@ struct ResourceWorkspace: View {
             if let device = browser.selectedDevice {
                 Section(device.name) {
                     LabeledContent("System", value: "\(device.platform) \(device.osVersion ?? "") · \(device.kind)")
-                    LabeledContent("Status", value: device.state)
+                    LabeledContent("Status", value: device.statusLabel)
+                    if SimulatorCapture(device) != nil {
+                        Button("View Simulator", systemImage: "iphone") { runtime.showSimulator(device) }
+                    }
                     LabeledContent("Device ID", value: device.id).textSelection(.enabled)
                     Text("Run a test on this device, or choose Shared Session to attach to an already running app.")
                 }
@@ -155,7 +158,7 @@ struct ResourceWorkspace: View {
                     HStack {
                         ResourceAction(runtime, "screenshot", "Screenshot", "camera")
                         ResourceAction(runtime, "longScreenshot", "Long screenshot", "rectangle.portrait")
-                        ResourceAction(runtime, "record", "Record", "record.circle")
+                        ResourceAction(runtime, "record", "Record Flow", "record.circle")
                     }
                     Text("Leave blank to reuse the project’s running Flutter session. An address is used once to register a new session.")
                 }
@@ -209,7 +212,7 @@ struct ResourceWorkspace: View {
                     ResourceAction(runtime, "analyze", "Analyze", "magnifyingglass")
                     ResourceAction(runtime, "fill", "Fill form", "text.cursor")
                 case .flow:
-                    ResourceAction(runtime, "record", "Record", "record.circle")
+                    ResourceAction(runtime, "record", "Record Flow", "record.circle")
                     Button("Generate test…") { agentRequest = AgentRequest(browser: browser, generate: true) }.disabled(!runtime.trusted)
                 case .support: Text("Declaration only").foregroundStyle(.secondary)
                 }

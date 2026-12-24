@@ -48,6 +48,9 @@ private struct RunDetails: View {
             Text(run.name).font(.headline).lineLimit(3).help(run.title ?? run.name)
             Label([run.source, device, run.active ? run.summary : run.state.capitalized].compactMap { $0 }.joined(separator: " · "), systemImage: run.statusIcon)
                 .foregroundStyle(.secondary).font(.callout).lineLimit(2)
+            if run.active, let simulator = run.previewDevice(in: browser.devices) {
+                Button("View Simulator", systemImage: "iphone") { runtime.showSimulator(simulator) }
+            }
             if !run.active, let total = run.total, total > 0 {
                 HStack {
                     Text("\(run.passed ?? 0) passed")
@@ -79,6 +82,8 @@ private struct RunDetails: View {
             catch { if !Task.isCancelled { issue = error.localizedDescription } }
         }
     }
+
+    private var browser: ResourceBrowser { runtime.browser }
 }
 
 struct RunHistory: View {

@@ -5,6 +5,25 @@ import CodeEditSourceEditor
 
 @MainActor
 final class ResourceBrowserTests: XCTestCase {
+    func testServerAutomationRestrictsOnlyItsDevice() throws {
+        let response = #"{"devices":[{"id":"emulator-5554","destinationKey":"avd:Pixel","name":"Pixel","platform":"android","kind":"simulator","state":"online","activity":"automation"},{"id":"emulator-5556","destinationKey":"avd:Tablet","name":"Tablet","platform":"android","kind":"simulator","state":"online","activity":"idle"}],"diagnostics":[]}"#
+        let inventory = try JSONDecoder().decode(DeviceInventory.self, from: Data(response.utf8))
+        let pixel = try XCTUnwrap(inventory.devices.first)
+        let tablet = try XCTUnwrap(inventory.devices.last)
+        XCTAssertEqual(pixel.destinationKey, "avd:Pixel")
+        XCTAssertEqual(pixel.previewReadOnlyReason, "Read-only during automation")
+        XCTAssertNil(tablet.previewReadOnlyReason)
+
+        let app = AppRun(configuration: .fixture("Debug"), device: tablet)
+        let running = DevicePane.build(apps: [app], devices: [pixel, tablet], previews: [pixel.destinationKey, tablet.destinationKey],
+                                       activities: [], onePerDevice: true)
+        app.state = .stopped
+        let stopped = DevicePane.build(apps: [app], devices: [pixel, tablet], previews: [pixel.destinationKey, tablet.destinationKey],
+                                       activities: [], onePerDevice: true)
+        XCTAssertEqual(running.map(\.id), stopped.map(\.id))
+        XCTAssertEqual(stopped.count, 2)
+    }
+
     func testVirtualUserGroupsUseIDsAndSummarizeLatestRuns() throws {
         let json = #"""
         {"virtualUsers":[{"id":"alice","name":"Visitor","scenarios":["guest"]},

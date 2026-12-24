@@ -2,27 +2,26 @@ import SwiftUI
 
 struct AppRunToolbar: View {
     let runtime: ProjectRuntime
-    @Binding var presentation: LivePresentation
-    let manage: () -> Void
+    @ViewBuilder let destination: () -> DestinationPicker
     @State private var choosingConfig = false
-    @State private var choosingDevice = false
-    @State private var query = ""
     @State private var replacement: AppRun?
     @State private var switching = false
 
     private var runs: AppRuns { runtime.appRuns }
     private var selection: AppRuns.Selection { runs.selection }
-    private var hotRestart: Bool { runs.active?.supportsRestart == true }
+    private var active: AppRun? { runtime.browser.selectedDevice == nil ? nil : runs.active }
+    private var hotRestart: Bool { active?.supportsRestart == true }
     private var runDisabled: Bool {
-        if hotRestart { return !runtime.online || !runtime.trusted || runs.active?.restarting == true || switching }
-        return issue != nil || runs.active?.state.busy == true || switching || runs.conflict?.state == .stopping
+        if hotRestart { return issue != nil || active?.restarting == true || switching }
+        return issue != nil || active?.state.busy == true || switching || runs.conflict?.state == .stopping
     }
     private var issue: String? {
         guard runtime.online, runtime.trusted else { return "Connect and trust this project to launch apps." }
         guard let config = selection.configuration, runs.configurations.contains(config) else {
             return runs.configIssue ?? "Select a launch configuration."
         }
-        guard let device = selection.device, device.testDestination else { return "Choose a simulator." }
+        guard let device = runtime.browser.selectedDevice, device.kind == "simulator", device.testDestination else { return "Choose a simulator." }
+        if device.activity == .automation { return "Automation is using this simulator." }
         return config.issue(for: device)
     }
 
@@ -31,7 +30,6 @@ struct AppRunToolbar: View {
             HStack(spacing: 2) {
                 Button {
                     Task { await runs.reload(runtime) }
-                    choosingDevice = false
                     choosingConfig.toggle()
                 } label: {
                     segment(selection.configuration?.name ?? "Launch", short: selection.configuration?.shortName,
@@ -41,20 +39,10 @@ struct AppRunToolbar: View {
                 .accessibilityValue(selection.configuration?.name ?? "None")
                 .help(selection.configuration?.name ?? "Choose launch configuration")
                 .popover(isPresented: $choosingConfig, arrowEdge: .bottom) { configurations }
-                Button {
-                    query = ""
-                    choosingConfig = false
-                    choosingDevice.toggle()
-                } label: {
-                    segment(selection.device?.name ?? "Simulator", open: choosingDevice) {
-                        Image(systemName: selection.device?.symbol ?? "iphone")
-                    }
-                }
-                .accessibilityLabel("Run simulator")
-                .accessibilityValue(selection.device?.name ?? "None")
-                .help(selection.device?.name ?? "Choose simulator")
-                .popover(isPresented: $choosingDevice, arrowEdge: .bottom) { simulators }
-            }.padding(3).floatingCapsule()
+                destination()
+            }
+            .padding(3)
+            .floatingCapsule()
             HStack(spacing: 2) {
                 Button {
                     let target = selection.id
@@ -72,12 +60,12 @@ struct AppRunToolbar: View {
                 }
                 .disabled(runDisabled)
                 .help(issue ?? (hotRestart ? "Hot restart (⌘R) — resets Dart state without rebuilding native code" :
-                                runs.active?.state.busy == true ? "Already running" : "Run selected configuration"))
+                                active?.state.busy == true ? "Already running" : "Run selected configuration"))
                 .keyboardShortcut("r", modifiers: .command)
                 Button {
-                    if let active = runs.active { runs.stop(active) }
+                    if let active { runs.stop(active) }
                 } label: { control("Stop app", icon: "stop.fill") }
-                .disabled(runs.active?.state != .running && runs.active?.state != .starting)
+                .disabled(active?.state != .running && active?.state != .starting)
                 .help("Stop selected app")
             }
             .padding(.horizontal, 3).frame(height: 32).floatingCapsule()
@@ -89,9 +77,8 @@ struct AppRunToolbar: View {
         } message: { view in
             Text("Stop \(view.configuration.name) on \(view.device.name) and run \(selection.configuration?.name ?? "")? The previous view will stay open.")
         }
-        .onExitCommand {
-            if choosingConfig || choosingDevice { choosingConfig = false; choosingDevice = false }
-            else if runs.active == nil { runs.restoreActive() }
+        .onChange(of: runtime.browser.selectedDevice, initial: true) { _, device in
+            if let device { runs.choose(device: device) }
         }
     }
 
@@ -123,13 +110,8 @@ struct AppRunToolbar: View {
         .background(.primary.opacity(open ? 0.07 : 0), in: Capsule()).contentShape(Capsule())
     }
 
-    private func reveal() {
-        if presentation == .hidden { presentation = .full }
-    }
-
     private func launch() {
         runtime.appRuns.launch(runtime)
-        if runs.active != nil { reveal() }
     }
 
     private func replace(_ view: AppRun) {
@@ -155,7 +137,6 @@ struct AppRunToolbar: View {
                         Button {
                             runs.choose(configuration: config)
                             choosingConfig = false
-                            if runs.active != nil { reveal() }
                         } label: {
                             HStack {
                                 configurationIcon(config)
@@ -174,62 +155,5 @@ struct AppRunToolbar: View {
                 }
             }.frame(height: min(380, CGFloat(runs.configurations.count) * 36 + 4))
         }.padding(10).frame(width: 284).buttonStyle(.plain)
-    }
-
-    private var simulators: some View {
-        let groups = LocalDevice.groups(runtime.browser.devices.filter { $0.kind == "simulator" }, recent: [], filter: query)
-        return VStack(alignment: .leading, spacing: 8) {
-            TextField("Filter simulators", text: $query).textFieldStyle(.roundedBorder)
-            if groups.isEmpty { Text(runtime.browser.scanning ? "Scanning…" : "No simulators found").foregroundStyle(.secondary) }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(groups, id: \.0) { group in
-                        Text(group.0).font(.callout).foregroundStyle(.secondary).padding(.leading, 8)
-                        ForEach(group.1) { device in
-                            Button {
-                                runs.choose(device: device)
-                                if device.available && runs.active == nil && runs.conflict == nil { runs.includePreview(device) }
-                                choosingDevice = false
-                                if device.available || runs.active != nil { reveal() }
-                            } label: {
-                                HStack {
-                                    Image(systemName: device.symbol)
-                                    Text(device.name).lineLimit(1).truncationMode(.middle)
-                                    Spacer()
-                                    Text(status(device)).foregroundStyle(.secondary).font(.callout)
-                                    if device.destinationKey == selection.device?.destinationKey { Image(systemName: "checkmark") }
-                                }.padding(8).contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(!device.testDestination).help(device.id)
-                        }
-                    }
-                }
-            }.frame(maxHeight: 364)
-            if let warning = runtime.browser.deviceWarning { Text(warning).font(.caption).lineLimit(2) }
-            Divider()
-            HStack {
-                Button("Manage…") { choosingDevice = false; manage() }
-                Spacer()
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task { await runtime.browser.scanDevices(runtime, refresh: true) }
-                }.disabled(runtime.browser.scanning)
-            }.studioGlass()
-        }
-        .padding(12).frame(width: 345)
-        .task { await runtime.browser.scanDevices(runtime) }
-    }
-
-    private func status(_ device: LocalDevice) -> String {
-        let matches = runs.views.filter { $0.id.simulator == device.destinationKey }
-        if let view = matches.first(where: { $0.id.configuration == selection.configuration?.id }) {
-            switch view.state {
-            case .running: return runs.active === view ? "Active" : "Running"
-            case .starting: return "Starting…"
-            case .stopping: return "Stopping…"
-            case .stopped: return "Stopped"
-            case .failed: return "Failed"
-            }
-        }
-        if matches.contains(where: { $0.state.busy }) { return "In use" }
-        return device.available ? device.system : device.testDestination ? "Starts on run" : device.state
     }
 }

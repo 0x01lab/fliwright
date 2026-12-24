@@ -55,6 +55,10 @@ struct AssetDocument: Decodable {
 }
 
 struct LocalDevice: Decodable, Identifiable, Hashable {
+    enum Activity: String, Decodable {
+        case idle, session, appStarting, appRunning, appStopping, automation
+    }
+
     let id, name, platform, state, kind: String
     let osVersion: String?
     struct Removal: Decodable, Hashable { let kind, token: String }
@@ -62,14 +66,42 @@ struct LocalDevice: Decodable, Identifiable, Hashable {
     var avdName: String?
     var canBoot: Bool?
     var canShutdown: Bool?
+    var serverDestinationKey: String?
+    var powerTransition: String?
+    var activity: Activity?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, platform, state, kind, osVersion, removal, avdName, canBoot, canShutdown, powerTransition, activity
+        case serverDestinationKey = "destinationKey"
+    }
 
     // Android assigns a new serial on boot and may reuse it for a different AVD.
     var destinationKey: String {
+        if let serverDestinationKey { return serverDestinationKey }
         if platform == "android", kind == "simulator", let avdName { return "avd:" + avdName }
         return id
     }
 
     var testDestination: Bool { available || (kind == "simulator" && state == "shutdown" && canBoot == true) }
+
+    var previewReadOnlyReason: String? {
+        if powerTransition == "stopping" { return "Simulator stopping…" }
+        return activity == .automation ? "Read-only during automation" : nil
+    }
+
+    var statusLabel: String {
+        if let powerTransition { return powerTransition == "starting" ? "Simulator starting…" : "Simulator stopping…" }
+        if removal?.kind == "unregister" { return "Missing entry" }
+        guard available else { return state.capitalized }
+        switch activity {
+        case .automation: return "Automation running"
+        case .session: return "Session connected"
+        case .appStarting: return "App starting…"
+        case .appRunning: return "App running"
+        case .appStopping: return "App stopping…"
+        default: return "Online"
+        }
+    }
 
     static func simulator(_ key: String, in devices: [LocalDevice]) throws -> LocalDevice {
         let matches = devices.filter { $0.kind == "simulator" && $0.destinationKey == key }
@@ -425,7 +457,7 @@ final class ResourceBrowser {
     }
 
     func selectDevices(_ ids: [String]) {
-        guard running == nil, preparation == nil, !recording else { return }
+        guard preparation == nil, !recording else { return }
         var seen = Set<String>()
         let next = ids.filter { seen.insert($0).inserted }
         if deviceIDs != next { endpoint = ""; message = nil; artifact = nil }

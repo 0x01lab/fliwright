@@ -22,9 +22,10 @@ struct SimulatorManager: View {
     }
 
     private var busy: Bool {
-        switching != nil || loading || browser.running != nil || browser.recording || runtime?.busy == true ||
-            runtime?.task?.active == true || runtime?.online == false
+        powerBusy || browser.running != nil || browser.recording || runtime?.busy == true || runtime?.task?.active == true
     }
+
+    private var powerBusy: Bool { switching != nil || loading || deleting || runtime?.online == false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -37,7 +38,7 @@ struct SimulatorManager: View {
                     if loading && switching == nil { ProgressView().controlSize(.small) }
                     Button("Refresh", systemImage: "arrow.clockwise") {
                         Task { await refresh() }
-                    }.labelStyle(.iconOnly).help("Refresh simulators").disabled(busy)
+                    }.labelStyle(.iconOnly).help("Refresh simulators").disabled(powerBusy)
                 }
             } else {
                 Text("Review Deletion").font(.title2.bold())
@@ -81,7 +82,15 @@ struct SimulatorManager: View {
         }
         .padding(20).frame(width: 640, height: 460)
         .interactiveDismissDisabled(deleting || switching != nil)
-        .task { await refresh() }
+        .task {
+            await refresh()
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                guard review.isEmpty, !loading, switching == nil, !deleting,
+                      let inventory = try? await server.listSimulators(refresh: false) else { continue }
+                updateInventory(inventory)
+            }
+        }
         .onDisappear { server.close() }
     }
 
@@ -115,6 +124,15 @@ struct SimulatorManager: View {
                             Spacer()
                             Text(device.system).foregroundStyle(.secondary)
                             if review.isEmpty {
+                                Text(device.statusLabel).foregroundStyle(.secondary)
+                                if device.platform == "ios", device.available {
+                                    Button("Open in Simulator.app", systemImage: "arrow.up.forward.app") {
+                                        Task {
+                                            do { try await Self.openNativeWindow(device) }
+                                            catch { result = error.localizedDescription }
+                                        }
+                                    }.labelStyle(.iconOnly).help("Open in Simulator.app")
+                                }
                                 powerControl(device)
                             }
                         }
@@ -156,11 +174,8 @@ struct SimulatorManager: View {
                 .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .disabled(busy)
+            .disabled(powerBusy)
             .help(action)
-        } else {
-            Text(device.removal?.kind == "unregister" ? "Missing entry" : device.state.capitalized)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -170,31 +185,26 @@ struct SimulatorManager: View {
         _ = try await NSWorkspace.shared.openApplication(at: app, configuration: configuration)
     }
 
-    static func boot(_ device: LocalDevice, using server: ServerConnection,
-                     open: (URL, [String]) async throws -> Void = openSimulator) async throws {
-        try await server.bootSimulator(device)
-        guard device.platform == "ios" else { return }
-        do {
-            let directory = try await SimulatorCapture.developerDirectory()
-            let app = URL(filePath: directory).appending(path: "Applications/Simulator.app")
-            try await open(app, ["-CurrentDeviceUDID", device.id])
-        } catch {
-            throw HostFailure("Device started, but Studio could not open Simulator. \(error.localizedDescription)")
-        }
+    static func openNativeWindow(_ device: LocalDevice,
+                                 open: (URL, [String]) async throws -> Void = openSimulator) async throws {
+        let directory = try await SimulatorCapture.developerDirectory()
+        let app = URL(filePath: directory).appending(path: "Applications/Simulator.app")
+        try await open(app, ["-CurrentDeviceUDID", device.id])
     }
 
     private func changePower(_ device: LocalDevice) {
-        guard !busy else { return }
+        guard !powerBusy else { return }
         switching = device.id
         result = nil
         Task {
             defer { switching = nil }
             do {
-                if device.canBoot == true { try await Self.boot(device, using: server) }
+                if device.canBoot == true { try await server.bootSimulator(device) }
                 else { try await server.shutdownSimulator(device) }
             } catch {
                 let message = switch error.localizedDescription {
                 case "SERVER_BUSY": "Another simulator operation is in progress."
+                case "DEVICE_BUSY": "Stop the activity on this simulator before shutting it down."
                 case "SIMULATOR_CHANGED": "The device changed. Review the refreshed list."
                 case "SIMULATOR_TOOL_MISSING": "Install the required Xcode or Android SDK tools."
                 case "SIMULATOR_POWER_TIMEOUT": "Timed out waiting for the device. Refresh to check its status."
@@ -217,15 +227,18 @@ struct SimulatorManager: View {
             guard server.supportsSimulatorDeletion, server.supportsSimulatorPower else {
                 throw HostFailure("Restart Fliwright Server with the latest version to manage simulators.")
             }
-            let inventory = try await server.listSimulators(refresh: true)
-            simulators = inventory.devices.filter { $0.kind == "simulator" }
-            selected.formIntersection(simulators)
-            warning = inventory.diagnostics.isEmpty ? nil : inventory.diagnostics.map { "\($0.source) · \($0.code)" }.joined(separator: "\n")
+            updateInventory(try await server.listSimulators(refresh: true))
         } catch {
             simulators = []
             selected.removeAll()
             warning = error.localizedDescription
         }
+    }
+
+    private func updateInventory(_ inventory: DeviceInventory) {
+        simulators = inventory.devices.filter { $0.kind == "simulator" }
+        selected.formIntersection(simulators)
+        warning = inventory.diagnostics.isEmpty ? nil : inventory.diagnostics.map { "\($0.source) · \($0.code)" }.joined(separator: "\n")
     }
 
     private func confirm() {

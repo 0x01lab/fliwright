@@ -3,8 +3,10 @@ import Foundation
 /// Use observed navigation ownership when available and forward paths otherwise.
 struct CanvasAutoLayout {
     let frames: [String: CGRect]
-    let columnSpacing: CGFloat
-    let rowSpacing: CGFloat
+    let columns: [[String]]
+    static let columnGap: CGFloat = 120
+    private static let isolatedColumnGap: CGFloat = 76
+    static let rowGap: CGFloat = 36
     static let size = CGSize(width: 220, height: 420)
 
     // Keep all evidence in the snapshot. An explicit back action can precede the
@@ -50,7 +52,10 @@ struct CanvasAutoLayout {
         }
 
         // Iterative DFS also handles very deep traces and components without a root.
-        let connected = tabs + ids.indices.filter { !tabSet.contains($0) && (!inputs[$0].isEmpty || !outputs[$0].isEmpty) }
+        let loops = Set(transitions.filter { $0.fromId == $0.toId }.map(\.fromId))
+        let connected = tabs + ids.indices.filter {
+            !tabSet.contains($0) && (!inputs[$0].isEmpty || !outputs[$0].isEmpty || loops.contains(ids[$0]))
+        }
         var visited = Set<Int>()
         var discovery: [Int] = []
         var finished: [Int] = []
@@ -79,126 +84,116 @@ struct CanvasAutoLayout {
         var layers = Array(repeating: [Int](), count: finished.isEmpty ? 0 : (depth.max() ?? 0) + 1)
         for node in discovery { layers[depth[node]].append(node) }
 
-        // Keep siblings in navigation order. For joins, use the mean position
-        // of the incoming pages to reduce crossings between adjacent layers.
-        var row = Array(repeating: 0.0, count: ids.count)
-        // Give each branch a contiguous block of leaf rows. A single-child
-        // chain then stays horizontal, even when its neighbours are deeper.
-        let forest = !tabs.isEmpty && connected.allSatisfy { node in
-            inputs[node].count <= 1 && (inputs[node].isEmpty || owned.contains(node))
-        }
-        if forest {
-            var next = 0.0
-            for node in discovery where outputs[node].isEmpty {
-                row[node] = next
-                next += 1
-            }
-            for node in finished where !outputs[node].isEmpty {
-                row[node] = midpoint(outputs[node], row: row)
-            }
-        } else {
-            for column in layers.indices {
-                let ordered = layers[column].map { node in
-                    let parents = inputs[node].filter { depth[$0] < column }
-                    let center = parents.reduce(0.0) { $0 + row[$1] } / Double(max(1, parents.count))
-                    return (node, center)
-                }.sorted { $0.1 < $1.1 }
-                layers[column] = ordered.map(\.0)
-                for (index, node) in layers[column].enumerated() {
-                    row[node] = Double(index) - Double(ordered.count - 1) / 2
-                }
-            }
-
-            // Center each branch over its children without moving any page out of its rank.
-            for layer in layers.reversed() {
-                let desired = layer.map { node -> Double in
-                    let children = outputs[node].filter { depth[$0] == depth[node] + 1 }
-                    if !children.isEmpty { return midpoint(children, row: row) }
-                    let parents = inputs[node].filter { depth[$0] + 1 == depth[node] }
-                    return parents.count > 1 ? midpoint(parents, row: row) : row[node]
-                }
-                for (node, position) in zip(layer, separated(desired)) { row[node] = position }
-            }
-        }
-
+        // Order joins by the mean position of their parents. Stable ties keep
+        // tab and sibling discovery order without reserving rows for descendants.
         let sizes = snapshot.surfaces.map { $0.capture?.displaySize ?? size }
-        // Preserve a common column pitch for edge routing, including isolated pages.
-        let dx = max(size.width, sizes.map(\.width).max() ?? 0) + 112
-        let dy = size.height + 76
-        func nodeFrame(_ node: Int, _ x: CGFloat, _ y: CGFloat) -> CGRect {
-            let dimensions = sizes[node]
-            return CGRect(x: x + (size.width - dimensions.width) / 2,
-                          y: y + (size.height - dimensions.height) / 2,
-                          width: dimensions.width, height: dimensions.height)
-        }
-        let low = connected.map { row[$0] }.min() ?? 0
-        let high = connected.map { row[$0] }.max() ?? 0
-        var left: CGFloat = 0, centerY = -CGFloat(low) * dy
-        if layers.count > 2 {
-            left = -CGFloat(layers.count - 1) * dx / 2 - size.width / 2
-            centerY = -CGFloat(high + low) * dy / 2 - size.height / 2
+        var y = Array(repeating: CGFloat.zero, count: ids.count)
+        var heights = Array(repeating: CGFloat.zero, count: layers.count)
+        for column in layers.indices {
+            let ordered = layers[column].map { node in
+                let parents = inputs[node].filter { depth[$0] < column }
+                let center = parents.reduce(CGFloat.zero) { $0 + y[$1] } / CGFloat(max(1, parents.count))
+                return (node, center)
+            }.sorted { $0.1 < $1.1 }
+            layers[column] = ordered.map(\.0)
+            var cursor: CGFloat = 0
+            for node in layers[column] {
+                y[node] = cursor + sizes[node].height / 2
+                cursor += sizes[node].height + rowGap
+            }
+            heights[column] = cursor - rowGap
+            for node in layers[column] { y[node] -= heights[column] / 2 }
         }
 
-        // Keep the first established page stationary as exploration grows. Recompute
-        // every rank, since a new path can move a whole chain of existing pages.
+        // The tallest stack sets the minimum graph height. Slide each shorter
+        // stack as a unit toward its neighbours, staying inside that envelope.
+        if let tallest = heights.indices.max(by: { heights[$0] < heights[$1] }) {
+            func align(_ column: Int, to neighbour: Int) {
+                let offsets = layers[column].compactMap { node -> CGFloat? in
+                    let links = neighbour > column ? outputs[node] : inputs[node]
+                    let centers = links.filter { depth[$0] == neighbour }.map { y[$0] }
+                    guard let top = centers.min(), let bottom = centers.max() else { return nil }
+                    return (top + bottom) / 2 - y[node]
+                }
+                guard !offsets.isEmpty else { return }
+                let limit = (heights[tallest] - heights[column]) / 2
+                let shift = min(limit, max(-limit, offsets.reduce(0, +) / CGFloat(offsets.count)))
+                for node in layers[column] { y[node] += shift }
+            }
+            for column in (0..<tallest).reversed() { align(column, to: column + 1) }
+            for column in layers.indices.dropFirst(tallest + 1) { align(column, to: column - 1) }
+        }
+
+        let widths = layers.map { layer in layer.map { sizes[$0].width }.max() ?? 0 }
+        let x = columnCenters(widths, gap: columnGap)
+        let height = heights.max() ?? 0
+        var left: CGFloat = 0, centerY = height / 2
+        if layers.count > 2, let last = x.last, let width = widths.last {
+            left = -(last + width / 2) / 2
+            centerY = 0
+        }
         func priorFrame(_ node: Int) -> CGRect? {
             fixed[ids[node]] ?? previous?.nodes[ids[node]]?.frame
         }
         if let anchor = layers.joined().first(where: { priorFrame($0) != nil }), let frame = priorFrame(anchor) {
-            left = frame.midX - size.width / 2 - CGFloat(depth[anchor]) * dx
-            centerY = frame.midY - size.height / 2 - CGFloat(row[anchor]) * dy
+            left = frame.midX - x[depth[anchor]]
+            centerY = frame.midY - y[anchor]
         }
         var proposed: [String: CGRect] = [:]
-        var bottom = centerY - dy
+        func place(_ node: Int, midX: CGFloat, midY: CGFloat) {
+            let dimensions = sizes[node]
+            proposed[ids[node]] = CGRect(x: midX - dimensions.width / 2, y: midY - dimensions.height / 2,
+                                         width: dimensions.width, height: dimensions.height)
+        }
+        var bottom = centerY - rowGap
         for (column, layer) in layers.enumerated() {
-            let x = left + CGFloat(column) * dx
-            // Appending a sibling shifts the centered column by half a row. Absorb
-            // small shifts together so neighboring pages keep their order and gaps.
-            var offset: CGFloat = 0
-            if !forest, let first = layer.first, let old = priorFrame(first), abs(old.midX - x - size.width / 2) < 0.01 {
-                let delta = old.midY - size.height / 2 - (centerY + CGFloat(row[first]) * dy)
-                if abs(delta) <= dy / 2 { offset = delta }
+            let midX = left + x[column]
+            // Absorb small shifts when a sibling appears during live exploration.
+            var shift: CGFloat = 0
+            if tabs.isEmpty, let first = layer.first, let old = priorFrame(first), abs(old.midX - midX) < 0.01 {
+                let delta = old.midY - centerY - y[first]
+                if abs(delta) <= (size.height + rowGap) / 2 { shift = delta }
             }
             for node in layer {
-                let y = centerY + CGFloat(row[node]) * dy + offset
-                proposed[ids[node]] = nodeFrame(node, x, y)
-                bottom = max(bottom, y)
+                let midY = centerY + y[node] + shift
+                place(node, midX: midX, midY: midY)
+                bottom = max(bottom, midY + sizes[node].height / 2)
             }
         }
 
-        // Unlinked pages have no navigation depth. Keep their grid below the graph.
+        // Unlinked pages have no navigation depth. Pack a separate grid below.
         let isolated = ids.indices.filter { !visited.contains($0) }
-        let columns = max(1, Int(ceil(sqrt(Double(isolated.count) * 2))))
+        let gridCount = max(1, Int(ceil(sqrt(Double(isolated.count) * 2))))
+        var gridWidths = Array(repeating: CGFloat.zero, count: gridCount)
         for (index, node) in isolated.enumerated() {
-            let point = CGPoint(x: left + CGFloat(index % columns) * dx, y: bottom + CGFloat(index / columns + 1) * dy)
-            proposed[ids[node]] = nodeFrame(node, point.x, point.y)
+            gridWidths[index % gridCount] = max(gridWidths[index % gridCount], sizes[node].width)
         }
-        return Self(frames: proposed, columnSpacing: dx, rowSpacing: dy)
+        let gridX = columnCenters(gridWidths, gap: isolatedColumnGap)
+        var gridBottom = Array(repeating: bottom, count: gridCount)
+        for (index, node) in isolated.enumerated() {
+            let column = index % gridCount
+            let top = gridBottom[column] + rowGap
+            place(node, midX: left + gridX[column], midY: top + sizes[node].height / 2)
+            gridBottom[column] = top + sizes[node].height
+        }
+
+        // Fixed previews can place an unlinked page between two endpoints.
+        // Otherwise only the navigation layers participate in edge routing.
+        let columns: [[String]]
+        if fixed.isEmpty {
+            columns = layers.map { layer in layer.map { ids[$0] } }
+        } else {
+            let groups = Dictionary(grouping: ids) { (fixed[$0] ?? proposed[$0])?.midX ?? 0 }
+            columns = groups.sorted { $0.key < $1.key }.map(\.value)
+        }
+        return Self(frames: proposed, columns: columns)
     }
 
-    private static func midpoint(_ nodes: [Int], row: [Double]) -> Double {
-        let positions = nodes.map { row[$0] }
-        return ((positions.min() ?? 0) + (positions.max() ?? 0)) / 2
-    }
-
-    // Pool adjacent rows whose target centers conflict, sharing the displacement
-    // equally instead of pushing all remaining subtrees down.
-    private static func separated(_ desired: [Double]) -> [Double] {
-        var runs: [(center: Double, count: Int)] = []
-        for (index, y) in desired.enumerated() {
-            var center = y - Double(index)
-            var count = 1
-            while let last = runs.last, last.center > center {
-                center = (center * Double(count) + last.center * Double(last.count)) / Double(count + last.count)
-                count += last.count
-                runs.removeLast()
-            }
-            runs.append((center, count))
+    private static func columnCenters(_ widths: [CGFloat], gap: CGFloat) -> [CGFloat] {
+        var left: CGFloat = 0
+        return widths.map { width in
+            defer { left += width + gap }
+            return left + width / 2
         }
-        var positions: [Double] = []
-        for run in runs {
-            for _ in 0..<run.count { positions.append(run.center + Double(positions.count)) }
-        }
-        return positions
     }
 }

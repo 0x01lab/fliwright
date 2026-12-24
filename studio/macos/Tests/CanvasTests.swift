@@ -13,8 +13,8 @@ final class CanvasTests: XCTestCase {
         let below = CGPoint(x: node.frame.midX, y: node.frame.maxY + 15)
         XCTAssertEqual(scene.hit(below, tolerance: 4).kind, .none)
         XCTAssertEqual(scene.box(CGRect(origin: below, size: CGSize(width: 10, height: 10))).kind, .none)
-        XCTAssertLessThan(scene.rowSpacing - node.frame.height, 100)
-        XCTAssertLessThan(scene.columnSpacing - node.frame.width, 140)
+        XCTAssertLessThan(CanvasAutoLayout.rowGap, 100)
+        XCTAssertLessThan(CanvasAutoLayout.columnGap, 140)
     }
 
     func testCaptureAspectChangesWithoutChangingNavigation() throws {
@@ -53,7 +53,7 @@ final class CanvasTests: XCTestCase {
         XCTAssertLessThan(try frame("left").minY, try frame("start").minY)
         XCTAssertLessThan(try frame("start").minY, try frame("right").minY)
         XCTAssertEqual(try frame("right").minX, try frame("start").minX)
-        XCTAssertEqual(try frame("item").minX, try frame("right").minX + layout.columnSpacing)
+        XCTAssertEqual(try frame("item").minX, try frame("right").maxX + CanvasAutoLayout.columnGap)
         XCTAssertEqual(layout.snapshot.transitions.count, 3)
         XCTAssertEqual(Set(layout.edges.values.filter { !$0.focusOnly }.map { $0.transition.toId }), ["item"])
         XCTAssertTrue(try XCTUnwrap(layout.edges["a"]).focusOnly)
@@ -108,7 +108,7 @@ final class CanvasTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(scene.nodes["home"]).frame.maxX, try XCTUnwrap(scene.nodes["login"]).frame.minX)
     }
 
-    func testSharedSpineRoundsBothForksAndEveryTap() throws {
+    func testCurvesFanOutToEverySibling() throws {
         let ids = ["source", "top", "upper", "middle", "lower", "bottom"]
         let pages = ids.map { MapSurface(id: $0, title: $0) }
         let links = ids.dropFirst().map { MapTransition(id: "to-" + $0, fromId: "source", toId: $0) }
@@ -118,7 +118,7 @@ final class CanvasTests: XCTestCase {
         for link in links {
             let edge = try XCTUnwrap(scene.edges[link.id])
             let target = try XCTUnwrap(scene.nodes[link.toId]).frame
-            let painted = edge.points.dropFirst(edge.paintFrom)
+            let painted = edge.points
             let arcs = zip(painted, painted.dropFirst()).filter { $0.x != $1.x && $0.y != $1.y }
             if link.toId == "middle" {
                 XCTAssertTrue(edge.points.allSatisfy { $0.y == source.midY })
@@ -147,7 +147,7 @@ final class CanvasTests: XCTestCase {
         }
     }
 
-    func testAsymmetricSubtreesCenterOnTheirOwnChildrenAndShareTrunks() throws {
+    func testAsymmetricSubtreesPackParentsAndKeepSiblingOrder() throws {
         let ids = ["root", "a", "b", "a0", "b0", "a1", "b1", "a2", "a3"]
         let pages = ids.map { MapSurface(id: $0, title: $0) }
         let edges = ids.dropFirst().map { id in
@@ -155,17 +155,16 @@ final class CanvasTests: XCTestCase {
         }
         let scene = CanvasLayout(MapSnapshot(projectId: "tree", revision: 1, surfaces: pages, transitions: edges))
         let frames = scene.nodes.mapValues(\.frame)
-        for (id, first, last) in [("root", "a", "b"), ("a", "a0", "a3"), ("b", "b0", "b1")] {
-            let y = try XCTUnwrap(frames[id]).midY
-            XCTAssertEqual(y, try (XCTUnwrap(frames[first]).midY + XCTUnwrap(frames[last]).midY) / 2)
-        }
+        let a = try XCTUnwrap(frames["a"]), b = try XCTUnwrap(frames["b"])
+        XCTAssertEqual(try XCTUnwrap(frames["root"]).midY, (a.midY + b.midY) / 2)
+        XCTAssertEqual(b.minY - a.maxY, CanvasAutoLayout.rowGap)
         XCTAssertLessThan(try XCTUnwrap(frames["a3"]).maxY, try XCTUnwrap(frames["b0"]).minY)
         let outer = try XCTUnwrap(scene.edges["to-a0"]).points
         let inner = try XCTUnwrap(scene.edges["to-a1"]).points
         XCTAssertEqual(outer.first, inner.first)
         XCTAssertEqual(outer[1], inner[1])
         XCTAssertEqual(outer[0].y, outer[1].y)
-        XCTAssertTrue(zip(outer, outer.dropFirst()).contains { $0.x == $1.x && abs($0.y - $1.y) > 100 })
+        XCTAssertTrue(zip(outer, outer.dropFirst()).allSatisfy { $0.x < $1.x })
         XCTAssertTrue(zip(outer, outer.dropFirst()).contains { $0.x != $1.x && $0.y != $1.y })
         for id in ["a0", "a1", "a2", "a3"] {
             let frame = try XCTUnwrap(frames[id])
@@ -198,14 +197,14 @@ final class CanvasTests: XCTestCase {
             let menu = "menu\(index)"
             let parent = try XCTUnwrap(scene.nodes[menu]).frame
             let children = try (0..<count).map { try XCTUnwrap(scene.nodes[menu + "-\($0)"]).frame }
-            XCTAssertEqual(parent.minX, entry.minX + scene.columnSpacing)
-            XCTAssertTrue(children.allSatisfy { $0.minX == parent.minX + scene.columnSpacing })
+            XCTAssertEqual(parent.minX, entry.maxX + CanvasAutoLayout.columnGap)
+            XCTAssertTrue(children.allSatisfy { $0.minX == parent.maxX + CanvasAutoLayout.columnGap })
             let centers = children.map(\.midY).sorted()
-            XCTAssertEqual(parent.midY, (centers[0] + centers[count - 1]) / 2, accuracy: 1)
-            let branches = scene.edges.values.filter { $0.transition.fromId == menu }
-            let groups = Dictionary(grouping: branches) { scene.nodes[$0.transition.toId]?.frame.minX }
-            for group in groups.values where group.count > 1 {
-                XCTAssertEqual(group.filter { $0.paintFrom == 0 }.count, 1)
+            XCTAssertEqual(children.map(\.midY), centers)
+            for child in children {
+                let point = CGPoint(x: child.minX - 14, y: child.midY)
+                let id = try XCTUnwrap(scene.hit(point, tolerance: 1).ids.first)
+                XCTAssertEqual(scene.edges[id]?.transition.fromId, menu)
             }
         }
         for node in scene.nodes.values {
@@ -226,7 +225,7 @@ final class CanvasTests: XCTestCase {
         let menu = try XCTUnwrap(scene.nodes["p1"]).frame
         XCTAssertLessThan(try XCTUnwrap(scene.nodes["p0"]).frame.maxX, menu.minX)
         for page in pages.dropFirst(2) {
-            XCTAssertEqual(scene.nodes[page.id]?.frame.minX, menu.minX + scene.columnSpacing)
+            XCTAssertEqual(scene.nodes[page.id]?.frame.minX, menu.maxX + CanvasAutoLayout.columnGap)
         }
     }
 
@@ -271,7 +270,7 @@ final class CanvasTests: XCTestCase {
         for scene in [live, CanvasLayout(live.snapshot)] {
             let root = try XCTUnwrap(scene.nodes["p0"]).frame
             let siblings = try pages.dropFirst().map { try XCTUnwrap(scene.nodes[$0.id]).frame }
-            XCTAssertTrue(siblings.allSatisfy { $0.minX == root.minX + scene.columnSpacing })
+            XCTAssertTrue(siblings.allSatisfy { $0.minX == root.maxX + CanvasAutoLayout.columnGap })
             XCTAssertTrue(zip(siblings, siblings.dropFirst()).allSatisfy { $0.maxY < $1.minY })
             for node in scene.nodes.values {
                 XCTAssertFalse(scene.nodes.values.contains {
@@ -425,6 +424,7 @@ final class CanvasTests: XCTestCase {
         var camera = CanvasCamera(size: CGSize(width: 1358, height: 946))
         camera.fit(layout.bounds)
         XCTAssertEqual(camera.viewport.zoom, (camera.size.width - 48) / layout.bounds.width, accuracy: 0.0001)
+        XCTAssertTrue(camera.bounds.contains(layout.bounds.applying(camera.transform)))
         for node in layout.nodes.values {
             let texture = try XCTUnwrap(assets.resolve(try XCTUnwrap(node.page.thumbnailRef)))
             let pixel = CGPoint(x: texture.image.width / 2, y: texture.image.height / 2)

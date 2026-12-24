@@ -4,7 +4,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 export const protocolVersion = 1;
 // Increase for Server upgrades, including changes within one package version.
 // This number orders compatible builds. It never partitions the socket namespace.
-export const serverRevision = 18;
+export const serverRevision = 19;
 export const maxFrameBytes = 4 * 1024 * 1024;
 export const maxPending = 64;
 export const maxQueuedBytes = 2 * maxFrameBytes;

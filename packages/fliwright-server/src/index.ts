@@ -5,18 +5,20 @@ import { SourceAnalysisError } from '@fliwright/core';
 import { projectWrites, isProfile, isDomain, capabilities, FrameDecoder, maxFrameBytes, maxPending, maxQueuedBytes, parseInput, protocolVersion, serverRevision, request, RpcError, type Params, type Method, type Permission } from '@fliwright/protocol';
 import { launch } from './launch.js';
 import { Projects, type Project } from './projects.js';
-import { SimulatorInventory, type SimulatorScan } from './simulators.js';
+import { destinationKey, SimulatorInventory, withDeviceActivities, type DeviceActivity, type SimulatorScan } from './simulators.js';
 import { AppLifecycle } from './app-lifecycle.js';
 import { listConfigurations } from './launch-configurations.js';
 export { alive } from './launch.js';
 export { editorTestLaunch } from './launch-configurations.js';
 export type { Project };
+export type { DeviceActivity } from './simulators.js';
 
 export interface Runtime {
   hasDeviceSession(project: Project, deviceId: string): Promise<boolean>;
   watchMap?(project: Project, changed: () => void): void;
   status(): Promise<{ activeCount: number; retainedCount: number }>;
   listSimulators(): Promise<SimulatorScan>;
+  deviceActivities(): Promise<DeviceActivity[]>;
   release(project: Project, revoke: boolean): Promise<string[]>;
   execute(project: Project, method: Method, params: Params): Promise<unknown>;
 }
@@ -66,7 +68,10 @@ export async function startServer(root: string, endpoint: string, version: strin
   await launch(root, endpoint, version, async (instanceId, cleanup) => {
     const identity = { instanceId, serverVersion: version, serverRevision, workerVersion, protocolVersion, pid: process.pid };
     const runtime = create(instanceId);
-    const apps = new AppLifecycle((project, deviceId) => runtime.hasDeviceSession(project, deviceId));
+    const apps = new AppLifecycle(async (project, deviceId) =>
+      (await runtime.deviceActivities()).some(activity => activity.deviceId === deviceId)
+      || await runtime.hasDeviceSession(project, deviceId));
+    const deviceActivities = async () => [...await runtime.deviceActivities(), ...apps.deviceActivities()];
     async function status() {
       const tasks = await runtime.status();
       return { ...tasks, activeCount: tasks.activeCount + apps.activeCount };
@@ -178,11 +183,11 @@ export async function startServer(root: string, endpoint: string, version: strin
         try {
           if (method === 'simulators.list') {
             const { refresh } = parseInput(method, params);
-            return await simulators.list(refresh);
+            return await simulators.states(await deviceActivities(), refresh);
           }
           if (method === 'simulators.logs') return simulators.logs(parseInput(method, params));
           if (method === 'simulators.boot') return await simulators.boot(parseInput(method, params), studio ? 'embedded' : 'windowed');
-          if (method === 'simulators.shutdown') return await simulators.shutdown(parseInput(method, params));
+          if (method === 'simulators.shutdown') return await simulators.shutdown(parseInput(method, params), deviceActivities);
           if (method === 'simulators.delete') return await simulators.delete(parseInput(method, params));
           if (method === 'project.open') return await projects.open(parseInput(method, params));
           if (method === 'project.close') return await projects.close(parseInput(method, params).projectHandle);
@@ -203,6 +208,14 @@ export async function startServer(root: string, endpoint: string, version: strin
           if (method === 'app.configurations') return await listConfigurations(project.cwd);
           if (method === 'app.list' || method === 'app.subscribe') return apps.list(project);
           if (method === 'app.logs') return apps.logs(project, parseInput(method, params));
+          if (method === 'devices.list') {
+            const [inventory, activities] = await Promise.all([
+              runtime.execute(project, method, input) as Promise<SimulatorScan>, deviceActivities(),
+            ]);
+            return { ...inventory, devices: withDeviceActivities(inventory.devices.map(device => ({ ...device,
+              destinationKey: destinationKey(device),
+            })), activities) };
+          }
           if (method === 'app.launch') return await apps.launch(project, parseInput(method, params));
           if (method === 'app.hotReload' || method === 'app.hotRestart' || method === 'app.stop') {
             return await apps.control(project, method, parseInput(method, params).runId);

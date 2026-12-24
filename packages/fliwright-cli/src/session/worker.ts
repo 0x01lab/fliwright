@@ -73,7 +73,19 @@ async function main(startup: string) {
               const status = host.status();
               // Only a direct health check renews the connection. Inventory polling must allow idle workers to exit.
               if (request.keepAlive && status.connected && !closing) touch();
-              data = { ...options.identity, ...status, sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION, operations: [...active.keys()], activeTaskIds: [...robots.activeTaskIds, ...recordings.activeTaskIds, ...(options.offline ? active.keys() : [])], leaseScope: options.offline ? 'none' : options.deviceId ? 'device' : 'endpoint' };
+              const automationDeviceIds = new Set<string>();
+              for (const id of active.keys()) {
+                const deviceId = observers.get(id)?.snapshot.deviceId;
+                if (deviceId) automationDeviceIds.add(deviceId);
+              }
+              const activeTaskIds = [...robots.activeTaskIds, ...recordings.activeTaskIds];
+              const sessionDeviceId = status.deviceId ?? options.identity?.deviceId;
+              if (!options.offline && sessionDeviceId && (active.size || activeTaskIds.length)) {
+                automationDeviceIds.add(sessionDeviceId);
+              }
+              data = { ...options.identity, ...status, sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION,
+                operations: [...active.keys()], activeTaskIds: [...activeTaskIds, ...(options.offline ? active.keys() : [])],
+                leaseScope: options.offline ? 'none' : options.deviceId ? 'device' : 'endpoint', automationDeviceIds: [...automationDeviceIds] };
             }
           } else if (request.type === 'cancel') {
             active.get(request.operationId)?.abort(new DOMException('Operation cancelled.', 'AbortError'));
@@ -90,7 +102,10 @@ async function main(startup: string) {
             if (existing) { data = JSON.parse(existing); socket.end(JSON.stringify({ data }) + '\n'); return; }
             const controller = new AbortController(); active.set(operationId, controller);
             const observer = request.command === 'run' || request.command === 'script' ? new RunObserver() : undefined;
-            if (observer) observers.set(operationId, observer);
+            if (observer) {
+              if (typeof request.deviceId === 'string') observer.snapshot.deviceId = request.deviceId;
+              observers.set(operationId, observer);
+            }
             await persist(operationId, { operationId, state: 'queued', command: request.command });
             try {
               data = await host.execute(request.command, request.input, { session: request.targetSession, requestId: operationId, signal: controller.signal,

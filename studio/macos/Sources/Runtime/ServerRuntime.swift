@@ -136,7 +136,7 @@ struct ServerBuild: Codable, Equatable, Comparable, Sendable {
     }
 
     // NodeRuntimeTests checks this against the CLI distribution built from the same checkout.
-    static let required = ServerBuild(version: "0.1.2", revision: 18, protocolVersion: HostProtocol.version)
+    static let required = ServerBuild(version: "0.1.2", revision: 19, protocolVersion: HostProtocol.version)
     var label: String { "\(version) r\(revision)" }
 
     static func < (lhs: Self, rhs: Self) -> Bool {

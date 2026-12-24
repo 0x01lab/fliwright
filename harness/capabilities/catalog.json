@@ -201,7 +201,7 @@
         "robot",
         "session"
       ],
-      "sourceFingerprint": "7ec18dd3951b7ccd35697745660dd983639bfe41c95f1ed50bb22a6ed3824f2f"
+      "sourceFingerprint": "da0e3ca766be72574e4105d112540e34655a24debf67c0d4ca52c0198eb79ee1"
     },
     {
       "name": "@fliwright/client",
@@ -1862,7 +1862,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "81c74018a94079f8979bdd869e16abb243700f4fb9e9bf97f8150fb7db87fb7d"
+      "sourceFingerprint": "a6c5afcff70b380d9e75a3f01c92513d6f60fde27f73c82aa9fe4b1738004fcc"
     },
     {
       "name": "@fliwright/server",
@@ -1897,13 +1897,14 @@
       "publicExports": [
         "alive",
         "editorTestLaunch",
+        "Project };\nexport type { DeviceActivity",
         "Runtime"
       ],
       "packageEntrypoints": [
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "8d312693662d043fbc479b452d178b70c46e00b0a56d284ff27a9baafc240942"
+      "sourceFingerprint": "8a8f92c25fa4b5ca6d4530353d3c6107e0524718ccdff2cc96fa5308693f8519"
     },
     {
       "name": "@fliwright/studio-host",

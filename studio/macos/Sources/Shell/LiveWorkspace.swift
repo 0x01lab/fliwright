@@ -9,6 +9,7 @@ struct LiveWorkspace<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var fraction = 0.48
     @State private var dragStart: CGFloat?
+    @State private var hasOpened = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -23,17 +24,36 @@ struct LiveWorkspace<Content: View>: View {
                 .allowsHitTesting(!expanded)
                 .accessibilityHidden(expanded)
                 .disabled(expanded)
-            if visible {
-                DeviceGrid(runtime: runtime, browser: browser)
+            if visible || hasOpened {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Simulator").font(.headline)
+                        Spacer()
+                        Button(expanded ? "Restore Split" : "Expand Simulator",
+                               systemImage: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                            presentation = expanded ? .side : .full
+                        }
+                        Button("Hide Simulator", systemImage: "xmark") { presentation = .hidden }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .padding(10)
+                    Divider()
+                    DeviceGrid(runtime: runtime, browser: browser, usesTabs: true, panelVisible: visible)
+                }
                     .frame(width: expanded ? width : width - split, height: geometry.size.height)
                     .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: .top))
                     .clipped()
                     .offset(x: expanded ? 0 : split)
+                    .opacity(visible ? 1 : 0)
+                    .allowsHitTesting(visible)
+                    .accessibilityHidden(!visible)
             }
             if presentation == .side {
                 divider(width: width, split: split).offset(x: split - 5)
             }
         }
+        .onChange(of: presentation, initial: true) { if presentation != .hidden { hasOpened = true } }
     }
 
     private func divider(width: CGFloat, split: CGFloat) -> some View {

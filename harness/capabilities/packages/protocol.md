@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/protocol"
 path: "packages/fliwright-protocol"
-source_fingerprint: "81c74018a94079f8979bdd869e16abb243700f4fb9e9bf97f8150fb7db87fb7d"
+source_fingerprint: "a6c5afcff70b380d9e75a3f01c92513d6f60fde27f73c82aa9fe4b1738004fcc"
 generated: true
 ---
 

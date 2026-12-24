@@ -4,10 +4,11 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { capabilities, FrameDecoder, maxFrameBytes, protocolVersion } from '@fliwright/protocol';
-import { LocalClient, connectServer, restartServer, serverDirectory } from '@fliwright/client';
+import { LocalClient, connectServer, openProject, restartServer, serverDirectory } from '@fliwright/client';
 import { expect, it, vi } from 'vitest';
 import { connectSharedServer, manageServer } from '../dist/session/shared/client.js';
 import { sharedOperation } from '../dist/session/shared/operations.js';
+import { SESSION_PACKAGE_VERSION, SESSION_VERSION } from '../dist/session/client.js';
 
 const entry = fileURLToPath(new URL('../dist/session/shared/server.js', import.meta.url));
 const unixTest = it.skipIf(process.platform === 'win32');
@@ -129,6 +130,77 @@ unixTest('serves only simulators to Studio before a project is open', async () =
       client.close();
     }
   } finally {
+    vi.unstubAllEnvs();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+unixTest('shares device occupancy across clients and clears it when the worker releases the device', async () => {
+  const root = await realpath(await mkdtemp('/tmp/fw-devices-'));
+  const control = join(root, 'sessions', 'worker');
+  const tools = join(root, 'tools');
+  const socketPath = join(root, 'worker.sock');
+  let automationDeviceIds = ['emulator-5554'];
+  let generation = 'current';
+  let connected = false;
+  const worker = createServer(socket => {
+    socket.on('data', () => socket.end(JSON.stringify({ data: {
+      generation, automationDeviceIds, connected, deviceId: 'emulator-5554', pid: process.pid,
+      leaseScope: connected ? 'endpoint' : 'none',
+    } }) + '\n'));
+  });
+  try {
+    await Promise.all([mkdir(control, { recursive: true }), mkdir(tools), mkdir(join(root, 'tasks'))]);
+    await Promise.all([
+      writeFile(join(control, 'control.json'), JSON.stringify({ cwd: root, generation, version: SESSION_VERSION,
+        packageVersion: SESSION_PACKAGE_VERSION, socket: socketPath, pid: process.pid })),
+      writeFile(join(root, 'tasks', 'run.json'), JSON.stringify({ sessionId: 'worker', generation, cwd: root, runtimeRoot: root, pid: process.pid })),
+      writeFile(join(tools, 'xcrun'), '#!/bin/sh\necho \'{"devices":{}}\'\n', { mode: 0o700 }),
+      writeFile(join(tools, 'emulator'), '#!/bin/sh\nprintf "Pixel\nTablet\n"\n', { mode: 0o700 }),
+      writeFile(join(tools, 'adb'), '#!/bin/sh\ncase "$1 $2 $3" in\n  "devices -l ") printf "List of devices attached\nemulator-5554 device\nemulator-5556 device\n" ;;\n  "-s emulator-5554 emu") echo Pixel ;;\n  "-s emulator-5556 emu") echo Tablet ;;\n  *) echo 16 ;;\nesac\n', { mode: 0o700 }),
+    ]);
+    worker.listen(socketPath);
+    await once(worker, 'listening');
+    vi.stubEnv('HOME', root);
+    vi.stubEnv('PATH', tools);
+    vi.stubEnv('FLIWRIGHT_RUNTIME_ROOT', root);
+    const { client, hello } = (await connectSharedServer(root))!;
+    const studio = await LocalClient.connect(join(root, 'rpc.sock'), protocolVersion, ['simulators.list'], 'studio');
+    const list = async (reader: LocalClient) => (await reader.call<{ devices: { id: string; activity: string; destinationKey: string }[] }>('simulators.list')).devices;
+    try {
+      const [first, second] = await Promise.all([list(client), list(studio.client)]);
+      expect(first).toEqual(second);
+      expect(first).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'emulator-5554', destinationKey: 'avd:Pixel', activity: 'automation' }),
+        expect.objectContaining({ id: 'emulator-5556', destinationKey: 'avd:Tablet', activity: 'idle' }),
+      ]));
+      automationDeviceIds = [];
+      expect((await list(studio.client)).every(device => device.activity === 'idle')).toBe(true);
+      automationDeviceIds = ['emulator-5554'];
+      generation = 'different';
+      expect((await list(client)).every(device => device.activity === 'idle')).toBe(true);
+
+      await rm(join(root, 'tasks', 'run.json'));
+      generation = 'current';
+      automationDeviceIds = [];
+      connected = true;
+      const projectHandle = await openProject(client, root, 'blackbox', ['observe', 'execute'], 'Observe shared device state');
+      await client.call('session.list', { projectHandle });
+      expect(await list(studio.client)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'emulator-5554', activity: 'session' }),
+        expect.objectContaining({ id: 'emulator-5556', activity: 'idle' }),
+      ]));
+      expect(await client.call('devices.list', { projectHandle, input: {} })).toMatchObject({
+        devices: expect.arrayContaining([expect.objectContaining({ id: 'emulator-5554', activity: 'session' })]),
+      });
+    } finally {
+      studio.client.close();
+      await rm(join(control, 'control.json'));
+      await client.call('server.stop', { instanceId: hello.instanceId, operationId: 'cleanup' });
+      client.close();
+    }
+  } finally {
+    worker.close();
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
   }

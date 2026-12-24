@@ -9,26 +9,6 @@ struct ProjectWindow: View {
     @State private var managingSimulators = false
     @State private var confirmingTrust = false
 
-    private enum WorkspaceLayout: Hashable { case resource(Resource), split, simulator }
-
-    private var layout: Binding<WorkspaceLayout> {
-        Binding {
-            switch live {
-            case .hidden: .resource(shell.resource)
-            case .side: .split
-            case .full: .simulator
-            }
-        } set: { selection in
-            switch selection {
-            case .resource(let resource):
-                shell.resource = resource
-                live = .hidden
-            case .split: live = .side
-            case .simulator: live = .full
-            }
-        }
-    }
-
     var body: some View {
         LiveWorkspace(runtime: runtime, browser: shell.browser, presentation: $live) {
             workspace
@@ -60,31 +40,29 @@ struct ProjectWindow: View {
                         appControls(runtime)
                     }
                 } else {
-                    ToolbarItem(placement: .principal) {
-                        DestinationPicker(browser: shell.browser, runtime: runtime, manage: { managingSimulators = true },
-                                          preview: { device in
-                            if live != .full && [.tests, .users, .devices].contains(shell.resource) { return }
-                            if live == .hidden { live = .full }
-                            runtime.appRuns.preview(device)
-                        }) {
-                            live = .hidden
-                            shell.resource = .devices
-                        }
-                    }
+                    ToolbarItem(placement: .principal) { destination(runtime) }
                 }
                 ToolbarItem {
-                    Picker("Workspace layout", selection: layout) {
-                        Label("Map", systemImage: "map").tag(WorkspaceLayout.resource(.map))
-                        Label("Split", systemImage: "rectangle.split.2x1").tag(WorkspaceLayout.split)
-                        Label("Simulator", systemImage: "iphone").tag(WorkspaceLayout.simulator)
-                        if shell.resource != .map {
-                            Text(shell.resource.rawValue).tag(WorkspaceLayout.resource(shell.resource))
+                    Button(live == .hidden ? "Show Simulator" : "Hide Simulator", systemImage: "iphone") {
+                        if live == .hidden {
+                            if runtime.simulatorFocus == nil { runtime.simulatorFocus = runtime.currentDevice?.destinationKey }
+                            live = .side
                         }
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        else { live = .hidden }
+                    }
+                    .accessibilityIdentifier("simulator-panel-toggle")
                 }
                 ToolbarItemGroup {
                     if runtime.browser.running != nil { ResourceAction(runtime, "cancel", "Stop run", "stop.fill") }
-                    if runtime.browser.recording { ResourceAction(runtime, "stopRecording", "Stop recording", "stop.circle") }
+                    if runtime.browser.recording { ResourceAction(runtime, "stopRecording", "Stop flow recording", "stop.circle") }
+                    if live == .hidden && !runtime.screenRecordings.isEmpty {
+                        Menu("Screen Recording", systemImage: "record.circle.fill") {
+                            ForEach(runtime.screenRecordings.keys.sorted(), id: \.self) { key in
+                                let name = shell.browser.devices.first { $0.destinationKey == key }?.name ?? key
+                                Button("Stop Recording \(name)") { runtime.screenRecordings[key]?.stopRecording() }
+                            }
+                        }.help("Stop screen recording")
+                    }
                     if runtime.busy { ProgressView().controlSize(.small) }
                     if !runtime.online {
                         Button("Reconnect") { Task { await runtime.perform { try await runtime.connect() } } }
@@ -124,7 +102,6 @@ struct ProjectWindow: View {
                         }
                         ForEach(Array(Resource.workspaces.enumerated()), id: \.element) { index, resource in
                             Button(resource.rawValue, systemImage: resource.icon) {
-                                live = .hidden
                                 shell.resource = resource
                             }
                             .keyboardShortcut(KeyEquivalent(Character(String((index + 1) % 10))))
@@ -146,8 +123,11 @@ struct ProjectWindow: View {
         .onChange(of: shell.browser.devices, initial: true) { _, devices in
             runtime?.appRuns.updateDevices(devices)
         }
-        .onChange(of: runtime?.appRuns.views.count) { before, after in
-            if (after ?? 0) > (before ?? 0), live == .hidden { live = .full }
+        .onChange(of: runtime?.simulatorReveal) {
+            if live == .hidden { live = .side }
+        }
+        .onChange(of: shell.resource) {
+            if live == .full { live = .side }
         }
         .onChange(of: phase) {
             if phase == .active, let runtime {
@@ -156,11 +136,10 @@ struct ProjectWindow: View {
             }
         }
         .onChange(of: runtime?.browser.running?.id) { _, id in
-            guard id != nil, shell.resource != .history, let runtime else { return }
-            if live == .hidden { live = .side }
+            guard let id, let runtime, id == runtime.browser.batchStart || live != .hidden else { return }
             if let device = runtime.browser.devices.first(where: { $0.id == runtime.browser.running?.deviceID }),
                SimulatorCapture(device) != nil {
-                runtime.appRuns.preview(device)
+                runtime.showSimulator(device)
             }
         }
         .frame(minWidth: 680, minHeight: 490)
@@ -181,14 +160,19 @@ struct ProjectWindow: View {
     }
 
     private func showsAppControls(_ runtime: ProjectRuntime) -> Bool {
-        if live != .full && [.tests, .users, .devices].contains(shell.resource) { return false }
         return runtime.appRuns.hasLaunchFile || !runtime.appRuns.views.isEmpty
     }
 
     private func appControls(_ runtime: ProjectRuntime) -> some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            AppRunToolbar(runtime: runtime, presentation: $live, manage: { managingSimulators = true })
+            AppRunToolbar(runtime: runtime) { destination(runtime) }
         }
+    }
+
+    private func destination(_ runtime: ProjectRuntime) -> DestinationPicker {
+        DestinationPicker(browser: shell.browser, runtime: runtime, manage: { managingSimulators = true },
+                          preview: { runtime.showSimulator($0) }, sessionSettings: { shell.resource = .devices },
+                          allowsMultiple: [.tests, .users].contains(shell.resource))
     }
 
     @ViewBuilder private var workspace: some View {

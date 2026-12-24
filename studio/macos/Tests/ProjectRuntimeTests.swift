@@ -656,7 +656,6 @@ final class ProjectRuntimeTests: XCTestCase {
         XCTAssertTrue(process.isRunning, "CLI exited before the observer received the live tap step.")
         let observed = try XCTUnwrap(studio.observation.activeRuns.first)
         XCTAssertTrue(observed.active)
-        XCTAssertNotNil(studio.simulatorReadOnlyReason)
         XCTAssertEqual(observed.steps?.last?.title, "external checkout")
         XCTAssertEqual(observed.steps?.last?.target, "key=pay")
         XCTAssertEqual(observed.steps?.last?.status, "running")
@@ -674,7 +673,6 @@ final class ProjectRuntimeTests: XCTestCase {
         func observedRun() -> ObservedRun? { studio.observation.runs.first { $0.id == observed.id } }
         try await waitFor { observedRun()?.state == "completed" && !process.isRunning }
         let completed = try XCTUnwrap(observedRun())
-        XCTAssertNil(studio.simulatorReadOnlyReason)
         XCTAssertEqual(process.terminationStatus, 0)
         XCTAssertEqual(completed.passed, 1)
         XCTAssertEqual(completed.steps?.last?.status, "passed")
@@ -683,9 +681,7 @@ final class ProjectRuntimeTests: XCTestCase {
         XCTAssertEqual(history.state, "completed")
         XCTAssertEqual(history.steps?.last?.status, "passed")
         XCTAssertTrue(studio.observation.activeRuns.isEmpty)
-        XCTAssertNil(studio.simulatorReadOnlyReason)
         try await studio.open(trust: false)
-        XCTAssertNotNil(studio.simulatorReadOnlyReason)
         XCTAssertTrue(studio.observation.runs.isEmpty)
     }
 

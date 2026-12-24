@@ -6,6 +6,7 @@ struct SimulatorScreen: View {
     let readOnlyReason: String?
     var active = true
     var isSplit = false
+    var acceptsInput = true
     var activate: (() -> Void)?
     private var feed: SimulatorFeed { preview.feed }
 
@@ -23,7 +24,7 @@ struct SimulatorScreen: View {
                 GeometryReader { area in
                     let frame = SimulatorFrame(canvas: area.size, screen: feed.displaySize,
                                                enabled: preview.framed, android: device.platform == "android")
-                    SimulatorDisplayHost(feed: feed, interactive: !preview.paused && readOnlyReason == nil && feed.send != nil,
+                    SimulatorDisplayHost(feed: feed, interactive: acceptsInput && !preview.paused && readOnlyReason == nil && feed.send != nil,
                                          activate: activate, active: active, isSplit: isSplit, radius: frame.radius) {
                         preview.notice = "Simulator could not accept this input."
                     }

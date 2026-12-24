@@ -7,24 +7,32 @@ struct DevicePane: Identifiable {
     var activity: ObservedRun?
     let id: ID
 
-    @MainActor init(device: LocalDevice, app: AppRun? = nil) {
+    @MainActor init(device: LocalDevice, app: AppRun? = nil, retainDeviceIdentity: Bool = false) {
         self.device = device
         self.app = app
-        if let app, !app.state.busy { id = .inactive(app.id) }
+        if let app, !app.state.busy, !retainDeviceIdentity { id = .inactive(app.id) }
         else { id = .simulator(device.destinationKey) }
     }
 
     @MainActor
     static func build(apps: [AppRun], devices: [LocalDevice], previews: [String],
-                      activities: [ObservedRun]) -> [DevicePane] {
-        var panes = apps.map { DevicePane(device: $0.device, app: $0) }
-        var visible = Set(apps.filter { $0.state.busy }.map { $0.id.simulator })
+                      activities: [ObservedRun], onePerDevice: Bool = false) -> [DevicePane] {
+        let displayed = onePerDevice ? apps.filter { app in
+            let related = apps.filter { $0.id.simulator == app.id.simulator }
+            return (related.last(where: { $0.state.busy }) ?? related.last) === app
+        } : apps
+        var panes = displayed.map { app in
+            let latest = devices.first { $0.destinationKey == app.device.destinationKey && (onePerDevice || $0.id == app.device.id) }
+            return DevicePane(device: latest ?? app.device, app: app, retainDeviceIdentity: onePerDevice)
+        }
+        var visible = Set(displayed.filter { onePerDevice || $0.state.busy }.map { $0.id.simulator })
         let online = SimulatorCapture.targets(devices, selection: [])
         func include(_ device: LocalDevice) {
             if visible.insert(device.destinationKey).inserted { panes.append(DevicePane(device: device)) }
         }
         for key in previews {
-            if let device = online.first(where: { $0.destinationKey == key }) { include(device) }
+            let candidates = onePerDevice ? devices.filter { $0.kind == "simulator" } : online
+            if let device = candidates.first(where: { $0.destinationKey == key }) { include(device) }
         }
         if panes.isEmpty, previews.isEmpty, activities.isEmpty, let first = online.first { include(first) }
         for activity in activities where activity.active {
@@ -42,21 +50,27 @@ struct DevicePane: Identifiable {
 struct DeviceGrid: View {
     let runtime: ProjectRuntime?
     let browser: ResourceBrowser
+    var usesTabs = false
+    var panelVisible = true
+    @State private var comparing = false
+    @State private var selectedPane: DevicePane.ID?
     private var apps: AppRuns? { runtime?.appRuns }
     private var activities: [ObservedRun] { runtime?.observation.activeRuns ?? [] }
     private var devices: [LocalDevice] { browser.devices }
     private var selection: String? { apps?.selection.device?.destinationKey ?? browser.destinationKeys.first }
 
     var body: some View {
-        let explicit = apps?.previewKeys ?? []
+        let requested = [runtime?.simulatorFocus].compactMap { $0 }
+        let explicit = requested + (apps?.previewKeys ?? []).filter { !requested.contains($0) }
         let targets = explicit.isEmpty && (apps?.views.isEmpty ?? true) ? browser.destinationKeys : explicit
-        let panes = DevicePane.build(apps: apps?.views ?? [], devices: devices, previews: targets, activities: activities)
+        let panes = DevicePane.build(apps: apps?.views ?? [], devices: devices, previews: targets,
+                                     activities: activities, onePerDevice: usesTabs)
         Group {
             if runtime?.online == false && panes.isEmpty {
                 ContentUnavailableView("Simulator preview unavailable", systemImage: "iphone",
                     description: Text("Reconnect to Fliwright Server to view devices."))
             } else if !panes.isEmpty {
-                grid(panes)
+                if usesTabs { tabs(panes) } else { grid(panes) }
             } else if browser.scanning {
                 ProgressView("Looking for simulators…")
             } else {
@@ -73,13 +87,6 @@ struct DeviceGrid: View {
         .task(id: runtime?.online) {
             if browser.running == nil { await browser.scanDevices(runtime) }
         }
-        .task(id: activities.map(\.deviceId)) {
-            guard let runtime, !activities.isEmpty else { return }
-            while !Task.isCancelled {
-                await browser.scanProjectSimulators(runtime, refresh: true)
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-            }
-        }
         .onChange(of: panes.map(\.id), initial: true) {
             // An external run adds its device without replacing the pane already in use.
             guard let apps else { return }
@@ -87,30 +94,78 @@ struct DeviceGrid: View {
         }
     }
 
-    private func grid(_ panes: [DevicePane]) -> some View {
-        GeometryReader { geometry in
-            let limit = panes.count == 4 ? 2 : 3
-            let columns = max(1, min(panes.count, limit, Int(geometry.size.width / 260)))
-            let rows = (panes.count + columns - 1) / columns
-            let height = max(320, (geometry.size.height - CGFloat(rows - 1)) / CGFloat(rows))
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: columns), spacing: 1) {
+    private func tabs(_ panes: [DevicePane]) -> some View {
+        let current = selectedPane.flatMap { id in panes.first { $0.id == id } }
+            ?? panes.first { $0.id == .simulator(runtime?.simulatorFocus ?? "") }
+            ?? panes[0]
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 4) {
                         ForEach(panes) { pane in
-                            DeviceView(runtime: runtime, pane: pane, selected: selected(pane), isSplit: panes.count > 1) {
-                                if let app = pane.app { apps?.activate(app) }
-                                else if let apps { apps.preview(pane.device) }
-                                else { browser.selectDevice(pane.device.id) }
+                            Button { select(pane) } label: {
+                                Text(pane.device.name).lineLimit(1).padding(.horizontal, 8).padding(.vertical, 5)
+                                    .background(pane.id == current.id ? Color.primary.opacity(0.09) : .clear, in: Capsule())
                             }
-                            .frame(height: height)
-                            .background(Color(nsColor: .windowBackgroundColor))
-                            .id(pane.id)
+                            .buttonStyle(.plain)
+                            .help(pane.device.statusLabel)
+                            .accessibilityAddTraits(pane.id == current.id ? .isSelected : [])
                         }
                     }
                 }
+                Text(current.device.statusLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if panes.count > 1 {
+                    Toggle("Compare Simulators", systemImage: "rectangle.split.2x1", isOn: $comparing)
+                        .toggleStyle(.button).labelStyle(.iconOnly)
+                }
+            }.padding(.horizontal, 8).padding(.vertical, 4)
+            Divider()
+            grid(panes, focused: current.id, compare: comparing)
+        }
+        .onChange(of: runtime?.simulatorReveal) { selectedPane = nil }
+    }
+
+    private func select(_ pane: DevicePane) {
+        selectedPane = pane.id
+        runtime?.simulatorFocus = pane.device.destinationKey
+    }
+
+    private func grid(_ panes: [DevicePane], focused: DevicePane.ID? = nil, compare: Bool = true) -> some View {
+        GeometryReader { geometry in
+            let limit = panes.count == 4 ? 2 : 3
+            let columns = compare ? max(1, min(panes.count, limit, Int(geometry.size.width / 260))) : 1
+            let rows = compare ? (panes.count + columns - 1) / columns : 1
+            let width = max(1, (geometry.size.width - CGFloat(columns - 1)) / CGFloat(columns))
+            let height = compare ? max(320, (geometry.size.height - CGFloat(rows - 1)) / CGFloat(rows)) : geometry.size.height
+            ScrollViewReader { proxy in
+                ScrollView {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(Array(panes.enumerated()), id: \.element.id) { index, pane in
+                            let visible = compare || pane.id == focused
+                            DeviceView(runtime: runtime, pane: pane, selected: focused.map { $0 == pane.id } ?? selected(pane),
+                                       isSplit: compare && panes.count > 1, canClose: panes.count > 1,
+                                       keepsDeviceScreen: usesTabs, acceptsInput: panelVisible && visible) {
+                                if usesTabs { select(pane) }
+                                else if let app = pane.app { apps?.activate(app) }
+                                else if let apps { apps.preview(pane.device) }
+                                else { browser.selectDevice(pane.device.id) }
+                            }
+                            .frame(width: width, height: height)
+                            .background(Color(nsColor: .windowBackgroundColor))
+                            .opacity(visible ? 1 : 0)
+                            .allowsHitTesting(visible)
+                            .accessibilityHidden(!visible)
+                            .offset(x: compare ? CGFloat(index % columns) * (width + 1) : 0,
+                                    y: compare ? CGFloat(index / columns) * (height + 1) : 0)
+                            .id(pane.id)
+                        }
+                    }
+                    .frame(width: geometry.size.width, height: CGFloat(rows) * (height + 1) - 1, alignment: .topLeading)
+                }
+                .scrollDisabled(!compare)
                 .background(.separator)
-                .onChange(of: panes.first(where: selected)?.id, initial: true) { _, id in
-                    if let id { proxy.scrollTo(id) }
+                .onChange(of: focused ?? panes.first(where: selected)?.id, initial: true) { _, id in
+                    if compare, let id { proxy.scrollTo(id) }
                 }
             }
         }
@@ -127,6 +182,9 @@ private struct DeviceView: View {
     let pane: DevicePane
     let selected: Bool
     let isSplit: Bool
+    let canClose: Bool
+    let keepsDeviceScreen: Bool
+    let acceptsInput: Bool
     let activate: () -> Void
     @State private var playback = CaptionPlayback()
     @State private var preview = SimulatorPreview()
@@ -163,6 +221,9 @@ private struct DeviceView: View {
                 Divider()
                 closePreview
             }
+            if let app = pane.app, !app.state.busy {
+                Button("Close App Run", systemImage: "xmark") { runtime?.appRuns.close(app) }
+            }
         } label: {
             Label("More Simulator Controls", systemImage: "ellipsis")
         }
@@ -180,11 +241,14 @@ private struct DeviceView: View {
     }
 
     private var canClosePreview: Bool {
-        isSplit && pane.app == nil && pane.activity == nil && runtime != nil
+        canClose && pane.app == nil && pane.activity == nil && runtime != nil
     }
 
     private var closePreview: some View {
-        Button("Close preview", systemImage: "xmark") { runtime?.appRuns.closePreview(pane.device) }
+        Button("Close preview", systemImage: "xmark") {
+            if runtime?.simulatorFocus == pane.device.destinationKey { runtime?.simulatorFocus = nil }
+            runtime?.appRuns.closePreview(pane.device)
+        }
     }
 
     private var logButton: some View {
@@ -198,7 +262,12 @@ private struct DeviceView: View {
         .help((showsLogs ? "Hide logs for " : "Show logs for ") + pane.device.name)
     }
 
-    private var showsPreview: Bool { preview.ready && (pane.app?.showsSimulator ?? true) }
+    private var canShowScreen: Bool {
+        if keepsDeviceScreen { return SimulatorCapture(pane.device) != nil }
+        return pane.app?.showsSimulator ?? true
+    }
+
+    private var showsPreview: Bool { preview.ready && canShowScreen }
 
     @ViewBuilder private func controls(_ reason: String?) -> some View {
         if showsPreview {
@@ -265,13 +334,17 @@ private struct DeviceView: View {
         .onChange(of: allowsPause) {
             if !allowsPause && preview.paused { preview.togglePause() }
         }
+        .onChange(of: preview.recording != nil) { _, recording in
+            runtime?.screenRecordings[pane.device.destinationKey] = recording ? preview : nil
+        }
+        .onDisappear { runtime?.screenRecordings[pane.device.destinationKey] = nil }
         .alert("Simulator", isPresented: Binding(get: { preview.actionError != nil }, set: { if !$0 { preview.actionError = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(preview.actionError ?? "") }
     }
 
     @ViewBuilder private var display: some View {
-        if let app = pane.app, !app.showsSimulator {
+        if let app = pane.app, !canShowScreen {
             switch app.state {
             case .starting, .running: Image(systemName: app.device.symbol).font(.largeTitle).foregroundStyle(.tertiary)
             case .stopping: ProgressView("Stopping…")
@@ -282,13 +355,15 @@ private struct DeviceView: View {
                     Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center).textSelection(.enabled)
                 }
             }
-        } else {
+        } else if canShowScreen {
             DeviceContent(run: pane.activity, device: pane.device,
-                          previewRestriction: runtime == nil ? "Read-only preview" : runtime?.simulatorReadOnlyReason,
+                          previewRestriction: runtime == nil ? "Read-only preview" : runtime?.simulatorReadOnlyReason(for: pane.device),
                           playback: playback, controls: controls) { device, reason in
                 SimulatorScreen(device: device, preview: preview, readOnlyReason: reason,
-                                active: selected, isSplit: isSplit, activate: activate)
+                                active: selected && acceptsInput, isSplit: isSplit, acceptsInput: acceptsInput, activate: activate)
             }
+        } else {
+            ContentUnavailableView(pane.device.statusLabel, systemImage: "iphone.slash")
         }
     }
 }

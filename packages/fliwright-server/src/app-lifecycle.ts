@@ -5,6 +5,7 @@ import { FlutterDaemonController, SubprocessDaemonTransport } from '@fliwright/t
 import { RpcError, type Input } from '@fliwright/protocol';
 import { LaunchLog } from './launch-log.js';
 import type { Project } from './projects.js';
+import type { DeviceActivity } from './simulators.js';
 import { flutterTool, launchCommand } from './launch-configurations.js';
 
 type Launch = Input<'app.launch'>;
@@ -41,6 +42,16 @@ export class AppLifecycle {
   private readonly builds = new Map<string, Run>();
 
   get activeCount() { return [...this.runs.values()].filter(active).length; }
+  deviceActivities(): DeviceActivity[] {
+    return [...this.runs.values()].flatMap(({ snapshot: { deviceId, state } }): DeviceActivity[] => {
+      switch (state) {
+        case 'starting': return [{ deviceId, activity: 'appStarting' }];
+        case 'running': return [{ deviceId, activity: 'appRunning' }];
+        case 'stopping': return [{ deviceId, activity: 'appStopping' }];
+        default: return [];
+      }
+    });
+  }
   watch(project: Project, send: (snapshot: Snapshot) => void) { this.watchers.set(project, send); }
   release(project: Project) { this.watchers.delete(project); }
   logs(project: Project, { runId, after }: Input<'app.logs'>) {

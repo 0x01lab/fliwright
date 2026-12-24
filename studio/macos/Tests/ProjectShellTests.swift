@@ -52,6 +52,28 @@ final class ProjectShellTests: XCTestCase {
         return ProjectShell(project: info, source: source, canvas: canvas, actions: MapAction.offline)
     }
 
+    func testSpotlightDoesNotPersistItsCameraOrCompeteWithFollow() throws {
+        let canvas = TestCanvas()
+        let shell = project(try OfflineMap.load(), canvas: canvas)
+        let ordinary = Viewport(center: .zero, zoom: 0.5)
+        canvas.onEvent?(.viewport(ordinary, userInitiated: false))
+        shell.toggleFollow()
+        shell.setMapViewMode(.spotlight)
+        XCTAssertTrue(shell.followingAgent)
+        shell.selectPage("product")
+        XCTAssertFalse(shell.followingAgent)
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight)])
+        canvas.onEvent?(.spotlightViewport(Viewport(center: CGPoint(x: 30, y: 12), zoom: 1.2), userInitiated: true))
+        XCTAssertEqual(shell.viewport, ordinary)
+        XCTAssertEqual(shell.zoomPercent, 120)
+        shell.select(shell.snapshot.selection(.none))
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight)])
+        shell.toggleFollow()
+        XCTAssertTrue(shell.followingAgent)
+        XCTAssertEqual(shell.mapViewMode, .normal)
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight), .viewMode(.normal)])
+    }
+
     func testSessionNoticeFloatsOverMapAndDismisses() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let runtime = try ProjectRuntime(root: root)

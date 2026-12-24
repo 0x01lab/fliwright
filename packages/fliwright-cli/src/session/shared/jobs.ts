@@ -55,7 +55,7 @@ export async function launchJob(root: string, project: Project, instance: string
       return previous;
     }
     if ((input.trustProject || input.mode === 'whitebox') && project.mode !== 'whitebox') throw new RpcError('TRUST_REQUIRED');
-    let sessionDeviceId: string | undefined;
+    let sessionDeviceId = typeof input.deviceId === 'string' ? input.deviceId : undefined;
     // Vitest and script jobs run in isolated processes. Resolve their transport only here.
     if ((kind === 'run' || kind === 'script') && !input.deviceId && !input.vmUrl) {
       const selected = await selectSession(cwd, { sessionId: targetSession });
@@ -121,7 +121,7 @@ export async function launchJob(root: string, project: Project, instance: string
       await save(path,current);
       if (!retained && !(current.result as Params)?.retainedSessionId) await sessionRequest(cwd,sessionId,{type:'close'},AbortSignal.timeout(5000)).catch(()=>{});
     });
-    void sessionRequest(cwd,sessionId,{type:'execute',operationId:taskId,command:kind,input,targetSession})
+    void sessionRequest(cwd,sessionId,{type:'execute',operationId:taskId,command:kind,input,targetSession,deviceId:sessionDeviceId})
       .then(value=>finish(value),error=>finish(undefined,error)).catch(()=>{});
     return job;
   });

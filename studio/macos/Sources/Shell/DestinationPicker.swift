@@ -42,6 +42,7 @@ struct DestinationPicker: View {
     let manage: () -> Void
     let preview: (LocalDevice) -> Void
     let sessionSettings: () -> Void
+    var allowsMultiple = false
     @State private var presented = false
     @State private var query = ""
     @State private var multiple = false
@@ -54,9 +55,9 @@ struct DestinationPicker: View {
         LocalDevice.groups(inventory, recent: browser.recentDevices, filter: query)
     }
     private var selection: [String] { browser.deviceIDs }
+    private var currentDevice: LocalDevice? { runtime?.currentDevice ?? browser.selectedDevice }
     private var title: String {
-        if selection.count > 1 { return "\(selection.count) devices" }
-        if let device = inventory.first(where: { $0.id == selection.first }) { return device.name }
+        if let currentDevice { return currentDevice.name }
         if !selection.isEmpty { return browser.scanning ? "Finding device…" : "Device unavailable" }
         if let app = runtime?.observation.app { return "Shared · \(app.name)" }
         if runtime != nil { return "Shared Session" }
@@ -67,18 +68,24 @@ struct DestinationPicker: View {
         Button {
             query = ""
             draft = selection
-            multiple = draft.count > 1
+            multiple = allowsMultiple && draft.count > 1
             highlighted = draft.first
             presented = true
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: selection.count > 1 ? "rectangle.stack" : inventory.first { $0.id == selection.first }?.symbol ?? "iphone")
+                Image(systemName: currentDevice?.symbol ?? "iphone")
                 Text(title).lineLimit(1).truncationMode(.middle)
                 Image(systemName: "chevron.down").font(.caption2)
-            }.frame(maxWidth: 210)
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: 226, minHeight: 26)
+            .contentShape(Rectangle())
         }
-        .disabled(browser.recording || browser.running != nil || browser.preparation != nil || runtime?.busy == true)
+        .disabled(browser.recording || browser.preparation != nil)
         .popover(isPresented: $presented, arrowEdge: .bottom) { menu }
+        .accessibilityLabel("Run destination")
+        .accessibilityValue(title)
+        .accessibilityIdentifier("project-device-picker")
         .help(runtime == nil ? "Choose a simulator from Fliwright Server" : "Choose a run destination")
     }
 
@@ -119,6 +126,12 @@ struct DestinationPicker: View {
                 Text(warning).font(.caption).foregroundStyle(.secondary).lineLimit(3).help(warning)
             }
             Divider()
+            if !multiple, let device = currentDevice, SimulatorCapture(device) != nil {
+                Button("View \(device.name)", systemImage: "iphone") {
+                    presented = false
+                    preview(device)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack {
                 Button("Manage…") { presented = false; manage() }
                     .help("Manage local simulators and emulators")
@@ -133,7 +146,9 @@ struct DestinationPicker: View {
                         Button("Session…") { presented = false; sessionSettings() }
                         refresh.disabled(!runtime.online)
                         Spacer()
-                        Button("Select Multiple") { multiple = true; searching = true }.disabled(groups.isEmpty)
+                        if allowsMultiple {
+                            Button("Select Multiple") { multiple = true; searching = true }.disabled(groups.isEmpty)
+                        }
                     }
                 } else {
                     Text("Fliwright Server").font(.caption).foregroundStyle(.secondary)
@@ -168,7 +183,7 @@ struct DestinationPicker: View {
             Image(systemName: device.symbol).frame(width: 16)
             Text(device.name).lineLimit(1).truncationMode(.middle)
             Spacer()
-            Text(device.available ? device.system : enabled ? "Starts on run" : device.state).font(.callout)
+            Text(device.statusLabel).font(.callout)
                 .foregroundStyle(active ? Color.white.opacity(0.9) : Color.secondary)
         }
         .padding(.horizontal, 10).frame(height: 30)
@@ -202,6 +217,5 @@ struct DestinationPicker: View {
     private func apply() {
         browser.selectDevices(draft)
         presented = false
-        if let device = browser.selectedDevice, SimulatorCapture(device) != nil { preview(device) }
     }
 }
