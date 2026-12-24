@@ -10,7 +10,7 @@ import type { TestCaseNode } from './types.js';
 
 interface ReportRun extends vscode.QuickPickItem { runId: string; runDir: string; modifiedAt: number; }
 
-/** Generate the existing CLI HTML report from a selected test's saved execution evidence. */
+/** Generate a self-contained HTML report from a selected test's saved execution evidence. */
 export class TestReportService {
   async generateForTest(root: vscode.Uri, node: TestCaseNode) {
     try {
@@ -72,9 +72,12 @@ export class TestReportService {
       () => projectJob<Awaited<ReturnType<typeof artifactsReportCommand>>>(projectRoot, 'artifacts.report', { runsRoot: dirname(runDir), runId,
         output: destination.fsPath, allowPartial: true, ...reviewOptions }));
     await vscode.env.openExternal(vscode.Uri.file(result.output));
-    await vscode.window.showInformationMessage(result.releaseReady
-      ? 'Test report generated. Tests qualified; manual release review is still required.'
-      : 'Test report generated with release blockers. See the report for details.');
+    const message = result.reviewPath
+      ? result.releaseReady
+        ? 'Test report generated. Tests qualified; manual release review is still required.'
+        : 'Test report generated with release blockers. See the report for details.'
+      : result.partial ? 'Test report generated with incomplete evidence.' : 'Test report generated.';
+    await vscode.window.showInformationMessage(message);
     return result;
   }
 

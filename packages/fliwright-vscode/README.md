@@ -46,8 +46,36 @@ Mock files are JSON-only. Legacy YAML mock files are not supported.
 
 ## Shared sessions
 
-The extension starts or reuses Fliwright Server on demand. CLI and Studio can
-use the same project session. When several apps are connected, choose the
+At startup in a trusted window, the extension connects to Fliwright Server or
+starts the installed copy. Studio and the extension share one installation
+under `~/.fliwright/runtime/current` and can use an existing global npm CLI.
+If prompted, choose **Install from Folder…** and select a trusted, extracted
+`FliwrightServer` directory. Use **Install from npm** when a compatible
+`@fliwright/cli` (0.1.2 or later) is published. Both options start the server
+after installation. Run **Fliwright: Set Up Fliwright Server** to retry.
+
+Startup checks the running release and revision against the installed Server
+and the version required by the client. Use **Fliwright: Check Server Version**
+in the Command Palette or **Check Server Version…** in Studio’s app menu.
+When the local versions are compatible, a manual release check also queries
+the configured npm registry. Development builds skip the registry check.
+
+Choose **Upgrade from Folder…** and select the extracted `FliwrightServer`
+directory, or choose **Upgrade from npm** if the required release is available.
+The installer checks the version and protocol before switching installations.
+If a newer build is already installed, finish tasks and release retained
+sessions, then check again to switch the running Server. You can defer the
+upgrade and keep using the features supported by the running version.
+
+For development, run `pnpm --filter @fliwright/cli... build` in the repository.
+The extension development host and Studio Debug prefer that checkout and
+share `~/.fliwright/server/development`. To use the same mode with packaged
+clients or the CLI, launch them with `FLIWRIGHT_SERVER_CLI` set to the absolute
+path of `packages/fliwright-cli/dist/index.js`. An explicit `FLIWRIGHT_SERVER_DIR`
+overrides either socket directory. Run `pnpm server:package` to build
+`build/FliwrightServer.zip` separately from the app and VSIX.
+
+CLI and Studio can use the same project session. When several apps are connected, choose the
 intended device and app. Disconnecting the editor detaches its client and
 leaves the shared session available. Closing that session from the CLI
 affects other clients too.
@@ -184,7 +212,16 @@ missing plans or build details remain release blockers.
 The Run Viewer toolbar also has a **Generate Report** button. It uses the
 displayed run (including when viewing a retry), so only the save location is
 requested. The report covers the entire run, and generation is disabled while
-the run is still running or a report is being generated.
+the run is still running or a report is being generated. The offline report uses
+Cloud’s pass-rate chart, result filters and expandable case details. The first
+failure opens automatically. Select a screenshot in the steps table or gallery
+to enlarge it. Print / PDF keeps the current filters and expanded details.
+
+For readable steps, use the `flow` fixture and group related actions and checks
+inside `await flow.step(title, async () => { ... })`. Describe what the user does
+and what should happen. Cloud and offline reports use the saved titles and show
+individual actions and assertions on expansion. Rerun edited tests to record new
+titles. Runs without named steps retain their recorded operations.
 
 ## Recording Tests
 

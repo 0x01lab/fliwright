@@ -1,7 +1,6 @@
-import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { connectServer, openProject } from '@fliwright/client';
+import { connectServer, openProject, serverEntry } from '@fliwright/client';
 
 interface Task {
   kind: string;
@@ -13,12 +12,12 @@ interface Task {
   controlEpoch: number;
   allowedActions: string[];
 }
-export async function showExploreTasks(extension: string, cwd?: string) {
+export async function showExploreTasks(cwd?: string) {
   if (!cwd || !vscode.workspace.isTrusted) {
     await vscode.window.showWarningMessage('Open a trusted Fliwright workspace to inspect Explore tasks.');
     return;
   }
-  const { client } = (await connectServer(join(extension, 'dist/local/dist/session/server.js')))!;
+  const { client } = (await connectServer(serverEntry()))!;
   try {
     const projectHandle = await openProject(client, cwd, 'blackbox', ['observe'], 'List Explore tasks');
     const tasks: Task[] = [];

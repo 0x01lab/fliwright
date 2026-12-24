@@ -33,10 +33,12 @@ it('generates an offline report for a failed run without a timeline, using the c
   const picker = vi.spyOn(vscode.window, 'showQuickPick').mockImplementation(async items => (items as any[])[0]);
   vi.spyOn(vscode.window, 'showSaveDialog').mockResolvedValue(vscode.Uri.file(f.output));
   const open = vi.spyOn(vscode.env, 'openExternal');
+  const info = vi.spyOn(vscode.window, 'showInformationMessage');
   const result = await new TestReportService().generateForTest(f.root, f.node);
   expect(result).toMatchObject({ runId: 'failed-run', output: f.output, partial: true, releaseReady: false });
   expect(picker.mock.calls[0]?.[1]).toMatchObject({ placeHolder: expect.stringContaining('all tests') });
   expect(await readFile(f.output, 'utf8')).toContain('Expected checkout');
+  expect(info).toHaveBeenCalledWith('Test report generated with incomplete evidence.');
   expect(open).toHaveBeenCalledWith(expect.objectContaining({ fsPath: f.output }));
 });
 
@@ -47,7 +49,14 @@ it.each(['', 'tests/task/attempts/attempt-0'])('generates the exact viewed run f
   const result = await new TestReportService().generateForRun(f.root, vscode.Uri.file(join(f.runDir, subdirectory)));
   expect(result).toMatchObject({ runId: 'failed-run', output: f.output, releaseReady: false });
   expect(picker).not.toHaveBeenCalled();
-  expect(await readFile(f.output, 'utf8')).toContain('Expected checkout');
+  const html = await readFile(f.output, 'utf8');
+  expect(html).toContain('Expected checkout');
+  expect(html).toContain('class="report-sheet" aria-label="自动化测试报告"');
+  expect(html).toContain('class="report-chart"');
+  expect(html).toContain('<strong>0%</strong>');
+  expect(html).toContain('<span class="report-case-title">checkout</span>');
+  expect(html).toContain('<span class="report-context">suite</span>');
+  expect(html).not.toContain('未关联 GitLab Item 的测试');
 });
 
 it('does not substitute workspace history when the viewed run has no canonical manifest', async () => {
@@ -123,6 +132,8 @@ it.each([false, true])('reuses the selected run snapshot and keeps unexecuted pl
   expect(result?.blockers).toContainEqual(expect.stringContaining('refund'));
   const html = await readFile(f.output, 'utf8');
   if (withReview) expect(html).toContain('Checkout App');
+  expect(html).toContain('class="report-sheet"');
+  expect(html).toContain('<dt>用例总数</dt><dd>2</dd>');
   expect(html).toContain('Checkout acceptance');
   expect(await readFile(join(f.runDir, 'test-plan.json'), 'utf8')).toBe(JSON.stringify(plan));
 });

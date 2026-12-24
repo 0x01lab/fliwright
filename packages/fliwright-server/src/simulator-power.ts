@@ -10,7 +10,8 @@ import { RpcError } from '@fliwright/protocol';
 import type { RunTool, Simulator } from './simulator-removal.js';
 import type { SimulatorScan } from './simulators.js';
 
-export type LaunchEmulator = (name: string) => Promise<ChildProcess | void>;
+export type EmulatorDisplay = 'windowed' | 'embedded';
+export type LaunchEmulator = (name: string, display?: EmulatorDisplay) => Promise<ChildProcess | void>;
 type Scan = () => Promise<SimulatorScan>;
 
 function androidTool(name: 'adb' | 'emulator') {
@@ -20,15 +21,19 @@ function androidTool(name: 'adb' | 'emulator') {
   return existsSync(path) ? path : name;
 }
 
-export function emulatorArguments(name: string, platform = process.platform, arch = process.arch) {
+export function emulatorArguments(name: string, platform = process.platform, arch = process.arch, display: EmulatorDisplay = 'windowed') {
   const args = ['-avd', name];
   // On Apple Silicon automatic selection can use Lavapipe even with a Metal GPU.
-  if (platform === 'darwin' && arch === 'arm64') args.push('-gpu', 'host', '-grpc-use-token');
+  const appleSilicon = platform === 'darwin' && arch === 'arm64';
+  if (appleSilicon) args.push('-gpu', 'host');
+  if (appleSilicon || display === 'embedded') args.push('-grpc-use-token');
+  if (display === 'embedded') args.push('-no-window');
   return args;
 }
 
-export const launchEmulator: LaunchEmulator = async name => {
-  const child = spawn(androidTool('emulator'), emulatorArguments(name), { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+export const launchEmulator: LaunchEmulator = async (name, display) => {
+  const child = spawn(androidTool('emulator'), emulatorArguments(name, process.platform, process.arch, display),
+    { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
   await once(child, 'spawn');
   child.unref();
   // The emulator outlives the boot operation and must not keep the server alive.

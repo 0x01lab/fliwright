@@ -98,6 +98,10 @@ struct ResourceWorkspace: View {
                     }
                 }
             }.fixedSize()
+            if resource == .tests {
+                Button("Virtual Users", systemImage: Resource.users.icon) { runtime.shell.resource = .users }
+                    .help("Group test cases by virtual user")
+            }
             Menu("New with Agent", systemImage: "plus") {
                 ForEach(kinds, id: \.self) { kind in
                     Button("New in \(kind.title)…") { agentRequest = AgentRequest(kind: kind) }

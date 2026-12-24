@@ -317,7 +317,7 @@ Refresh the installed contract with `fliwright schema run --json`. That command 
 - [doctor](./command-doctor.md) — Check local tooling, configuration and the Flutter automation connection.
 - [app interact](./command-app.interact.md) — Perform one tap, text entry, navigation, wait, drag or extended action.
 - [scenario list](./command-scenario.list.md) — List named scenarios declared in project configuration.
-- [artifacts report](./command-artifacts.report.md) — Generate an offline App release test review report grouped by GitLab Item.
+- [artifacts report](./command-artifacts.report.md) — Generate an offline HTML test report with optional GitLab release review.
 - [artifacts failures](./command-artifacts.failures.md) — Extract saved assertion failures and runner errors from a run.
 - [artifacts export](./command-artifacts.export.md) — Export a saved run and its referenced evidence to a directory.
 - [Command index](./index.md)

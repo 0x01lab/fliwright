@@ -22,12 +22,24 @@ struct WindowRegistration: NSViewRepresentable {
 struct WelcomeView: View {
     let projects: ProjectWindows
     let delegate: StudioDelegate
+    var startServer: @MainActor () async throws -> (running: ServerBuild, installed: ServerBuild?, development: Bool)? = {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return nil }
+        let connection = ServerConnection()
+        defer { connection.close() }
+        try await connection.start(simulatorsOnly: true, versionOnly: true)
+        guard let running = connection.runningBuild else { return nil }
+        let runtime = try ServerRuntime.current()
+        return (running, runtime.installedBuild, runtime.development)
+    }
     var findNode: @Sendable () throws -> URL = { try NodeRuntime.resolve() }
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) private var scheme
     @State private var selection: UUID?
     @State private var nodeIssue: String?
-    @State private var checkID = 0
+    @State private var serverIssue: String?
+    @State private var missingServer = false
+    @State private var serverReady = false
+    @State private var update: ServerUpdate?
     @State private var checking = false
 
     private var accent: Color {
@@ -48,20 +60,107 @@ struct WelcomeView: View {
                     .padding(.horizontal, 32).padding(.vertical, 10)
             }
             if let nodeIssue { nodeNotice(nodeIssue) }
+            else if serverIssue != nil || checking { serverNotice }
         }
         .frame(width: 700, height: 440)
         .background(Color(nsColor: .textBackgroundColor).ignoresSafeArea())
-        .task(id: checkID) {
-            checking = true
-            let result = await Task.detached(operation: findNode).result
-            guard !Task.isCancelled else { return }
-            checking = false
-            switch result {
-            case .success: nodeIssue = nil
-            case .failure(let error): nodeIssue = (error as? NodeRuntime.Unavailable)?.title ?? error.localizedDescription
+        .task(id: projects.serverCheckID) {
+            await checkServer()
+        }
+        .background(WindowRegistration { window in
+            projects.start(window, launch: openWindow, delegate: delegate)
+            if serverReady { projects.restoreAfterServerStart() }
+        })
+    }
+
+    private func checkServer() async {
+        checking = true
+        serverIssue = nil
+        missingServer = false
+        update = nil
+        serverReady = false
+        defer { checking = false }
+        do {
+            _ = try await Task.detached(operation: findNode).value
+            nodeIssue = nil
+            try Task.checkCancellation()
+            let builds = try await startServer()
+            try Task.checkCancellation()
+            if let (running, installed, development) = builds {
+                update = ServerUpdate.check(running: running, installed: installed, development: development)
+                var status = "Fliwright Server \(running.label) is running."
+                if update == nil, !development, projects.registryCheckID == projects.serverCheckID {
+                    serverIssue = "Checking npm for newer releases…"
+                    let latest = await Task.detached { ServerRuntime.latestVersion() }.value
+                    try Task.checkCancellation()
+                    if latest == nil { status += " Could not check npm for newer releases." }
+                    update = ServerUpdate.check(running: running, installed: installed, development: false, latest: latest)
+                }
+                if let update {
+                    serverIssue = update.message
+                    return
+                }
+                if projects.serverCheckID > 0 { serverIssue = status }
+            }
+            serverReady = true
+            projects.restoreAfterServerStart()
+        } catch is CancellationError {
+            return
+        } catch let error as NodeRuntime.Unavailable {
+            nodeIssue = error.title
+        } catch is ServerRuntime.Missing {
+            missingServer = true
+            serverIssue = "Install Fliwright Server to share sessions with VS Code."
+        } catch {
+            serverIssue = error.localizedDescription
+        }
+    }
+
+    private var serverNotice: some View {
+        HStack(spacing: 12) {
+            if checking { ProgressView().controlSize(.small) }
+            Text(serverIssue ?? "Checking Fliwright Server…").font(.callout).lineLimit(3)
+                .help(serverIssue ?? "Checking Fliwright Server…")
+            Spacer()
+            if (missingServer || update?.action == .upgrade) && !checking {
+                Menu(missingServer ? "Install Server" : "Upgrade Server") {
+                    Button("From Folder…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.message = "Select an extracted FliwrightServer folder for \(ServerBuild.required.label) or later from a trusted release."
+                        panel.prompt = missingServer ? "Install and Start" : "Upgrade and Start"
+                        if panel.runModal() == .OK, let url = panel.url { install(from: url) }
+                    }
+                    Button("From npm (@fliwright/cli)") { install(from: nil) }
+                }.fixedSize()
+            }
+            if update != nil && !checking {
+                Button("Later") {
+                    update = nil
+                    serverIssue = nil
+                    serverReady = true
+                    projects.restoreAfterServerStart()
+                }
+            }
+            if !checking { Button("Check again") { projects.serverCheckID += 1 } }
+        }
+        .padding(.horizontal, 28).padding(.vertical, 16)
+        .background(.primary.opacity(0.035))
+    }
+
+    private func install(from folder: URL?) {
+        checking = true
+        serverIssue = "Installing Fliwright Server…"
+        Task {
+            do {
+                try await Task.detached { try ServerRuntime.install(from: folder) }.value
+                projects.serverCheckID += 1
+            } catch {
+                checking = false
+                serverIssue = error.localizedDescription
             }
         }
-        .background(WindowRegistration { window in projects.start(window, launch: openWindow, delegate: delegate) })
     }
 
     private var logo: Image {
@@ -130,7 +229,7 @@ struct WelcomeView: View {
                     }
                 }.tint(accent)
             }
-            Button(checking ? "Checking…" : "Check again") { checkID += 1 }
+            Button(checking ? "Checking…" : "Check again") { projects.serverCheckID += 1 }
                 .disabled(checking).accessibilityIdentifier("welcome.retry")
         }
         .padding(.horizontal, 28).padding(.vertical, 18)

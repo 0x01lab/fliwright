@@ -4,7 +4,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 export const protocolVersion = 1;
 // Increase for Server upgrades, including changes within one package version.
 // This number orders compatible builds. It never partitions the socket namespace.
-export const serverRevision = 11;
+export const serverRevision = 18;
 export const maxFrameBytes = 4 * 1024 * 1024;
 export const maxPending = 64;
 export const maxQueuedBytes = 2 * maxFrameBytes;
@@ -148,7 +148,7 @@ export const inputs = {
   'task.snapshot': z.object({ ...task, ...observation, runId: id.optional() }).strict(),
   'task.subscribe': z.object({ ...task, ...observation, afterSeq: count.optional() }).strict(),
   'task.unsubscribe': z.object({ ...project, subscriptionId: id }).strict(),
-  'tests.catalog': z.union([z.object({ ...project, pattern: id }).strict(),z.object({...project, patterns:z.array(id).min(1)}).strict(),
+  'tests.catalog': z.union([z.object({ ...project, pattern: id }).strict(),z.object({...project, patterns:z.array(id)}).strict(),
     z.object({...project,selection:z.object({testPattern:id.optional(),testName:id.optional()}).strict()}).strict()]),
   'recording.finish': control,
   'recording.update': z.object({ ...project, ...operation, recordingId: id, revision: id, patch: z.object({

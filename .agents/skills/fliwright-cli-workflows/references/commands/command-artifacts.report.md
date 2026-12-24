@@ -7,11 +7,11 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright artifacts report
 
-Generate an offline App release test review report grouped by GitLab Item.
+Generate an offline HTML test report with optional GitLab release review.
 
 ## When to use
 
-Use for human release review and a CI test-qualification gate.
+Inspect a saved run, review release evidence or enforce a CI test-qualification gate.
 
 ## Preconditions and behavior
 
@@ -23,8 +23,9 @@ Use for human release review and a CI test-qualification gate.
 - With plan, optional release JSON supplies confirmed additional fields for the auto-created review. It requires plan; with review, put fields in that file instead. Saved run metadata takes precedence for display and conflicting values remain release blockers.
 - Review release fields, or the entire release object, may be omitted when unknown. The command still displays Item links, every planned case and real execution evidence; absent metadata displays as not provided and blocks qualification. Provided fields must be nonempty strings. Canonical report.json metadata is reused; conflicts with review metadata block qualification and the saved run identity is displayed. No version/build/commit is inferred from the current checkout.
 - The checklist declares the complete intended release scope. A case must match exactly one saved result by name and file. Pending, partially covered or blocked cases, missing/ambiguous results, unlinked, failed, skipped or interrupted tests block qualification. Unresolved openQuestions, missing/uncovered acceptance criteria and Items without cases also block qualification. Empty runs, incomplete or disabled evidence, expected-failure acceptance cases, runner errors, inconsistent summaries and mismatched runIds also block qualification. Retry history is retained; a final successful retry can qualify when all evidence is complete.
-- Optional review.device contains verified historical device fields: id, name, model, platform (ios/android), kind (physical/simulator), osVersion. A saved report.json device snapshot takes precedence as a whole and is retained in auto-created review files. The overview metadata grid displays only the device model, with unrecorded models marked explicitly; there is no separate device section. Device metadata is informational and does not alter release qualification.
-- The report presents release identity, device model in the overview, qualification blockers, GitLab Item title links, acceptance criteria, case descriptions, expected and actual test outcomes, and expandable execution evidence. Search, filters and screenshot enlargement work offline. Printing includes all cases regardless of screen filters.
+- Optional review.device contains verified historical device fields: id, name, model, platform (ios/android), kind (physical/simulator), osVersion. A saved report.json device snapshot takes precedence as a whole and is retained in auto-created review files. Only the device model appears in the report. The release details mark missing models as unrecorded. Device metadata is informational and does not alter release qualification.
+- Group related actions and checks in flow.step(title, body) to describe a business step. Cloud and offline reports show the recorded titles with expandable details. Runs without named steps show recorded operations. Rerun the test after changing titles.
+- The report uses the Cloud report layout with a pass-rate chart, result filters, expandable cases, execution steps and screenshot previews. The first failure opens automatically. Search and screenshot previews work offline. Printing and PDF export preserve the current filters and expanded details. With a plan or review, the report also includes release identity, qualification blockers, GitLab Item links, acceptance criteria, case descriptions and expected results.
 - The report shows pending scripts, partial coverage, blockers and awaiting-execution states instead of an unbound label. Partial/blocked cases show their recorded reason and matching supporting test evidence; passing subsets cannot qualify the whole case. Without review or plan the report cannot qualify and has no Item/case mapping. The report links to each GitLab Item without embedding its description, comments or original-text quotations, including in search attributes. Full source snapshots remain in the plan for audit validation; report generation does not refresh GitLab. The reviewer must confirm requirement coverage, freshness, the tested binary and commit. Qualifying tests does not record human approval or publish an App.
 - requireQualified=true writes the report first, then exits 1 with RELEASE_NOT_QUALIFIED and data when tests do not qualify. Without it, successful report generation exits 0 even when releaseReady=false. Use this gate as a prerequisite to the release job.
 - Missing evidence requires allowPartial=true and remains prominently marked. A partial report never qualifies. No app connection or AI provider is used.

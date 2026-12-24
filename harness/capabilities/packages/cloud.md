@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "b1b5a87365696e9baaaa3bb0b0ba7e99562a8c5f4ba2645e37c0fa227475738f"
+source_fingerprint: "813edb6fb02b8379a12169071f85c54d62c43efc729d348d75e6cae9ae3ed135"
 generated: true
 ---
 
@@ -48,6 +48,9 @@ Own centralized scheduling, device policy management, report storage and browser
 - `initializeCloud`
 - `loadServerConfig`
 - `PlanReport`
+- `ReleasePages`
+- `ReleasePagesConfig`
+- `ReleasePublication`
 - `ReportStore`
 - `ReportView`
 - `Role`
@@ -61,6 +64,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/GitLabPlanImport.ts`
 - `packages/fliwright-cloud/src/PlanScope.ts`
 - `packages/fliwright-cloud/src/ProjectSecureFiles.ts`
+- `packages/fliwright-cloud/src/ReleasePages.ts`
 - `packages/fliwright-cloud/src/ReportStore.ts`
 - `packages/fliwright-cloud/src/TestPlanStore.ts`
 - `packages/fliwright-cloud/src/WorkerDiagnosticsStore.ts`

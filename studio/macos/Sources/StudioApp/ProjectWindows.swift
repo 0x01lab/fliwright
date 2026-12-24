@@ -11,12 +11,18 @@ import SwiftUI
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let projects, !projects.instances.isEmpty || !projects.closing.isEmpty else { return .terminateNow }
+        guard let projects, !projects.instances.isEmpty || !projects.closing.isEmpty || ServerConnection.lastServer != nil else {
+            return .terminateNow
+        }
+        guard !projects.quitting else { return .terminateLater }
         projects.quitting = true
         Task {
-            for runtime in projects.instances.values { await runtime.finish() }
-            for task in projects.closing.values { await task.value }
-            sender.reply(toApplicationShouldTerminate: true)
+            let confirmed = await ServerQuit().run(ServerConnection.lastServer) {
+                for runtime in projects.instances.values { await runtime.finish() }
+                for task in projects.closing.values { await task.value }
+            }
+            if !confirmed { projects.quitting = false }
+            sender.reply(toApplicationShouldTerminate: confirmed)
         }
         return .terminateLater
     }
@@ -33,6 +39,8 @@ import SwiftUI
     var quitting = false
     var warning: String?
 
+    private var restored = false
+
     func start(_ window: NSWindow, launch: OpenWindowAction, delegate: StudioDelegate) {
         welcome = window
         window.isRestorable = false
@@ -44,6 +52,11 @@ import SwiftUI
             library = previous
             library.refresh()
         }
+    }
+
+    func restoreAfterServerStart() {
+        guard launch != nil, !restored, !quitting else { return }
+        restored = true
         var missing = [String]()
         for entry in library.restoring.reversed() {
             do {
@@ -60,6 +73,15 @@ import SwiftUI
             warning = message
             instances.values.first?.notice = message
         }
+    }
+
+    var serverCheckID = 0
+    private(set) var registryCheckID: Int?
+
+    func checkServerVersion() {
+        serverCheckID += 1
+        registryCheckID = serverCheckID
+        showWelcome()
     }
 
     func showWelcome() {

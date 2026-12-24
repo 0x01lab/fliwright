@@ -12,13 +12,11 @@ async function run() {
     assert.ok(installedPath && !installedPath.startsWith('..') && !path.isAbsolute(installedPath),
       `Extension should load from the installed VSIX, got ${extension.extensionPath}`);
     assert.equal(extension.packageJSON.version, process.env.FLIWRIGHT_TEST_VSIX_VERSION);
-    for (const obsolete of ['dist/catalog-worker.mjs', 'dist/testing/catalog-worker.js', 'dist/runner/VitestRunner.js']) {
+    for (const obsolete of ['dist/local', 'dist/catalog-worker.mjs', 'dist/testing/catalog-worker.js', 'dist/runner/VitestRunner.js']) {
       assert.ok(!fs.existsSync(path.join(extension.extensionPath,obsolete)), 'Obsolete execution entry in VSIX: '+obsolete);
     }
     for (const resource of [
       'dist/extension.js',
-      'dist/local/dist/session/server.js',
-      'dist/local/dist/session/worker.js',
       'dist/webview/recordingCanvas.js',
       'dist/webview/recordingCanvas.css',
       'dist/webview/tailwind.css',
@@ -31,6 +29,9 @@ async function run() {
     }
   }
   await extension.activate();
+  const descriptor = path.join(process.env.FLIWRIGHT_SERVER_DIR, 'instance.json');
+  for (let i = 0; i < 100 && !fs.existsSync(descriptor); i++) await new Promise(resolve => setTimeout(resolve,100));
+  assert.ok(fs.existsSync(descriptor), 'Activation should start the external Server without a project operation');
   if (process.env.FLIWRIGHT_TEST_PROFILE) return require('./live.cjs').run(extension);
 
   // Exercise the packaged collector using the real extension host's executable.
@@ -53,6 +54,8 @@ async function run() {
 
   const commands = await vscode.commands.getCommands(true);
   for (const command of [
+    'fliwright.setupServer',
+    'fliwright.checkServerVersion',
     'fliwright.connect',
     'fliwright.runCurrentTest',
     'fliwright.openTestSource',
@@ -70,6 +73,7 @@ async function run() {
   ]) {
     assert.ok(commands.includes(command), `${command} should be registered`);
   }
+  await vscode.commands.executeCommand('fliwright.checkServerVersion');
   await vscode.commands.executeCommand('fliwright.toggleActiveMockRules');
   await vscode.commands.executeCommand('fliwright.toggleActiveMockRules');
   await vscode.commands.executeCommand('fliwright.supportSettings.focus');

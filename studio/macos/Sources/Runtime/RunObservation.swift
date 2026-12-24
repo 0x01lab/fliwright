@@ -12,16 +12,13 @@ final class RunObservation {
     private(set) var app: ServerConnection.SharedApp?
     @ObservationIgnored private var appPoll: Task<Void, Never>?
     private(set) var runs: [ObservedRun] = []
-    private(set) var result: ObservedRun?
     var activeRuns: [ObservedRun] { runs.filter(\.active) }
-    var current: ObservedRun? { runs.first(where: \.active) ?? result }
     private(set) var issue: String?
     @ObservationIgnored private weak var connection: ServerConnection?
     @ObservationIgnored private var poll: Task<Void, Never>?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var subscriptions: [String: ServerConnection.RunSubscription] = [:]
     @ObservationIgnored private var dirty = Set<String>()
-    @ObservationIgnored private var listed = false
     @ObservationIgnored private var discover = false
     @ObservationIgnored private var pending = false
     @ObservationIgnored private var generation = UUID()
@@ -71,9 +68,7 @@ final class RunObservation {
         work = nil
         subscriptions = [:]
         dirty = []
-        listed = false
         runs = []
-        result = nil
         issue = nil
         pending = false
         discover = false
@@ -115,20 +110,8 @@ final class RunObservation {
         }
     }
 
-    // Opening a project never selects an old report. Keep the last result seen here.
     func update(_ rows: [ObservedRun]) {
-        if runs == rows {
-            listed = true
-            return
-        }
-        if listed {
-            let previous = Dictionary(uniqueKeysWithValues: runs.map { ($0.id, $0.active) })
-            if let finished = rows.first(where: { !$0.active && previous[$0.id] != false }) {
-                result = finished
-            }
-        }
-        listed = true
-        runs = rows
+        if runs != rows { runs = rows }
     }
 
     private func reconcile(_ host: ServerConnection, list: Bool) async throws {

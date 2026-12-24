@@ -21,7 +21,7 @@ final class AppRunTests: XCTestCase {
             return try XCTUnwrap(matches.count == 1 ? matches.first : nil)
         }
         let window = NSWindow(contentViewController: NSHostingController(rootView:
-            ProjectWindow(shell: runtime.shell, runtime: runtime, openProject: {})))
+            ProjectWindow(shell: runtime.shell, runtime: runtime)))
         window.setContentSize(NSSize(width: 1100, height: 680))
         window.toolbarStyle = .unified
         window.title = "Studio • App Views"

@@ -19,6 +19,17 @@ import { param, query } from '../request.js';
 export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
   const { store, secureFiles } = ctx;
 
+  app.get('/api/projects/:id/release-pages', req => {
+    ctx.admin(req);
+    const project = store.project(param(req, 'id'));
+    const target = ctx.plans.releases.binding(project.id);
+    if (!target) return { configured: false };
+    return { pages: target.pages, repository: target.repository, configured: (process.env[target.tokenEnv]?.length ?? 0) >= 16 };
+  });
+  app.post('/api/projects/:id/release-pages/check', req => {
+    ctx.admin(req);
+    return ctx.plans.releases.check(store.project(param(req, 'id')).id);
+  });
   app.get('/api/projects', (req) => {
     ctx.team(req);
     return store.projects().map(safeProject);

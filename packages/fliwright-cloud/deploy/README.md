@@ -133,3 +133,28 @@ node /PATH/fliwright-cloud health /PRIVATE/PATH/server.json
 升级时先停止 Worker 和 Server，对 SQLite 和报告做一致备份，保留原私有配置。
 使用新的部署目录替换代码路径，启动 Server 并检查 health，再按需恢复 Worker。
 不要把配置、数据库、报告或 spool 放在版本发布目录内。
+
+## GitLab Pages
+
+每个启用发版报告的 Cloud 项目绑定一个独立的 GitLab.com 私有项目。在默认分支根目录部署 [报告仓库模板](gitlab-pages/README.md)。报告仓库需要受保护变量 `CLOUD_PROJECT_ID`，在 Cloud 的「项目设置 → 发版报告」可以查看对应 ID。请使用项目专用的 GitLab Project Access Token，角色为 Maintainer，具备 `api` 和 `read_api` 权限，用于核验项目变量、写入包、启动流水线和读取受限 Pages。通过服务器的密钥管理服务注入令牌，配置文件中只填写环境变量名。
+
+在 Cloud 服务端配置文件中添加以下字段并重启。示例中的 `app`、仓库数字 ID 和独立域名应替换为实际值。站点地址应与 GitLab Pages API 返回的 HTTPS 地址一致。
+
+```json
+{
+  "releasePages": {
+    "app": {
+      "repository": 123456,
+      "pages": "https://app-reports-example.gitlab.io",
+      "tokenEnv": "APP_REPORT_PAGES_TOKEN"
+    }
+  }
+}
+```
+
+1. 管理员在「项目设置 → 发版报告」选择「测试连接」。此操作读取 GitLab 项目、受保护变量和 Pages 配置，不写入报告。
+2. 在测试计划最新修订的最新轮次中，完成所有测试，包括选测项。确认页面上的计划名称、用例名称、配置名称、构建及提交信息适合报告仓库成员查看。
+3. 选择「发版报告」，填写版本并确认最终构建和其他发版要求，再选择「创建并发布发版报告」。同一项目下的版本唯一。若验证结果发生变化，需要重新确认。只有管理员通过浏览器才能发版。未绑定项目继续使用 Cloud 内部快照。
+4. 报告详情显示发布状态。更新任务保存在 SQLite，重启后可继续。GitLab 成功部署并通过版本和页面检查后可复制链接。若失败，修正配置后在原报告重试。重试不会覆盖其他版本。每个报告仓库只配置一个 Cloud 发布端。
+
+归档仅包含正式报告。每次发布重新生成含历史版本的完整站点，保留最新的 `release-site` 包。原始回放、截图、内部备注和重试历史留在 Cloud。清除 Cloud 项目不会删除 GitLab 已归档的内容。

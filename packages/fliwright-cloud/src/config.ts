@@ -13,6 +13,19 @@ const secret = z
       throw new Error('Configured secret must contain at least 16 characters');
     return actual;
   });
+export const releasePagesSchema = z.record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/), z.object({
+  repository: z.number().int().positive().safe(),
+  pages: z.string().regex(/^https:\/\/[a-z0-9-]+\.gitlab\.io(?:\/[A-Za-z0-9_-]+)*$/),
+  tokenEnv: z.string().regex(/^[A-Z_][A-Z0-9_]*$/),
+}).strict()).superRefine((bindings, context) => {
+  const entries = Object.values(bindings);
+  for (const key of ['repository', 'pages', 'tokenEnv'] as const) {
+    if (new Set(entries.map(entry => entry[key])).size !== entries.length)
+      context.addIssue({ code: 'custom', message: `Each Cloud project requires its own ${key}` });
+  }
+});
+export type ReleasePagesConfig = z.infer<typeof releasePagesSchema>;
+
 export const serverConfigSchema = z
   .object({
     dataRoot: z.string().min(1),
@@ -36,6 +49,7 @@ export const serverConfigSchema = z
       }),
     ).default([]),
     targets: z.array(targetSchema).default([]),
+    releasePages: releasePagesSchema.optional(),
     repositoryHosts: z.array(z.string().min(1).max(253)).default([]),
     workers: z.array(workerSchema).default([]),
     retentionDays: z.number().int().min(1).max(365).default(30),

@@ -4,13 +4,14 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { RpcError, serverRevision, type Permission } from '@fliwright/protocol';
+import { RpcError, protocolVersion, type Permission } from '@fliwright/protocol';
+import { compareBuilds, developmentDirectory, installedBuild, isDevelopmentServer } from './runtime.js';
 import { LocalClient } from './transport.js';
 export { LocalClient, RpcError };
 
 const globalDirectory = () => join(homedir(), '.fliwright', 'server', 'default');
 export function serverDirectory() {
-  return resolve(process.env.FLIWRIGHT_SERVER_DIR || globalDirectory());
+  return resolve(process.env.FLIWRIGHT_SERVER_DIR || (isDevelopmentServer() ? developmentDirectory() : globalDirectory()));
 }
 
 async function privateRoot(directory: string, create: boolean) {
@@ -103,8 +104,20 @@ function newer(remote: string, local: string) {
 
 async function upgradePending({ hello }: Connection, entry: string) {
   const revision = hello.serverRevision ?? 0;
-  if (revision >= serverRevision) return false;
-  return !newer(hello.serverVersion, await release(entry));
+  try {
+    const version = await release(entry);
+    if (newer(hello.serverVersion, version)) return false;
+    const local = await installedBuild(entry);
+    // The extension may target a later revision than the installed CLI. Repeatedly
+    // relaunching that same old CLI would never complete an upgrade.
+    if (!local) return false;
+    return local.protocol === protocolVersion && local.version === version && revision <= local.revision &&
+      compareBuilds(local, { version: hello.serverVersion, revision, protocol: hello.protocolVersion }) > 0;
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw error;
+  }
 }
 
 async function waitForExit({ root, hello }: Connection) {
@@ -172,6 +185,10 @@ async function connect(entry: string, directory: string, start: boolean, method?
       continue;
     }
     if (!child) {
+      await access(entry).catch(error => {
+        if (error.code === 'ENOENT') throw new RpcError('SERVER_NOT_INSTALLED');
+        throw error;
+      });
       // Bound retries if a live owner is unreachable or a mismatched entry
       // repeatedly exits without publishing a compatible instance.
       if (++launches > 2) throw new RpcError('SERVER_START_BUSY');
@@ -213,11 +230,13 @@ export async function restartServer(entry: string, directory = serverDirectory()
     const { client, hello } = current;
     try {
       const version = await release(entry);
-      if ((hello.serverRevision ?? 0) > serverRevision || newer(hello.serverVersion, version)) throw new RpcError('SERVER_DOWNGRADE');
-      const sameRuntime = hello.serverRevision === serverRevision && hello.serverVersion === version
+      const local = await installedBuild(entry);
+      if (!local || local.protocol !== protocolVersion || local.version !== version ||
+          (hello.serverRevision ?? 0) > local.revision || newer(hello.serverVersion, version)) throw new RpcError('SERVER_DOWNGRADE');
+      const sameRuntime = hello.serverRevision === local.revision && hello.serverVersion === version
         && current.root === await realpath(directory).catch(() => undefined);
       const params = { instanceId: hello.instanceId, operationId: randomUUID() };
-      if (sameRuntime) await client.call('server.restart', { ...params, serverRevision });
+      if (sameRuntime) await client.call('server.restart', { ...params, serverRevision: local.revision });
       else await client.call('server.stop', params);
     } finally { client.close(); }
     await waitForExit(current);
@@ -243,3 +262,4 @@ export async function openProject(client: LocalClient, path: string, mode: 'blac
 }
 
 export { activeRun, appSessions, readActivity, watchActivity, uniqueSession, type ProjectActivity, type SharedRun, type SharedSession } from './activity.js';
+export { compareBuilds, formatBuild, installedBuild, latestServerVersion, type ServerBuild, configureDevelopmentCLI, isDevelopmentServer, serverEntry, developmentDirectory, installServer } from './runtime.js';

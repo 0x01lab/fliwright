@@ -179,7 +179,12 @@ export class ConnectionHost {
           const plan = await collectRunSelection({cwd:this.options.cwd,...selection});
           return {files:[],runnable:plan.runnable,platform:plan.platform};
         }
-        return { files: await collectTestCases({ cwd: this.options.cwd, patterns, signal: context?.signal }) };
+        const { resolveProjectConfig } = await import('../config.js');
+        const config = await resolveProjectConfig(this.options.cwd);
+        const virtualUsers = Object.entries(config.users ?? {}).map(([id, { name, description, scenarios, avatar }]) =>
+          ({ id, name, description, scenarios, avatar }));
+        const files = await collectTestCases({ cwd: this.options.cwd, config, patterns, signal: context?.signal });
+        return { files, virtualUsers };
       }
       if (this.options.offline && command === 'proposal') {
         const { generateProposal } = await import('./shared/proposal.js');

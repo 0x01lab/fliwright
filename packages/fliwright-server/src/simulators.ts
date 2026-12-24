@@ -1,6 +1,6 @@
 import { LaunchLog } from './launch-log.js';
 import { RpcError, type Input } from '@fliwright/protocol';
-import { changePower, launchEmulator, powerAction, type LaunchEmulator } from './simulator-power.js';
+import { changePower, launchEmulator, powerAction, type EmulatorDisplay, type LaunchEmulator } from './simulator-power.js';
 import { removalAction, runTool, type Simulator, type RunTool } from './simulator-removal.js';
 
 export interface SimulatorScan { devices: Simulator[] }
@@ -49,14 +49,16 @@ export class SimulatorInventory {
     return { startedAt: boot?.time, ...(boot?.log.read(after) ?? { items: [], more: false }) };
   }
 
-  boot(input: Input<'simulators.boot'>) {
-    return this.mutate(input.operationId, ['boot', input.id],
+  boot(input: Input<'simulators.boot'>, display: EmulatorDisplay = 'windowed') {
+    const embedded = display === 'embedded' && input.id.startsWith('avd:');
+    return this.mutate(input.operationId, ['boot', input.id, embedded],
       async () => {
         const log = new LaunchLog(512 * 1024);
         this.boots.unshift({ id: input.id, time: Date.now(), log });
         this.boots.length = Math.min(this.boots.length, 32);
         try {
-          const result = await changePower('boot', input, this.scan, this.run, this.launch, log);
+          const launch = embedded ? (name: string) => this.launch(name, 'embedded') : this.launch;
+          const result = await changePower('boot', input, this.scan, this.run, launch, log);
           log.append('Device', 'Simulator online · ' + result.id);
           return result;
         } catch (error) {

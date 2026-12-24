@@ -1,7 +1,7 @@
 ---
 package: "fliwright-vscode"
 path: "packages/fliwright-vscode"
-source_fingerprint: "e95cb1ad59d7f2b19f76ec5ac0770f837df0dd23e67485dc064bcb68559c7175"
+source_fingerprint: "2fb73cc540f2a6fd6c7fd0ad4a3f59e5af6740bb462efb4a7f134483979b0b8a"
 generated: true
 ---
 
@@ -45,6 +45,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `fliwright.applyDefaultMocks`
 - `fliwright.applyMockRule`
 - `fliwright.applyWebSocketMockProfile`
+- `fliwright.checkServerVersion`
 - `fliwright.cleanFlowFile`
 - `fliwright.clearMockApiSearch`
 - `fliwright.clearWebSocketMockCalls`
@@ -107,6 +108,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `fliwright.runWorkspaceTests`
 - `fliwright.searchMockApis`
 - `fliwright.sendWebSocketMockPush`
+- `fliwright.setupServer`
 - `fliwright.showLastRun`
 - `fliwright.showLastTrace`
 - `fliwright.startRecording`
@@ -173,6 +175,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/session/ProjectJob.ts`
 - `packages/fliwright-vscode/src/session/Resources.ts`
 - `packages/fliwright-vscode/src/session/ServerSession.ts`
+- `packages/fliwright-vscode/src/session/ServerStartup.ts`
 - `packages/fliwright-vscode/src/session/SharedActivity.ts`
 - `packages/fliwright-vscode/src/session/VmServiceConnectionController.ts`
 - `packages/fliwright-vscode/src/session/VmServiceDiscovery.ts`

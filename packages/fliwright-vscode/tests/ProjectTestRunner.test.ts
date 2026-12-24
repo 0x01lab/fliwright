@@ -1,3 +1,4 @@
+import { serverEntry } from '@fliwright/client';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { __setConfiguration, Uri } from 'vscode';
 import { loadTestRunStrategy, platformRunStrategy } from '../src/config.js';
@@ -101,7 +102,7 @@ it('uses an online simulator for a portable test only when the editor has no app
   await expect(platformRunStrategy(root, undefined, undefined, signal)).resolves.toMatchObject({
     start: 'build-install', deviceId: 'ios-sim', finish: 'stop-app',
   });
-  expect(mocks.select).toHaveBeenCalledWith('devices.select', expect.anything(), expect.objectContaining({cwd:'/project',signal}), undefined);
+  expect(mocks.select).toHaveBeenCalledWith('devices.select', expect.anything(), expect.objectContaining({cwd:'/project',signal}), serverEntry());
 });
 
 it('routes a platform-specific editor run to an available device and honors explicit attach', async () => {
@@ -111,7 +112,7 @@ it('routes a platform-specific editor run to an available device and honors expl
   await expect(platformRunStrategy(root, 'android', undefined, signal)).resolves.toMatchObject({
     start: 'build-install', deviceId: 'emulator-5554', finish: 'stop-app',
   });
-  expect(mocks.select).toHaveBeenCalledWith('devices.select', expect.objectContaining({platform:'android'}), expect.objectContaining({cwd:'/project',signal}), undefined);
+  expect(mocks.select).toHaveBeenCalledWith('devices.select', expect.objectContaining({platform:'android'}), expect.objectContaining({cwd:'/project',signal}), serverEntry());
   __setConfiguration({ testAppStart: 'attach' });
   await expect(platformRunStrategy(root, 'ios', 'ws://attached/ws', signal)).resolves.toMatchObject({ start: 'attach' });
   expect(mocks.select).toHaveBeenCalledTimes(1);

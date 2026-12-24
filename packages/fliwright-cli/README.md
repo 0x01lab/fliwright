@@ -156,11 +156,11 @@ independently verify which binary was installed.
 
 The gate exits 0 only when `data.releaseReady` is true; otherwise it saves the
 report and exits 1 with blockers. A partial report never qualifies. The HTML
-needs no server and prints all cases even when the screen is filtered. It shows
-GitLab source snapshots and their read/update times; report generation does not
-refresh GitLab. Human reviewers must confirm requirement coverage, the tested
-build and commit, and approve release separately. Report generation does not
-publish the App.
+opens offline and uses the Cloud report layout. Printing and PDF export keep the
+current filters and expanded details. Plan-linked reports include GitLab Item
+links and acceptance criteria from the saved plan without refreshing GitLab.
+Human reviewers must confirm requirement coverage, the tested build and commit,
+and approve release separately. Report generation does not publish the App.
 
 ## Shared local server
 

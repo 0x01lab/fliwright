@@ -150,7 +150,7 @@ export class CloudStore {
       const version = Number(
         (this.db.prepare('PRAGMA user_version').get() as Row).user_version,
       );
-      if (version > 15) throw new Error('Unsupported cloud database version');
+      if (version > 16) throw new Error('Unsupported cloud database version');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS targets(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS workers(id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0, catalog_projects TEXT NOT NULL DEFAULT '[]');
@@ -262,6 +262,14 @@ export class CloudStore {
         UPDATE catalog_scans SET status='cancelled',error_summary='Push automation retired'
           WHERE status IN ('queued','running') AND json_type(data,'$.push')='object';
         PRAGMA user_version=15;
+      `);
+      if (version < 16) this.db.exec(`
+        CREATE TABLE IF NOT EXISTS release_publications(
+          report_id TEXT PRIMARY KEY REFERENCES test_plan_reports(id) ON DELETE CASCADE,
+          project_id TEXT NOT NULL, version TEXT NOT NULL, destination TEXT NOT NULL,
+          status TEXT NOT NULL, pipeline INTEGER, sequence TEXT, error TEXT, url TEXT,
+          UNIQUE(project_id,version));
+        PRAGMA user_version=16;
       `);
     });
     this.workerTimelines = new WorkerTimelineStore(this);

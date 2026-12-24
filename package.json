@@ -4,6 +4,7 @@
   "packageManager": "pnpm@11.5.3",
   "scripts": {
     "studio:dev": "node studio/scripts/dev.mjs",
+    "server:package": "bash studio/scripts/package-server.sh",
     "studio:package": "bash studio/scripts/package.sh",
     "cloud:init": "node packages/fliwright-cloud/fliwright-cloud init",
     "cloud:start": "node packages/fliwright-cloud/fliwright-cloud server",

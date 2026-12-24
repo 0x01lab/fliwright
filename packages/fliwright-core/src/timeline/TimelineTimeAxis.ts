@@ -108,13 +108,13 @@ export function timelineDurationMs(node: TimedTimelineNode): number | undefined 
 }
 
 /** Preserve hierarchy order, including orphaned nodes, without looping on corrupt parents. */
-export function orderedTimelineNodes(
-  nodes: TimedTimelineNode[],
-): Array<{ node: TimedTimelineNode; depth: number }> {
-  const result: Array<{ node: TimedTimelineNode; depth: number }> = [];
+export function orderedTimelineNodes<T extends Pick<TimelineNode, 'id' | 'parentId'>>(
+  nodes: T[],
+): Array<{ node: T; depth: number }> {
+  const result: Array<{ node: T; depth: number }> = [];
   const seen = new Set<string>();
   const ids = new Set(nodes.map((n) => n.id));
-  const visit = (node: TimedTimelineNode, depth: number) => {
+  const visit = (node: T, depth: number) => {
     if (seen.has(node.id)) return;
     seen.add(node.id);
     result.push({ node, depth });

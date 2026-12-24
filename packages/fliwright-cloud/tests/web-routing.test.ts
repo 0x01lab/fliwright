@@ -1041,6 +1041,20 @@ async function switchReportView(label: string) {
   await act(async () => tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })));
 }
 
+it('shows authored steps with expandable assertions and separate setup records', async () => {
+  seedReportAttempts();
+  reportAttempts[2].result.testOutcome = 'failed';
+  reportAttempts[2].timeline.nodes = [
+    { id: 'setup', kind: 'step', title: 'Scenario: fixture', status: 'passed', metadata: { lifecycle: 'scenario' } },
+    { id: 'step', kind: 'step', title: '完成订单后不能再次取消', status: 'failed' },
+    { id: 'check', parentId: 'step', kind: 'assertion', title: 'toBeVisible text=Cancel', status: 'failed', metadata: { negated: true } },
+  ];
+  await mount('/run-reports/bundle');
+  expect(document.querySelector('.report-step summary')?.textContent).toBe('完成订单后不能再次取消');
+  expect(document.querySelector('.report-step')?.textContent).toContain('not.toBeVisible text=Cancel');
+  expect(document.querySelector('.report-other')?.textContent).toContain('Scenario: fixture');
+});
+
 it('summarizes final outcomes once and retains filters when returning from an exact replay', async () => {
   seedReportAttempts();
   reportAttempts[2].result.testOutcome = 'failed';
@@ -2212,4 +2226,17 @@ it('integrates cross-project scan activity into one workspace status bar and fol
   expect(window.location.pathname).toBe('/projects/first/scans');
   expect(document.querySelector(bar)?.textContent).not.toContain('自动刷新');
   expect(document.querySelector(bar)?.textContent).toContain('仓库扫描 2');
+});
+
+it('asks for the version and explicit release sign-off on a Pages-bound project', async () => {
+  const plan = seedPlanRun();
+  activeCycle = { plan, cycle: { id: 'rc3', name: 'RC3', revision: 1, candidates: [] }, coverage: [], conclusion: 'passed',
+    release: { fingerprint: 'abc', canPublish: true, pages: 'https://reports.gitlab.io' },
+    counts: { total: 2, running: 0, failed: 0, passed: 2, pending: 0, blocked: 0, skipped: 0, interrupted: 0 },
+    items: plan.checks.map(check => ({ check, history: [], result: { status: 'passed' } })) };
+  await mount('/projects/first/plans/sprint');
+  await clickPlanAction('发版报告');
+  expect(document.querySelector('input[aria-label="发版版本"]')).toBeTruthy();
+  expect(document.querySelector('input[aria-label="确认满足发版要求"]')).toBeTruthy();
+  expect(document.querySelector<HTMLButtonElement>('button[aria-label="创建并发布发版报告"]')?.disabled).toBe(true);
 });

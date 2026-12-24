@@ -11,10 +11,8 @@ struct HostFailure: LocalizedError {
 @MainActor
 final class ServerConnection {
     private struct Envelope: Decodable {
-        struct Failure: Decodable { let message: String }
         let id: String?
         let method: String?
-        let error: Failure?
     }
 
     private typealias Object = [String: Any]
@@ -35,8 +33,11 @@ final class ServerConnection {
     private var projectPath = ""
     private var runtimeRoot: String?
     private var trusted = false
+    private(set) var runningBuild: ServerBuild?
     private(set) var supportsSimulatorPower = false
     private(set) var supportsSimulatorDeletion = false
+    private(set) var supportsLaunchFlavors = false
+    private var supportsVirtualUsers = false
     var appChanged: ((AppSnapshot) -> Void)?
     var mapChanged: (() -> Void)?
     private(set) var supportsLiveMap = false
@@ -120,18 +121,9 @@ final class ServerConnection {
     var disconnected: (() -> Void)?
 
     nonisolated static func tools() throws -> (node: URL, main: URL) {
-        let node = try NodeRuntime.resolve()
-        #if DEBUG
-        let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../..").standardizedFileURL
-        let main = ProcessInfo.processInfo.environment["STUDIO_SERVER_CLI"].map { URL(filePath: $0) }
-            ?? root.appending(path: "packages/fliwright-cli/dist/index.js")
-        #else
-        let main = Bundle.main.bundleURL.appending(path: "Contents/Resources/server/dist/index.js")
-        #endif
-        guard FileManager.default.fileExists(atPath: main.path) else {
-            throw HostFailure("Missing Fliwright Server. Rebuild or reinstall Studio.")
-        }
-        return (node, main)
+        let runtime = try ServerRuntime.current()
+        try runtime.requireInstall()
+        return (try NodeRuntime.resolve(), runtime.cli)
     }
 
     static func listSimulators(environment: [String: String], refresh: Bool) async throws -> DeviceInventory {
@@ -178,82 +170,136 @@ final class ServerConnection {
         return deletion
     }
 
-    func start(environment: [String: String] = [:], simulatorsOnly: Bool = false) async throws {
-        let tools = try await Task.detached { try Self.tools() }.value
-        try Task.checkCancellation()
-        let process = Process()
-        process.executableURL = tools.node
-        process.arguments = [tools.main.path, "server", "start", "--json"]
-        let output = Pipe()
-        process.standardOutput = output
-        var env = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
-        // Put the verified interpreter first for tools launched by the server.
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let paths = [tools.node.deletingLastPathComponent().path, env["PATH"] ?? "", "/opt/homebrew/bin", "/usr/local/bin",
-                     home.appending(path: ".local/bin").path, home.appending(path: "fvm/default/bin").path]
-        env["PATH"] = (paths + ["/usr/bin", "/bin"]).filter { !$0.isEmpty }.joined(separator: ":")
-        process.environment = env
+    func start(environment: [String: String] = [:], simulatorsOnly: Bool = false, versionOnly: Bool = false) async throws {
+        let env = ProcessInfo.processInfo.environment.merging(environment) { _, value in value }
+        runtimeRoot = env["FLIWRIGHT_RUNTIME_ROOT"]
+        let runtime = try ServerRuntime.current(environment: env)
+        let server: Instance
+        if !runtime.installed, let running = try runtime.runningInstance() {
+            server = running
+        } else {
+            try runtime.requireInstall()
+            server = try await launch(runtime, environment: env)
+        }
         do {
-            runtimeRoot = env["FLIWRIGHT_RUNTIME_ROOT"]
-            try process.run()
-            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-                DispatchQueue.global().async { process.waitUntilExit(); done.resume() }
-            }
-            let bytes = output.fileHandleForReading.readDataToEndOfFile()
-            guard let response = try? JSONSerialization.jsonObject(with: bytes) as? Object else {
-                throw HostFailure("Shared Server discovery failed.")
-            }
-            if let error = response["error"] as? Object, let code = error["code"] as? String {
-                let message = switch code {
-                case "PROTOCOL_MISMATCH": "Update Studio and the running Fliwright Server to compatible versions."
-                case "SERVER_CONFLICT": "Several Fliwright Servers are running. Finish active tasks and release unused sessions, then reconnect."
-                case "SERVER_BUSY": "Wait for active tasks and retained sessions to finish, then reconnect."
-                case "INVALID_SERVER_DIRECTORY": "Choose a private Server directory owned by this user with permissions 0700."
-                default: "Shared Server discovery failed."
-                }
-                throw HostFailure("\(message) (\(code))")
-            }
-            guard process.terminationStatus == 0,
-                  let status = response["data"] as? Object, let instance = status["instanceId"] as? String,
-                  let path = status["endpoint"] as? String
-            else { throw HostFailure("Shared Server discovery failed.") }
-            let handle = try Self.connect(path)
-            socket = handle
-            let chunks = AsyncStream<Data> { stream in
-                handle.readabilityHandler = { file in
-                    let data = file.availableData
-                    if data.isEmpty {
-                        file.readabilityHandler = nil
-                        stream.finish()
-                    } else { stream.yield(data) }
-                }
-            }
-            reader = Task { [weak self] in
-                for await chunk in chunks {
-                    guard !Task.isCancelled else { return }
-                    self?.receive(chunk)
-                }
-                if !Task.isCancelled { self?.interrupt() }
-            }
             let capabilities = simulatorsOnly ? ["simulators.logs", "simulators.list", "simulators.delete", "simulators.boot", "simulators.shutdown"] : ["project.open", "project.close", "project.authorize", "project.confirm", "tests.catalog", "resources.list", "resources.read", "resources.write", "simulators.logs", "simulators.list", "simulators.boot", "simulators.shutdown", "devices.list", "explore.notebook.list", "explore.notebook.device", "explore.notebook.graph", "explore.notebook.control", "map.plan", "map.live", "map.snapshot", "map.coverage", "map.evidence", "map.changes", "map.diff", "map.history", "map.preview", "map.apply", "map.discard", "app.logs", "app.configurations", "app.launch", "app.subscribe", "app.hotRestart", "app.stop", "session.acquire", "session.list", "session.detach", "task.start", "task.list", "task.snapshot", "task.subscribe", "task.unsubscribe", "task.claim", "task.release", "task.pause", "task.resume", "task.cancel", "recording.finish", "recording.get", "artifact.read", "app.status", "app.screenshot", "mock.routes", "mock.applyProfile", "mock.remove", "ws.apply", "ws.clear", "ws.calls", "ws.push", "form.analyze", "form.fill", "proposal.approve", "proposal.discard"]
-            let welcome = try await rpc("server.hello", ["client": "studio", "clientVersion": "1", "protocolVersions": [HostProtocol.version], "capabilities": capabilities])
-            guard welcome["instanceId"] as? String == instance, welcome["protocolVersion"] as? Int == HostProtocol.version,
-                  let available = welcome["capabilities"] as? [String]
-            else { throw HostFailure("Incompatible shared Server.") }
+            let (welcome, available) = try await handshake(server, capabilities: capabilities)
+            if let version = welcome["serverVersion"] as? String {
+                runningBuild = ServerBuild(version: version, revision: welcome["serverRevision"] as? Int ?? 0,
+                                           protocolVersion: HostProtocol.version)
+            }
             supportsSimulatorPower = available.contains("simulators.boot") && available.contains("simulators.shutdown")
             supportsSimulatorDeletion = available.contains("simulators.delete")
+            supportsLaunchFlavors = (welcome["serverRevision"] as? Int ?? 0) >= 13
+            supportsVirtualUsers = (welcome["serverRevision"] as? Int ?? 0) >= 18
             supportsLiveMap = available.contains("map.live")
             supportsNotebooks = available.contains("explore.notebook.list") && available.contains("explore.notebook.graph")
-            if simulatorsOnly {
+            if versionOnly {
+                guard runningBuild != nil else { throw HostFailure("Missing Fliwright Server version.") }
+            } else if simulatorsOnly {
                 guard available.contains("simulators.list") else {
                     throw HostFailure("Restart Fliwright Server with the latest version to list simulators.")
                 }
             } else if !available.contains("resources.list") || !available.contains("devices.list") {
                 throw HostFailure("Incompatible shared Server.")
             }
+            Self.lastServer = server
         } catch {
             close()
             throw error
+        }
+    }
+
+    private func launch(_ runtime: ServerRuntime, environment: [String: String]) async throws -> Instance {
+        let node = try await Task.detached { try NodeRuntime.resolve() }.value
+        try Task.checkCancellation()
+        let process = Process()
+        process.executableURL = node
+        process.arguments = [runtime.cli.path, "server", "start", "--json"]
+        let output = Pipe()
+        process.standardOutput = output
+        var env = environment
+        env["FLIWRIGHT_SERVER_DIR"] = runtime.directory
+        // Put the verified interpreter first for tools launched by the server.
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let paths = [node.deletingLastPathComponent().path, env["PATH"] ?? "", "/opt/homebrew/bin", "/usr/local/bin",
+                     home.appending(path: ".local/bin").path, home.appending(path: "fvm/default/bin").path]
+        env["PATH"] = (paths + ["/usr/bin", "/bin"]).filter { !$0.isEmpty }.joined(separator: ":")
+        process.environment = env
+        try process.run()
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async { process.waitUntilExit(); done.resume() }
+        }
+        let bytes = output.fileHandleForReading.readDataToEndOfFile()
+        guard let response = try? JSONSerialization.jsonObject(with: bytes) as? Object else {
+            throw HostFailure("Shared Server discovery failed.")
+        }
+        if let error = response["error"] as? Object, let code = error["code"] as? String {
+            let message = switch code {
+            case "PROTOCOL_MISMATCH": "Update Studio and the running Fliwright Server to compatible versions."
+            case "SERVER_CONFLICT": "Several Fliwright Servers are running. Finish active tasks and release unused sessions, then reconnect."
+            case "SERVER_BUSY": "Wait for active tasks and retained sessions to finish, then reconnect."
+            case "INVALID_SERVER_DIRECTORY": "Choose a private Server directory owned by this user with permissions 0700."
+            default: "Shared Server discovery failed."
+            }
+            throw HostFailure("\(message) (\(code))")
+        }
+        guard process.terminationStatus == 0,
+              let status = response["data"] as? Object, let instance = status["instanceId"] as? String,
+              let path = status["endpoint"] as? String
+        else { throw HostFailure("Shared Server discovery failed.") }
+        return Instance(path: path, id: instance)
+    }
+
+    struct Instance {
+        let path: String
+        let id: String
+    }
+
+    // The last project window may already be closed. Never start a server to check on it.
+    private(set) static var lastServer: Instance?
+
+    private func handshake(_ server: Instance, capabilities: [String], timeout: Int = 40) async throws -> (Object, [String]) {
+        let handle = try Self.connect(server.path)
+        socket = handle
+        let chunks = AsyncStream<Data> { stream in
+            handle.readabilityHandler = { file in
+                let data = file.availableData
+                if data.isEmpty {
+                    file.readabilityHandler = nil
+                    stream.finish()
+                } else { stream.yield(data) }
+            }
+        }
+        reader = Task { [weak self] in
+            for await chunk in chunks {
+                guard !Task.isCancelled else { return }
+                self?.receive(chunk)
+            }
+            if !Task.isCancelled { self?.interrupt() }
+        }
+        let welcome = try await rpc("server.hello", ["client": "studio", "clientVersion": "1", "protocolVersions": [HostProtocol.version], "capabilities": capabilities], timeoutSeconds: timeout)
+        guard welcome["instanceId"] as? String == server.id, welcome["protocolVersion"] as? Int == HostProtocol.version,
+              let available = welcome["capabilities"] as? [String]
+        else { throw HostFailure("Incompatible shared Server.") }
+        return (welcome, available)
+    }
+
+    func connectForQuit(_ server: Instance) async throws {
+        let required = ["server.status", "server.stop"]
+        let (_, available) = try await handshake(server, capabilities: required, timeout: 2)
+        guard required.allSatisfy(available.contains) else { throw HostFailure("Incompatible shared Server.") }
+        let status = try await rpc("server.status", [:], timeoutSeconds: 2)
+        guard status["instanceId"] as? String == server.id, status["state"] as? String == "ready" else {
+            throw HostFailure("Server unavailable.")
+        }
+    }
+
+    func stopServer(_ server: Instance) async throws {
+        let id = operationID
+        let reply = try await rpc("server.stop", ["instanceId": server.id, "operationId": id], timeoutSeconds: 3)
+        guard reply["accepted"] as? Bool == true, reply["operationId"] as? String == id else {
+            throw HostFailure("Server stop was not confirmed.")
         }
     }
 
@@ -294,8 +340,21 @@ final class ServerConnection {
             requests[id] = continuation
             do { try socket.write(contentsOf: line) } catch { interrupt() }
         }
-        guard let reply = try JSONSerialization.jsonObject(with: data) as? Object, let result = reply["result"] as? Object
-        else { throw HostFailure("Missing Server result for \(method).") }
+        let reply = try JSONSerialization.jsonObject(with: data) as? Object
+        if let error = reply?["error"] as? Object, let message = error["message"] as? String {
+            if method == "server.hello", message == "PROTOCOL_MISMATCH" || (error["data"] as? Object)?["reason"] as? String == "PROTOCOL_MISMATCH" {
+                throw HostFailure("Update Studio and Server together. Restart the Server after tasks and retained sessions finish.")
+            }
+            if message == "REQUEST_FAILED" {
+                let data = error["data"] as? Object
+                let details = data?["details"] as? Object
+                let cause = details?["cause"] as? String
+                let title = method == "explore.notebook.list" ? "Couldn’t load exploration notebooks" : "Server request failed"
+                throw HostFailure("\(title) (\(method)\(cause.map { ", " + $0 } ?? "")).")
+            }
+            throw HostFailure(message == "TRUST_REQUIRED" ? "trust-required" : message)
+        }
+        guard let result = reply?["result"] as? Object else { throw HostFailure("Missing Server result for \(method).") }
         return result
     }
 
@@ -419,7 +478,12 @@ final class ServerConnection {
             return try await rpc(method, decision)
         case "map.live", "map.snapshot":
             return try await rpc(method, params, timeoutSeconds: 185)
-        case "resources.list", "resources.read", "tests.catalog", "task.list", "recording.get":
+        case "tests.catalog":
+            if input["patterns"] != nil && !supportsVirtualUsers {
+                throw HostFailure("Update Fliwright Server to load virtual users. Reconnect after active sessions finish.")
+            }
+            return try await rpc(method, params, timeoutSeconds: 180)
+        case "resources.list", "resources.read", "task.list", "recording.get":
             return try await rpc(method, params)
         case "task.start", "task.replay", "task.snapshot", "task.pause", "task.resume", "task.cancel":
             var task: Object
@@ -608,8 +672,7 @@ final class ServerConnection {
             guard line.count <= 4_194_304, let frame = try? decoder.decode(Envelope.self, from: line)
             else { interrupt(); return }
             if let id = frame.id, let request = requests.removeValue(forKey: id) {
-                if let error = frame.error { request.resume(throwing: HostFailure(error.message == "TRUST_REQUIRED" ? "trust-required" : error.message)) }
-                else { request.resume(returning: line) }
+                request.resume(returning: line)
             } else if frame.method == "app.event",
                       let notification = try? JSONSerialization.jsonObject(with: line) as? Object,
                       let params = notification["params"] as? Object, let handle = params["projectHandle"] as? String,

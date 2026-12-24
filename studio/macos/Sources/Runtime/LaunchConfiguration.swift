@@ -10,6 +10,7 @@ struct LaunchConfiguration: Decodable, Identifiable, Equatable, Sendable {
     let occurrence: Int
     let deviceId: String?
     let unsupported: Bool
+    var flavor: String?
     var id: ID { ID(name: name, cwd: cwd, program: program, occurrence: occurrence) }
     var detail: String { "\(cwd) · \(program)" + (occurrence > 1 ? " · #\(occurrence)" : "") }
     var shortName: String {

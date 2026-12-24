@@ -1,3 +1,4 @@
+import { releaseInput, ReleasePages, type Publication } from './ReleasePages.js';
 import { CloudError, type TestCatalog, type TestRequest } from '@fliwright/cloud-protocol';
 import type { SQLOutputValue } from 'node:sqlite';
 import { CloudStore, digest, identifier, terminalStates, type MergeRun } from './CloudStore.js';
@@ -65,12 +66,13 @@ export interface PlanReport {
   note?: string;
   summary: CycleSummary;
   reviews?: PlanReview[];
+  release?: Publication;
 }
 interface PlanReview { decision: 'accepted' | 'deferred' | 'rejected'; note: string; author: string; at: number }
 const read = <T>(row: { data?: SQLOutputValue } | undefined): T => JSON.parse(String(row?.data)) as T;
 
 export class TestPlanStore {
-  constructor(private readonly store: CloudStore, private readonly reports: ReportStore) {}
+  constructor(private readonly store: CloudStore, private readonly reports: ReportStore, readonly releases = new ReleasePages(store)) {}
 
   listPlans(projectId?: string, health = false) {
     if (projectId) this.store.project(projectId);
@@ -371,12 +373,15 @@ export class TestPlanStore {
   }
 
   publish(projectId: string, planId: string, cycleId: string, input: unknown, actor: string, key: string, ci = false) {
-    const { note } = publishPlanReportSchema.parse(input);
-  return this.command(actor, `${projectId}:${planId}:${cycleId}:publish`, key, { note }, () => {
+    const release = this.releases.binding(projectId) ? releaseInput.parse(input) : undefined;
+    if (ci && release) throw new CloudError(403, '发版需要人工确认');
+    const { note } = release ?? publishPlanReportSchema.parse(input);
+    return this.command(actor, `${projectId}:${planId}:${cycleId}:publish`, key, release ?? { note }, () => {
       const summary = this.summary(projectId, planId, cycleId, ci ? actor : undefined);
       if (ci && summary.counts.running > 0) throw new CloudError(409, 'Wait for submitted automation before publishing');
       const report: PlanReport = { id: identifier(), author: actor, createdAt: this.store.now(), note, summary };
       this.store.db.prepare('INSERT INTO test_plan_reports VALUES(?,?,?)').run(report.id, cycleId, JSON.stringify(report));
+      if (release) this.releases.enqueue(report, release);
       return report;
     });
   }
@@ -399,6 +404,7 @@ export class TestPlanStore {
       .get(id, projectId ?? null, projectId ?? null);
     if (!row) throw new CloudError(404, 'Published plan report not found');
     const report = read<PlanReport>(row);
+    report.release = this.releases.status(id);
     // Update evidence availability independently of the frozen verdict.
     for (const item of report.summary.items) {
       item.result = this.refreshEvidence(item.result);
@@ -412,7 +418,7 @@ export class TestPlanStore {
   cycleReports(cycleId: string) {
     return this.store.db.prepare(`SELECT id, json_extract(data,'$.createdAt') AS createdAt
       FROM test_plan_reports WHERE cycle_id=? ORDER BY rowid DESC`).all(cycleId)
-      .map(row => ({ id: String(row.id), createdAt: Number(row.createdAt) }));
+      .map(row => ({ id: String(row.id), createdAt: Number(row.createdAt), release: this.releases.status(String(row.id)) }));
   }
 
   listReports(projectId?: string, offset = 0, planId?: string, filter: {
@@ -434,7 +440,7 @@ export class TestPlanStore {
       .all({ projectId: projectId ?? null, planId: planId ?? null, offset, conclusion: filter.conclusion ?? null,
         review: filter.review ?? null, since: filter.since ?? null, until: filter.until ?? null });
     return { items: rows.slice(0, 25).map(row => ({ id: String(row.id), projectId: String(row.projectId),
-      projectName: String(row.projectName),
+      projectName: String(row.projectName), release: this.releases.status(String(row.id)),
       planId: String(row.planId), review: row.review as PlanReview['decision'] | 'pending',
       planName: String(row.planName), cycleName: String(row.cycleName), conclusion: row.conclusion as CycleSummary['conclusion'],
       counts: JSON.parse(String(row.counts)) as CycleSummary['counts'],

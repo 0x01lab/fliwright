@@ -77,7 +77,7 @@ it.skipIf(process.platform === 'win32')('hands recording to another client and p
     expect(await readFile(join(root, 'captures'), 'utf8')).toBe('start\nstop\n');
     expect(await cli('app.handshake',{sessionId})).toMatchObject({compatible:true,initialized:true});
     await expect(studio('state.list',{sessionId})).rejects.toMatchObject({code:'TRUST_REQUIRED'});
-    expect(await cli('tests.catalog',{patterns:['missing/**/*.test.ts']})).toEqual({files:[]});
+    expect(await cli('tests.catalog',{patterns:['missing/**/*.test.ts']})).toEqual({files:[],virtualUsers:[]});
     const catalog = await cli('tests.catalog', { pattern: 'missing/**/*.test.ts' });
     expect(catalog.files).toEqual([]);
     const invalid = { kind: 'run', requestKey: 'bad-target', input: { vmUrl: url, deviceId: 'conflicting-device' } };

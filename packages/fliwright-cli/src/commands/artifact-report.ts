@@ -1,14 +1,16 @@
 import { lstat, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { evidenceStatusSchema, runManifestSchema, runStatusSchema } from '@fliwright/core';
+import { orderedTimelineNodes, evidenceStatusSchema, runManifestSchema, runStatusSchema } from '@fliwright/core';
 import { z } from 'zod';
 import { artifactPathIssue, artifactsShowCommand, type ArtifactOptions } from './artifacts.js';
+import { recordedTitle } from '../ReportSheet.js';
 import { renderHtmlReport, type HtmlReportAttempt, type HtmlReportStep, type HtmlReportTest } from '../HtmlReport.js';
 import { assessRelease, loadReleasePlan, loadReleaseReview, releaseMetadataSchema, type ReleaseMetadata } from '../ReleaseReview.js';
 import { CliError } from '../CommandRegistry.js';
 import { deviceMetadataSchema } from '../DeviceMetadata.js';
 import { loadReportProjectIcon } from '../ReportProjectIcon.js';
 
+const failureScreenshotSchema = z.object({ appState: z.object({ screenshotPath: z.string() }) });
 const operationSchema = z.object({ title: z.string(), outcome: runStatusSchema, startedAt: z.string(), endedAt: z.string().optional(),
   error: z.unknown().optional() }).passthrough();
 const attemptSchema = z.object({ testName: z.string(), testFile: z.string().optional(), status: runStatusSchema,
@@ -106,6 +108,8 @@ export async function artifactsReportCommand(options: ArtifactOptions & { output
       try {
         const result = attemptSchema.parse(await readJson(root, path));
         const boundary = dirname(path);
+        attempt.title = result.testName;
+        attempt.context = result.testPath?.slice(0, -1).join(' / ');
         attempt.name = result.testPath?.join(' ') || result.testName;
         attempt.file = result.testFile;
         attempt.status = result.attemptOutcome ?? result.status;
@@ -115,19 +119,35 @@ export async function artifactsReportCommand(options: ArtifactOptions & { output
         attempt.expectedFailure = result.expectedFailure;
         if (result.evidenceStatus === 'partial') missing.add(`${ref.resultPath} (evidence is partial)`);
         for (const issue of result.evidenceIssues ?? []) missing.add(`${ref.resultPath}: ${issue}`);
+        // Step links and the gallery use the same attempt-local screenshot indices.
+        const imageIndices = new Map<string, number>();
+        async function addImage(reference: string, title: string) {
+          const data = await image(boundary, reference);
+          if (!data) return;
+          const path = resolve(boundary, reference);
+          const existing = imageIndices.get(path);
+          if (existing !== undefined) return existing;
+          const index = attempt.images.push({ data, title }) - 1;
+          imageIndices.set(path, index);
+          return index;
+        }
         // Optional timelines are absent when automatic recording is disabled.
         try {
           const timeline = timelineSchema.parse(await readJson(boundary, join(boundary, 'timeline.json')));
           attempt.startedAt = timeline.startedAt;
           attempt.endedAt = timeline.endedAt;
-          for (const node of timeline.nodes) {
-            const step: HtmlReportStep = { title: node.title, kind: node.kind, status: node.status,
+          for (const { node, depth } of orderedTimelineNodes(timeline.nodes)) {
+            const step: HtmlReportStep = { title: recordedTitle(node), kind: node.kind, metadata: node.metadata, status: node.status,
               startedAt: node.startedAt, endedAt: node.endedAt, route: node.route, source: node.codeRef, error: node.error,
-              nested: Boolean(node.parentId), images: [] };
-            for (const artifact of node.artifacts ?? []) {
-              if (artifact.kind !== 'screenshot') continue;
-              const data = await image(boundary, artifact.path);
-              if (data) step.images.push({ data, title: node.title });
+              depth, imageIndices: [] };
+            const paths = new Set(node.artifacts?.filter(item => item.kind === 'screenshot').map(item => item.path));
+            if (node.error) {
+              const failure = failureScreenshotSchema.safeParse(node.error);
+              if (failure.success) paths.add(failure.data.appState.screenshotPath);
+            }
+            for (const path of paths) {
+              const index = await addImage(path, `${attempt.steps.length + 1} · ${step.title}`);
+              if (index !== undefined) step.imageIndices.push(index);
             }
             attempt.steps.push(step);
           }
@@ -135,14 +155,12 @@ export async function artifactsReportCommand(options: ArtifactOptions & { output
           check();
           if (result.evidenceStatus !== 'disabled') missing.add(`${ref.resultPath}: timeline.json (${error instanceof Error ? error.message : 'unreadable'})`);
         }
-        if (!attempt.steps.length) attempt.steps = result.operations.map(operation => ({ title: operation.title, kind: 'step', status: operation.outcome,
-          startedAt: operation.startedAt, endedAt: operation.endedAt, error: operation.error, images: [] }));
-        const seen = new Set(attempt.steps.flatMap(step => step.images.map(entry => entry.data)));
+        if (!attempt.steps.length) attempt.steps = result.operations.map(operation => ({ title: recordedTitle(operation), kind: 'operation', depth: 0, status: operation.outcome,
+          startedAt: operation.startedAt, endedAt: operation.endedAt, error: operation.error, imageIndices: [] }));
         for (const evidence of result.evidence) for (const reference of evidence.result.artifactPaths ?? []) {
           // Evidence records also include snapshots/diagnostics; only images belong in the gallery.
           if (!/\.(png|jpe?g|gif|webp)$/i.test(reference)) continue;
-          const data = await image(boundary, reference);
-          if (data && !seen.has(data)) { seen.add(data); attempt.images.push({ data, title: '测试截图' }); }
+          await addImage(reference, '测试截图');
         }
         if (result.failureContextPath) {
           const failures = z.array(z.unknown()).parse(await readJson(boundary, resolve(boundary, result.failureContextPath)));

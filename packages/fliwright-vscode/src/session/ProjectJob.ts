@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { serverEntry as resolveServerEntry } from '@fliwright/client';
 import * as vscode from 'vscode';
 import { sharedJob, sharedOperation } from '@fliwright/cli/run';
 import type { RunParams } from '../runner/TestRunner.js';
 
 function serverEntry() {
   if (vscode.workspace.isTrusted === false) throw new Error('Trust the workspace before running a project task.');
-  return import.meta.url.endsWith('.ts') ? undefined : fileURLToPath(new URL('./local/dist/session/server.js',import.meta.url));
+  return resolveServerEntry();
 }
 
 export function projectOperation<T>(cwd: string, method: Parameters<typeof sharedOperation>[0], input: Record<string, unknown>, signal = AbortSignal.timeout(90000)) {

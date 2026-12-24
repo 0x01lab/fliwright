@@ -76,8 +76,16 @@ struct AndroidWire {
         return request + field(6, Data([8, 1]) + field(2, Data(handle.utf8)))
     }
 
+    static func rotate(landscape: Bool) -> Data {
+        // PhysicalModelValue ROTATION, packed x/y/z angles in degrees, STEP interpolation.
+        let angles: [Float] = [0, 0, landscape ? 90 : 0]
+        return Data([8, 1]) + field(3, field(1, angles.withUnsafeBytes { Data($0) })) + Data([32, 1])
+    }
+
     static func input(_ event: SimulatorInput, size: CGSize, rotation: Int) -> Data? {
         switch event {
+        case .home:
+            return field(1, Data([16, 2]) + field(4, Data("GoHome".utf8)))
         case .touch(let phase, let point):
             // Touch coordinates are always in the panel's natural orientation.
             let x = point.x, y = point.y

@@ -46,6 +46,9 @@
         "packages/fliwright-cli/src/RecordingReplay.ts",
         "packages/fliwright-cli/src/ReleaseReview.ts",
         "packages/fliwright-cli/src/ReportProjectIcon.ts",
+        "packages/fliwright-cli/src/ReportSheet.ts",
+        "packages/fliwright-cli/src/ReportSheetStyles.ts",
+        "packages/fliwright-cli/src/ReportStep.ts",
         "packages/fliwright-cli/src/RunPlatform.ts",
         "packages/fliwright-cli/src/RunWithManagedApp.ts",
         "packages/fliwright-cli/src/VitestProgress.ts",
@@ -155,6 +158,8 @@
         "./capabilities/form",
         "./capabilities/interaction",
         "./capabilities/robot",
+        "./report-sheet",
+        "./report-sheet.css",
         "./run"
       ],
       "binaryEntrypoints": [
@@ -196,7 +201,7 @@
         "robot",
         "session"
       ],
-      "sourceFingerprint": "de8624b040ea0c8e93e20a3dffeb1c60cc8256f3be699b7fb1cc622d2510831b"
+      "sourceFingerprint": "7ec18dd3951b7ccd35697745660dd983639bfe41c95f1ed50bb22a6ed3824f2f"
     },
     {
       "name": "@fliwright/client",
@@ -216,6 +221,7 @@
       "sourceFiles": [
         "packages/fliwright-client/src/activity.ts",
         "packages/fliwright-client/src/index.ts",
+        "packages/fliwright-client/src/runtime.ts",
         "packages/fliwright-client/src/transport.ts"
       ],
       "publicExports": [
@@ -223,7 +229,7 @@
         "...[2",
         "'..'",
         "'.fliwright'",
-        "'default');\nexport function serverDirectory() {\n  return resolve(process.env.FLIWRIGHT_SERVER_DIR || globalDirectory());\n}\n\nasync function privateRoot(directory: string",
+        "'default');\nexport function serverDirectory() {\n  return resolve(process.env.FLIWRIGHT_SERVER_DIR || (isDevelopmentServer() ? developmentDirectory() : globalDirectory()));\n}\n\nasync function privateRoot(directory: string",
         "'ECONNREFUSED'].includes(error.code)) throw error;\n      });\n      if (!connection) continue;\n      if (info.instanceId !== connection.hello.instanceId || info.endpoint !== endpoint) {\n        connection.client.close();\n        // A concurrent replacement may publish between reading and connecting.\n        if ((await owner(root))?.instanceId !== info.instanceId) throw new RpcError('SERVER_DISCONNECTED');\n        throw new RpcError('SERVER_UNAVAILABLE');\n      }\n      found.set(info.instanceId",
         "'instance.json')",
         "'package.json')",
@@ -240,6 +246,7 @@
         "{ path",
         "{ projectHandle",
         "{ recursive: true",
+        "{ version: hello.serverVersion",
         "}",
         "});\n      child.once('error'",
         "3",
@@ -248,16 +255,18 @@
         "approved: true",
         "appSessions",
         "args",
-        "await release(entry));\n}\n\nasync function waitForExit({ root",
         "b = local.split('.').map(Number);\n  if ([a",
         "b].some(parts => !parts.every(Number.isSafeInteger))) return true;\n  return a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));\n}\n\nasync function upgradePending({ hello }: Connection",
         "challengeId",
+        "compareBuilds",
+        "configureDevelopmentCLI",
         "Connection>();\n  try {\n    for (const { root",
         "create: boolean) {\n  if (create) await mkdir(directory",
         "create: boolean): Promise<ServerLocation[]> {\n  const paths = resolve(directory) === globalDirectory()\n    ? [directory",
         "create);\n      if (!short) continue;\n      endpoint = join(short",
         "create);\n    if (!root) continue;\n    let endpoint = join(root",
         "cwd: root",
+        "developmentDirectory",
         "directory",
         "directory = serverDirectory()",
         "directory = serverDirectory()) {\n  const current = await connectServer(entry",
@@ -270,7 +279,7 @@
         "endpoint];\n      if (locations.length > 1) args.push('--global');\n      child = spawn(process.execPath",
         "entry",
         "entry: string",
-        "entry: string) {\n  const revision = hello.serverRevision ?? 0;\n  if (revision >= serverRevision) return false;\n  return !newer(hello.serverVersion",
+        "entry: string) {\n  const revision = hello.serverRevision ?? 0;\n  try {\n    const version = await release(entry);\n    if (newer(hello.serverVersion",
         "entry);\n      if (start && pending) {\n        if (await retire(connection)) continue;\n        if (method && !hello.capabilities.includes(method)) throw new RpcError('SERVER_BUSY');\n      }\n      if (selected) throw new RpcError('SERVER_CONFLICT');\n      selected = { ...connection",
         "env: {\n          HOME: process.env.HOME",
         "expiresAt",
@@ -278,9 +287,14 @@
         "false);\n  if (current) {\n    const { client",
         "false);\n  while (starting.has(directory)) await starting.get(directory);\n  const pending = connect(entry",
         "FLIWRIGHT_AI_ENABLED: 'false'",
+        "formatBuild",
         "hello } = connection;\n  if (!['server.status'",
-        "hello } = current;\n    try {\n      const version = await release(entry);\n      if ((hello.serverRevision ?? 0) > serverRevision || newer(hello.serverVersion",
+        "hello } = current;\n    try {\n      const version = await release(entry);\n      const local = await installedBuild(entry);\n      if (!local || local.protocol !== protocolVersion || local.version !== version ||\n          (hello.serverRevision ?? 0) > local.revision || newer(hello.serverVersion",
         "hello }: Connection) {\n  const deadline = Date.now() + 5000;\n  while ((await owner(root))?.instanceId === hello.instanceId) {\n    if (Date.now() >= deadline) throw new RpcError('SERVER_START_BUSY');\n    await delay(40);\n  }\n}\n\nasync function retire(connection: Connection) {\n  const { client",
+        "installedBuild",
+        "installServer",
+        "isDevelopmentServer",
+        "latestServerVersion",
         "local: string) {\n  if (remote === local) return false;\n  if (![remote",
         "local].every(value => /^\\d+\\.\\d+\\.\\d+$/.test(value))) return true;\n  const a = remote.split('.').map(Number)",
         "LocalClient",
@@ -292,7 +306,7 @@
         "mode",
         "mode: 'blackbox' | 'whitebox'",
         "mode: 0o700 });\n  const info = await lstat(directory).catch(error => {\n    if (error.code !== 'ENOENT') throw error;\n  });\n  if (!info) return;\n  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077)) throw new RpcError('INVALID_SERVER_DIRECTORY');\n  return realpath(directory);\n}\n\nexport interface ServerLocation { root: string; endpoint: string }\ntype Connection = Awaited<ReturnType<typeof LocalClient.connect>> & ServerLocation;\n\n\nexport async function serverLocations(directory: string",
-        "never a project operation sent by a caller.\n      if (!start || !(error instanceof RpcError) || error.code !== 'SERVER_DISCONNECTED') throw error;\n      await delay(40);\n      continue;\n    }\n    if (!child) {\n      // Bound retries if a live owner is unreachable or a mismatched entry\n      // repeatedly exits without publishing a compatible instance.\n      if (++launches > 2) throw new RpcError('SERVER_START_BUSY');\n      const { root",
+        "never a project operation sent by a caller.\n      if (!start || !(error instanceof RpcError) || error.code !== 'SERVER_DISCONNECTED') throw error;\n      await delay(40);\n      continue;\n    }\n    if (!child) {\n      await access(entry).catch(error => {\n        if (error.code === 'ENOENT') throw new RpcError('SERVER_NOT_INSTALLED');\n        throw error;\n      });\n      // Bound retries if a live owner is unreachable or a mismatched entry\n      // repeatedly exits without publishing a compatible instance.\n      if (++launches > 2) throw new RpcError('SERVER_START_BUSY');\n      const { root",
         "NodeJS",
         "operationId: randomUUID() };\n      if (sameRuntime) await client.call('server.restart'",
         "operationId: randomUUID() });\n    const grant = await client.call<{ permissions: Permission[] }>('project.confirm'",
@@ -313,12 +327,15 @@
         "recheckPrimary = true): Promise<Connection[]> {\n  const found = new Map<string",
         "reconnect through the canonical socket once.\n    const primary = locations[0];\n    if (recheckPrimary && found.size && ![...found.values()].some(item => item.root === primary.root)\n        && await owner(primary.root)) {\n      for (const { client } of found.values()) client.close();\n      return discover(locations",
         "requestedPermissions: permissions",
+        "revision",
         "root",
         "RpcError };\n\nconst globalDirectory = () => join(homedir()",
         "runtimeRoot: process.env.FLIWRIGHT_RUNTIME_ROOT ? resolve(path",
+        "ServerBuild",
         "serverDirectory",
+        "serverEntry",
         "ServerLocation",
-        "serverRevision });\n      else await client.call('server.stop'",
+        "serverRevision: local.revision });\n      else await client.call('server.stop'",
         "SharedRun",
         "SharedSession",
         "start",
@@ -331,7 +348,8 @@
         "true",
         "uniqueSession",
         "upgradePending: pending };\n    }\n    return selected;\n  } catch (error) { selected = undefined; throw error; }\n  finally { for (const connection of connections) if (connection.client !== selected?.client) connection.client.close(); }\n}\n\nasync function connect(entry: string",
-        "version)) throw new RpcError('SERVER_DOWNGRADE');\n      const sameRuntime = hello.serverRevision === serverRevision && hello.serverVersion === version\n        && current.root === await realpath(directory).catch(() => undefined);\n      const params = { instanceId: hello.instanceId",
+        "version)) return false;\n    const local = await installedBuild(entry);\n    // The extension may target a later revision than the installed CLI. Repeatedly\n    // relaunching that same old CLI would never complete an upgrade.\n    if (!local) return false;\n    return local.protocol === protocolVersion && local.version === version && revision <= local.revision &&\n      compareBuilds(local",
+        "version)) throw new RpcError('SERVER_DOWNGRADE');\n      const sameRuntime = hello.serverRevision === local.revision && hello.serverVersion === version\n        && current.root === await realpath(directory).catch(() => undefined);\n      const params = { instanceId: hello.instanceId",
         "watchActivity",
         "with the scope selected by the caller. */\nexport async function openProject(client: LocalClient",
         "workers and the instance ID atomically.\n    try { await client.call('server.stop'"
@@ -340,7 +358,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "846646c0b5c41ef16b3045419341f6fbc4099c17bba445c01b55770ae58e5c8d"
+      "sourceFingerprint": "3692c3cb0806c6e53418a631838c6f0c32f4c992bfe7f2c20003fad22fae8c13"
     },
     {
       "name": "@fliwright/cloud",
@@ -367,6 +385,7 @@
         "packages/fliwright-cloud/src/GitLabPlanImport.ts",
         "packages/fliwright-cloud/src/PlanScope.ts",
         "packages/fliwright-cloud/src/ProjectSecureFiles.ts",
+        "packages/fliwright-cloud/src/ReleasePages.ts",
         "packages/fliwright-cloud/src/ReportStore.ts",
         "packages/fliwright-cloud/src/TestPlanStore.ts",
         "packages/fliwright-cloud/src/WorkerDiagnosticsStore.ts",
@@ -489,6 +508,9 @@
         "initializeCloud",
         "loadServerConfig",
         "PlanReport",
+        "ReleasePages",
+        "ReleasePagesConfig",
+        "ReleasePublication",
         "ReportStore",
         "ReportView",
         "Role",
@@ -502,7 +524,7 @@
       "binaryEntrypoints": [
         "fliwright-cloud"
       ],
-      "sourceFingerprint": "b1b5a87365696e9baaaa3bb0b0ba7e99562a8c5f4ba2645e37c0fa227475738f"
+      "sourceFingerprint": "813edb6fb02b8379a12169071f85c54d62c43efc729d348d75e6cae9ae3ed135"
     },
     {
       "name": "@fliwright/cloud-protocol",
@@ -1523,6 +1545,7 @@
         "validateScenarioDevicePreparation",
         "validateSelectorQuery",
         "verifyVmServiceEndpoint",
+        "VirtualUser",
         "VmServiceAcquisitionRequest",
         "VMServiceConnector",
         "VmServiceEndpoint",
@@ -1563,7 +1586,7 @@
         "./timeline"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "eee98ce57cff46d1f7bdda049561b755e9061137ac6f711f4a9e84b69b3262c5"
+      "sourceFingerprint": "e8ef186d95265314584b729df06cc35d7b0121dba457e6b65f591c626418ae4d"
     },
     {
       "name": "@fliwright/devices",
@@ -1839,7 +1862,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "d51cf2ec5a06e4ffe4a73a2a99f029bc6b47d9ceb023bf8c0df2c836d70dabc6"
+      "sourceFingerprint": "81c74018a94079f8979bdd869e16abb243700f4fb9e9bf97f8150fb7db87fb7d"
     },
     {
       "name": "@fliwright/server",
@@ -1873,13 +1896,14 @@
       ],
       "publicExports": [
         "alive",
+        "editorTestLaunch",
         "Runtime"
       ],
       "packageEntrypoints": [
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "beaf1826955d8adea86e32f5bacfbc136ffefe849af3bb2b19b951fa46600ed2"
+      "sourceFingerprint": "8d312693662d043fbc479b452d178b70c46e00b0a56d284ff27a9baafc240942"
     },
     {
       "name": "@fliwright/studio-host",
@@ -2198,7 +2222,8 @@
         "ScenarioTest",
         "script",
         "test",
-        "TestPlatform"
+        "TestPlatform",
+        "UserTest"
       ],
       "packageEntrypoints": [
         ".",
@@ -2207,7 +2232,7 @@
         "./runner"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "e3bbfb3ec44f52806cc74ad4cd1dbb383424aec6fe87b97bdf103cb3f3d67817"
+      "sourceFingerprint": "5c655fe080fc24931ff9b765c516d55bb9f496d9bc0bd290fda29201340fc053"
     },
     {
       "name": "fliwright_bridge",
@@ -2606,6 +2631,7 @@
         "packages/fliwright-vscode/src/session/ProjectJob.ts",
         "packages/fliwright-vscode/src/session/Resources.ts",
         "packages/fliwright-vscode/src/session/ServerSession.ts",
+        "packages/fliwright-vscode/src/session/ServerStartup.ts",
         "packages/fliwright-vscode/src/session/SharedActivity.ts",
         "packages/fliwright-vscode/src/session/VmServiceConnectionController.ts",
         "packages/fliwright-vscode/src/session/VmServiceDiscovery.ts",
@@ -2700,6 +2726,7 @@
         "fliwright.applyDefaultMocks",
         "fliwright.applyMockRule",
         "fliwright.applyWebSocketMockProfile",
+        "fliwright.checkServerVersion",
         "fliwright.cleanFlowFile",
         "fliwright.clearMockApiSearch",
         "fliwright.clearWebSocketMockCalls",
@@ -2762,6 +2789,7 @@
         "fliwright.runWorkspaceTests",
         "fliwright.searchMockApis",
         "fliwright.sendWebSocketMockPush",
+        "fliwright.setupServer",
         "fliwright.showLastRun",
         "fliwright.showLastTrace",
         "fliwright.startRecording",
@@ -2790,7 +2818,7 @@
         "fliwright.tests",
         "fliwright.websocketMocks"
       ],
-      "sourceFingerprint": "e95cb1ad59d7f2b19f76ec5ac0770f837df0dd23e67485dc064bcb68559c7175"
+      "sourceFingerprint": "2fb73cc540f2a6fd6c7fd0ad4a3f59e5af6740bb462efb4a7f134483979b0b8a"
     }
   ]
 }

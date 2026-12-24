@@ -38,6 +38,11 @@
       "import": "./dist/run.js",
       "types": "./dist/run.d.ts"
     },
+    "./report-sheet": {
+      "types": "./dist/ReportSheet.d.ts",
+      "import": "./dist/ReportSheet.js"
+    },
+    "./report-sheet.css": "./dist/report-sheet.css",
     "./artifacts": {
       "import": "./dist/artifacts.js",
       "types": "./dist/artifacts.d.ts"

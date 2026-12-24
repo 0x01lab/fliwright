@@ -1,7 +1,7 @@
 import Foundation
 
 enum NodeRuntime {
-    // Kept in sync with the packaged server's engines.node by NodeRuntimeTests.
+    // Kept in sync with the external CLI's engines.node by NodeRuntimeTests.
     static let range = "^22.12.0 || ^24.0.0 || >=26.0.0"
 
     struct Unavailable: LocalizedError {

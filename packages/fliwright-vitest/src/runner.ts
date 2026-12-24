@@ -201,6 +201,7 @@ export function createFliwrightRunner(BaseRunner: typeof VitestTestRunner): Fliw
         runId, testId: task.id, testName: task.name, attemptId, attemptIndex,
         testFile: relative(this.config.root, task.file.filepath).split('\\').join('/'),
         testPath: sourceTestPath(task),
+        virtualUser: task.meta.fliwrightUser,
       });
       const parity = (task.meta as { fliwrightParity?: ParityTaskMetadata }).fliwrightParity;
       const context = new AttemptContext(session, runId, task.id, task.name, attemptId, parity !== undefined);

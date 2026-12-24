@@ -20,81 +20,6 @@ extension ObservedRun {
     }
 }
 
-struct RunActivity: View {
-    let runtime: ProjectRuntime
-    let openHistory: (String?) -> Void
-    @State private var showing = false
-    @State private var selected: String?
-    private var observation: RunObservation { runtime.observation }
-    private var browser: ResourceBrowser { runtime.browser }
-    private var active: [ObservedRun] { observation.activeRuns }
-    private var status: String {
-        if browser.preparation != nil { return "Preparing…" }
-        if active.count > 1 { return "\(active.count) running" }
-        if let run = active.first { return run.summary }
-        if browser.running != nil { return "Running" }
-        return observation.result?.summary ?? ""
-    }
-
-    private var icon: String {
-        if observation.issue != nil { return "exclamationmark.triangle" }
-        if browser.running != nil || browser.preparation != nil { return "waveform" }
-        return observation.current?.statusIcon ?? "clock"
-    }
-
-    var body: some View {
-        Button {
-            selected = nil
-            showing.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                if !status.isEmpty { Text(status).monospacedDigit().lineLimit(1) }
-            }
-        }
-        .accessibilityLabel("Test activity")
-        .accessibilityValue(status)
-        .help("Test activity and history")
-        .popover(isPresented: $showing, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text(active.isEmpty ? "Test activity" : "Running").font(.headline)
-                    Spacer()
-                    Button("History", systemImage: "clock") {
-                        let id = chosen?.id ?? browser.running?.id ?? observation.runs.first?.id ?? browser.runs.first?.id
-                        showing = false
-                        openHistory(id)
-                    }.buttonStyle(.borderless)
-                }
-                if let issue = observation.issue { Label(issue, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary) }
-                if active.count > 1 {
-                    Picker("Run", selection: Binding(get: { chosen?.id ?? "" }, set: { selected = $0 })) {
-                        ForEach(active) { run in Text([run.name, run.source, run.deviceId].compactMap { $0 }.joined(separator: " · ")).tag(run.id) }
-                    }.labelsHidden()
-                }
-                if let current = chosen {
-                    RunDetails(runtime: runtime, run: current).id(current.id)
-                } else if let local = browser.running {
-                    RunOutput(run: local)
-                } else if let preparation = browser.preparation {
-                    ProgressView(preparation)
-                } else {
-                    ContentUnavailableView("No active tests", systemImage: "clock")
-                }
-                if !browser.pendingDevices.isEmpty {
-                    Text("Waiting · " + browser.pendingDevices.map(\.name).joined(separator: ", "))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }.padding(16).frame(width: 360, height: chosen != nil || browser.running != nil ? 410 : 190)
-        }
-    }
-
-    private var chosen: ObservedRun? {
-        if let live = active.first(where: { $0.id == selected }) ?? active.first { return live }
-        return browser.running == nil && browser.preparation == nil ? observation.result : nil
-    }
-}
-
 private struct RunOutput: View {
     let run: LocalRun
     var body: some View {
@@ -173,6 +98,9 @@ struct RunHistory: View {
             List(selection: Binding<String?>(get: { selected?.id ?? browser.historyRunID }, set: { browser.historyRunID = $0 })) {
                 Label("Page history", systemImage: "map").tag("pages")
                 Section("Runs") {
+                    if let issue = runtime.observation.issue {
+                        Label(issue, systemImage: "wifi.exclamationmark").foregroundStyle(.secondary)
+                    }
                     ForEach(runs) { run in
                         Label {
                             VStack(alignment: .leading, spacing: 3) {

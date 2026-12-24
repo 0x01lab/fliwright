@@ -122,6 +122,7 @@ it('tracks Android by AVD name across serial changes', async () => {
   const inventory = new SimulatorInventory(async () => ({ devices: [device] }), run, launch);
   expect(await inventory.boot({ operationId: 'start', id: stopped.id })).toEqual({ id: online.id, state: 'online' });
   expect(launch).toHaveBeenCalledExactlyOnceWith('QA');
+  await expect(inventory.boot({ operationId: 'start', id: stopped.id }, 'embedded')).rejects.toThrow('OPERATION_CONFLICT');
   await expect(inventory.shutdown({ operationId: 'reused', id: online.id, avdName: 'Other' })).rejects.toThrow('SIMULATOR_CHANGED');
   expect(run).not.toHaveBeenCalled();
   expect(await inventory.shutdown({ operationId: 'stop', id: online.id, avdName: 'QA' })).toEqual({ id: stopped.id, state: 'shutdown' });
@@ -146,6 +147,7 @@ it('keeps inventory reads responsive while a simulator boots', async () => {
 
 it('requests host rendering and authenticated control on Apple Silicon without changing other hosts', () => {
   expect(emulatorArguments('Pixel', 'darwin', 'arm64')).toEqual(['-avd', 'Pixel', '-gpu', 'host', '-grpc-use-token']);
+  expect(emulatorArguments('Pixel', 'darwin', 'arm64', 'embedded')).toEqual(['-avd', 'Pixel', '-gpu', 'host', '-grpc-use-token', '-no-window']);
   expect(emulatorArguments('Pixel', 'linux', 'x64')).toEqual(['-avd', 'Pixel']);
 });
 

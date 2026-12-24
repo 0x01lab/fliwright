@@ -97,7 +97,7 @@ struct DeviceGrid: View {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: columns), spacing: 1) {
                         ForEach(panes) { pane in
-                            DeviceView(runtime: runtime, pane: pane, selected: selected(pane), canClose: panes.count > 1) {
+                            DeviceView(runtime: runtime, pane: pane, selected: selected(pane), isSplit: panes.count > 1) {
                                 if let app = pane.app { apps?.activate(app) }
                                 else if let apps { apps.preview(pane.device) }
                                 else { browser.selectDevice(pane.device.id) }
@@ -126,13 +126,52 @@ private struct DeviceView: View {
     let runtime: ProjectRuntime?
     let pane: DevicePane
     let selected: Bool
-    let canClose: Bool
+    let isSplit: Bool
     let activate: () -> Void
     @State private var playback = CaptionPlayback()
+    @State private var preview = SimulatorPreview()
     @State private var previewLogs = false
     @State private var previewClearPoint = DeviceLog.ClearPoint()
     @State private var expanded = false
     private var showsLogs: Bool { pane.app?.showsLogs ?? previewLogs }
+
+    private var allowsPause: Bool { pane.activity == nil && pane.app == nil }
+
+    private var simulatorMenu: some View {
+        @Bindable var preview = preview
+        return Menu {
+            if isSplit {
+                Button(pane.device.name, systemImage: selected ? "checkmark" : pane.device.symbol, action: activate)
+                Divider()
+            }
+            if allowsPause || preview.paused {
+                Button(preview.paused ? "Resume Preview" : "Pause Preview",
+                       systemImage: preview.paused ? "play.fill" : "pause.fill") { preview.togglePause() }
+                    .disabled(preview.recording != nil)
+                Divider()
+            }
+            Toggle("Show Device Frame", isOn: $preview.framed)
+            if pane.activity == nil {
+                Divider()
+                Button("Zoom In", systemImage: "plus.magnifyingglass") { playback.zoom += 0.25 }
+                    .disabled(playback.zoom >= 2)
+                Button("Zoom Out", systemImage: "minus.magnifyingglass") { playback.zoom -= 0.25 }
+                    .disabled(playback.zoom <= 0.5)
+                Button("Fit to Window", systemImage: "viewfinder") { playback.zoom = 1 }
+            }
+            if canClosePreview {
+                Divider()
+                closePreview
+            }
+        } label: {
+            Label("More Simulator Controls", systemImage: "ellipsis")
+        }
+        .labelStyle(.iconOnly).menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .frame(width: 34, height: 34)
+        .floatingCapsule().help("More Simulator Controls")
+        .accessibilityValue(isSplit ? pane.device.name : "")
+        .accessibilityAddTraits(isSplit && selected ? .isSelected : [])
+    }
 
     private func toggleLogs() {
         if let app = pane.app { app.showsLogs.toggle() }
@@ -140,40 +179,46 @@ private struct DeviceView: View {
         expanded = false
     }
 
-    var body: some View {
-        VStack(spacing: 8) {
-            Button(action: activate) {
-                HStack(spacing: 6) {
-                    if selected { Image(systemName: "checkmark").fontWeight(.semibold) }
-                    if pane.app?.restarting == true { ProgressView().controlSize(.mini) }
-                    else if pane.app?.state == .running { Circle().fill(.green).frame(width: 6, height: 6) }
-                    Text(pane.device.name + (pane.app.map { " · " + $0.configuration.shortName } ?? ""))
-                        .lineLimit(1).truncationMode(.middle)
-                }
-                .font(.callout).fontWeight(selected ? .semibold : .regular)
-                .foregroundStyle(selected ? .primary : .secondary)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(.primary.opacity(selected ? 0.07 : 0), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            .help("\(pane.device.name) · \(pane.device.id)")
-            .frame(maxWidth: .infinity).padding(.horizontal, 28)
-            .overlay(alignment: .leading) {
-                Button(showsLogs ? "Hide logs" : "Show logs", systemImage: "terminal") { toggleLogs() }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless)
-                    .foregroundStyle(showsLogs ? .primary : .secondary)
-                    .help((showsLogs ? "Hide logs for " : "Show logs for ") + pane.device.name)
+    private var canClosePreview: Bool {
+        isSplit && pane.app == nil && pane.activity == nil && runtime != nil
+    }
+
+    private var closePreview: some View {
+        Button("Close preview", systemImage: "xmark") { runtime?.appRuns.closePreview(pane.device) }
+    }
+
+    private var logButton: some View {
+        Button(action: toggleLogs) {
+            Label(showsLogs ? "Hide logs" : "Show logs", systemImage: "terminal")
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .foregroundStyle(showsLogs ? .primary : .secondary)
+        .help((showsLogs ? "Hide logs for " : "Show logs for ") + pane.device.name)
+    }
+
+    private var showsPreview: Bool { preview.ready && (pane.app?.showsSimulator ?? true) }
+
+    @ViewBuilder private func controls(_ reason: String?) -> some View {
+        if showsPreview {
+            HStack(spacing: 8) {
+                logButton.floatingCapsule()
+                SimulatorControls(device: pane.device, preview: preview, readOnlyReason: reason,
+                                  showsStatus: pane.activity == nil)
+                simulatorMenu
             }
             .overlay(alignment: .trailing) {
-                if let app = pane.app, !app.state.busy {
-                    Button("Close view", systemImage: "xmark") { runtime?.appRuns.close(app) }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
-                } else if canClose, pane.app == nil, let apps = runtime?.appRuns, pane.activity == nil {
-                    Button("Close preview", systemImage: "xmark") { apps.closePreview(pane.device) }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                if !isSplit && pane.app?.restarting == true {
+                    ProgressView().controlSize(.mini).offset(x: 24)
                 }
             }
+            .padding(.bottom, 3)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
             GeometryReader { area in
                 let logHeight = expanded ? area.size.height : min(240, max(104, area.size.height * 0.34))
                 VStack(spacing: 0) {
@@ -190,12 +235,39 @@ private struct DeviceView: View {
                     }
                 }
             }
+            if !showsPreview {
+                HStack(spacing: 8) {
+                    logButton.floatingCapsule()
+                    if let app = pane.app, !app.state.busy {
+                        Button("Close view", systemImage: "xmark") { runtime?.appRuns.close(app) }
+                    } else if canClosePreview {
+                        closePreview
+                    }
+                }
+                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                .padding(.bottom, 3)
+            }
         }
         .padding(12)
+        .overlay(alignment: .topLeading) {
+            if isSplit && pane.app?.restarting == true {
+                ProgressView().controlSize(.mini).padding(5).allowsHitTesting(false)
+            } else if isSplit && selected {
+                Image(systemName: "checkmark")
+                    .font(.caption.bold()).foregroundStyle(.secondary)
+                    .padding(5).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
         .onChange(of: pane.app?.id) { _, id in
             if id != nil && previewLogs { pane.app?.showsLogs = true; previewLogs = false }
         }
         .onChange(of: pane.activity?.id) { playback = CaptionPlayback() }
+        .onChange(of: allowsPause) {
+            if !allowsPause && preview.paused { preview.togglePause() }
+        }
+        .alert("Simulator", isPresented: Binding(get: { preview.actionError != nil }, set: { if !$0 { preview.actionError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(preview.actionError ?? "") }
     }
 
     @ViewBuilder private var display: some View {
@@ -213,9 +285,9 @@ private struct DeviceView: View {
         } else {
             DeviceContent(run: pane.activity, device: pane.device,
                           previewRestriction: runtime == nil ? "Read-only preview" : runtime?.simulatorReadOnlyReason,
-                          playback: playback) { device, reason in
-                SimulatorScreen(device: device, expanded: true, readOnlyReason: reason,
-                                showsPauseControl: pane.activity == nil && pane.app == nil, active: selected, activate: activate)
+                          playback: playback, controls: controls) { device, reason in
+                SimulatorScreen(device: device, preview: preview, readOnlyReason: reason,
+                                active: selected, isSplit: isSplit, activate: activate)
             }
         }
     }

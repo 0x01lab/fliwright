@@ -3,10 +3,38 @@ import XCTest
 @testable import StudioApp
 
 final class NodeRuntimeTests: XCTestCase {
+    func testDevelopmentServerIsIsolatedAndOverridesInstalledServer() throws {
+        let home = URL(filePath: "/home")
+        let dev = try ServerRuntime(home: home, environment: ["FLIWRIGHT_SERVER_CLI": "/checkout/dist/index.js"], debugCLI: nil)
+        XCTAssertEqual(dev.cli.path, "/checkout/dist/index.js")
+        XCTAssertEqual(dev.directory, "/home/.fliwright/server/development")
+        let release = try ServerRuntime(home: home, environment: [:], debugCLI: nil)
+        XCTAssertNil(release.directory)
+        XCTAssertEqual(release.cli.path, "/home/.fliwright/runtime/current/dist/index.js")
+        XCTAssertThrowsError(try ServerRuntime(home: home, environment: ["FLIWRIGHT_SERVER_CLI": "relative"], debugCLI: nil))
+        let debug = try ServerRuntime(home: home, environment: ["FLIWRIGHT_SERVER_DIR": "/tmp/custom"], debugCLI: dev.cli)
+        XCTAssertEqual(debug.directory, "/tmp/custom")
+    }
+
+    func testUpdateNoticeProtectsNewerAndBusyServers() throws {
+        let target = ServerBuild.required
+        let old = ServerBuild(version: target.version, revision: target.revision - 1, protocolVersion: target.protocolVersion)
+        XCTAssertEqual(ServerUpdate.check(running: old, installed: nil, development: false)?.action, .upgrade)
+        XCTAssertEqual(ServerUpdate.check(running: old, installed: target, development: false)?.action, .retry)
+        XCTAssertEqual(ServerUpdate.check(running: old, installed: old, development: true)?.action, .rebuild)
+        XCTAssertEqual(ServerUpdate.check(running: target, installed: old, development: false)?.action, .upgrade)
+        XCTAssertNil(ServerUpdate.check(running: target, installed: target, development: false))
+        XCTAssertEqual(ServerUpdate.check(running: target, installed: target, development: false, latest: "0.1.10")?.action, .upgrade)
+        XCTAssertNil(ServerUpdate.check(running: target, installed: target, development: true, latest: "0.1.10"))
+        XCTAssertNil(ServerUpdate.check(running: .init(version: "9.0.0", revision: 1, protocolVersion: 1), installed: nil, development: false))
+    }
+
     func testVersionRangeMatchesServer() throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
         let data = try Data(contentsOf: root.appending(path: "packages/fliwright-cli/package.json"))
         let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let metadata = try Data(contentsOf: root.appending(path: "packages/fliwright-cli/dist/server-version.json"))
+        XCTAssertEqual(try JSONDecoder().decode(ServerBuild.self, from: metadata), ServerBuild.required)
         XCTAssertEqual((manifest["engines"] as? [String: String])?["node"], NodeRuntime.range)
         for version in ["v22.12.0", "v22.13.1", "v24.0.0", "v26.0.0", "v27.1.2"] {
             XCTAssertTrue(NodeRuntime.supports(version), version)
@@ -57,15 +85,53 @@ final class NodeRuntimeTests: XCTestCase {
         add(preview)
     }
 
+    @MainActor func testWelcomeOffersInstallationAndRetries() async throws {
+        var attempts = 0
+        let view = NSHostingView(rootView: WelcomeView(projects: ProjectWindows(), delegate: StudioDelegate(), startServer: {
+            attempts += 1
+            if attempts == 1 { throw ServerRuntime.Missing() }
+            return nil
+        }, findNode: { URL(filePath: "/node") }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await Task.sleep(for: .milliseconds(400))
+        try attachWelcome("Install shared Server", in: window)
+        XCTAssertEqual(attempts, 1)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: NSPoint(x: view.bounds.width - 74, y: 27),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(attempts, 2)
+    }
+
+    @MainActor func testWelcomeOffersUpgradeForOldServer() async throws {
+        let old = ServerBuild(version: "0.1.2", revision: 14, protocolVersion: 1)
+        let view = NSHostingView(rootView: WelcomeView(projects: ProjectWindows(), delegate: StudioDelegate(),
+            startServer: { (old, old, false) }, findNode: { URL(filePath: "/node") }))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        try await Task.sleep(for: .milliseconds(400))
+        try attachWelcome("Upgrade shared Server", in: window)
+    }
+
     @MainActor func testWelcomeWithoutNode() async throws {
         let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: home) }
         let recovered = XCTestExpectation(description: "Check again resolves the newly installed runtime")
-        let view = NSHostingView(rootView: WelcomeView(projects: ProjectWindows(), delegate: StudioDelegate()) {
+        let view = NSHostingView(rootView: WelcomeView(projects: ProjectWindows(), delegate: StudioDelegate(), findNode: {
             let url = try NodeRuntime.resolve(environment: [:], home: home, systemBins: [])
             recovered.fulfill()
             return url
-        })
+        }))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
@@ -102,9 +168,9 @@ final class NodeRuntimeTests: XCTestCase {
             try projects.present(folder) { _ in true }
         }
         try FileManager.default.removeItem(at: root.appending(path: "Storefront"))
-        let view = NSHostingView(rootView: WelcomeView(projects: projects, delegate: StudioDelegate()) {
+        let view = NSHostingView(rootView: WelcomeView(projects: projects, delegate: StudioDelegate(), findNode: {
             throw NodeRuntime.Unavailable(title: "Unsupported Node.js v20.0.0")
-        })
+        }))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 440),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .darkAqua)

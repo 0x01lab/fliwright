@@ -73,6 +73,50 @@ final class ProjectRuntimeTests: XCTestCase {
         throw HostFailure("Timed out waiting for the shared worker.")
     }
 
+    func testIdleProjectToolbarKeepsWorkspaceControls() async throws {
+        let runtime = try makeProject()
+        defer { runtime.close(); try? FileManager.default.removeItem(at: scratch) }
+        try await runtime.connect()
+        try await runtime.open(trust: true)
+        runtime.shell.resource = .explore
+        let controller = NSHostingController(rootView: ProjectWindow(shell: runtime.shell, runtime: runtime))
+        let window = NSWindow(contentViewController: controller)
+        window.setContentSize(NSSize(width: 1200, height: 600))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        await Task.yield()
+        window.layoutIfNeeded()
+        let toolbar = try XCTUnwrap(window.toolbar)
+        let labels = toolbar.items.map(\.label)
+        XCTAssertTrue(labels.contains("Resources"), "\(labels)")
+        for removed in ["Find resource", "Refresh", "Open Project…"] {
+            XCTAssertFalse(labels.contains(removed), "\(labels)")
+        }
+    }
+
+    func testDismissedNotebookFailureStaysQuietUntilRefreshRecovers() async throws {
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let studio = try ProjectRuntime(root: project, environment: environment, rememberedTrust: ProjectDirectoryID(project))
+        let directory = scratch.appending(path: "runtime/exploration")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let profile = directory.appending(path: "capture-profile.json")
+        try Data("{".utf8).write(to: profile)
+        let monitor = Task { await studio.monitor() }
+        defer { monitor.cancel(); studio.close(); try? FileManager.default.removeItem(at: scratch) }
+        try await waitFor { !studio.busy && studio.notice != nil }
+        let failure = try XCTUnwrap(studio.notice)
+        XCTAssertTrue(failure.contains("explore.notebook.list"), failure)
+        studio.notice = nil
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertNil(studio.notice)
+        try FileManager.default.removeItem(at: profile)
+        try await waitFor { studio.notebooks != nil }
+        try Data("{".utf8).write(to: profile)
+        try await waitFor { studio.notice == failure }
+        try FileManager.default.removeItem(at: profile)
+        try await waitFor { studio.notice == nil }
+    }
+
     func testBlankAgentMapReceivesServerUpdatesWithoutSource() async throws {
         let studio = try makeProject()
         defer { studio.close(); try? FileManager.default.removeItem(at: scratch) }
@@ -428,7 +472,16 @@ final class ProjectRuntimeTests: XCTestCase {
         apps.activate(view)
         apps.restart(view, runtime: runtime)
         for _ in 0..<50 where view.restarting { try await Task.sleep(for: .milliseconds(50)) }
-        await apps.finish()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(ServerQuit.Choice.stop.rawValue, forKey: ServerQuit.key)
+        var quit = ServerQuit(defaults: defaults)
+        quit.prompt = { XCTFail("Stop If Idle was already selected"); return nil }
+        let server = try XCTUnwrap(ServerConnection.lastServer)
+        let confirmed = await quit.run(server) { await apps.finish() }
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(try cli(["server", "status"])["instanceId"] as? String, server.id)
         XCTAssertEqual(view.state, .running, "Closing Studio leaves CLI-owned apps running")
         apps.stop(view)
         await view.task?.value
@@ -596,12 +649,12 @@ final class ProjectRuntimeTests: XCTestCase {
         process.standardOutput = FileHandle.nullDevice
         try process.run()
         defer { if process.isRunning { process.terminate() } }
-        XCTAssertNil(studio.observation.current)
+        XCTAssertTrue(studio.observation.runs.isEmpty)
         try await studio.open(trust: true)
         // Include the CLI and Vitest cold start in the discovery budget.
-        try await waitFor(attempts: 600) { studio.observation.current?.steps?.last?.action == "tap" || !process.isRunning }
+        try await waitFor(attempts: 600) { studio.observation.activeRuns.first?.steps?.last?.action == "tap" || !process.isRunning }
         XCTAssertTrue(process.isRunning, "CLI exited before the observer received the live tap step.")
-        let observed = try XCTUnwrap(studio.observation.current)
+        let observed = try XCTUnwrap(studio.observation.activeRuns.first)
         XCTAssertTrue(observed.active)
         XCTAssertNotNil(studio.simulatorReadOnlyReason)
         XCTAssertEqual(observed.steps?.last?.title, "external checkout")
@@ -614,24 +667,26 @@ final class ProjectRuntimeTests: XCTestCase {
         defer { late.close() }
         try await late.connect()
         try await late.open(trust: true)
-        try await waitFor { late.observation.current?.id == observed.id }
+        try await waitFor { late.observation.activeRuns.contains { $0.id == observed.id } }
         late.close()
         XCTAssertTrue(process.isRunning)
         try "done".write(to: project.appending(path: "finish"), atomically: true, encoding: .utf8)
-        try await waitFor { studio.observation.current?.state == "completed" && !process.isRunning }
+        func observedRun() -> ObservedRun? { studio.observation.runs.first { $0.id == observed.id } }
+        try await waitFor { observedRun()?.state == "completed" && !process.isRunning }
+        let completed = try XCTUnwrap(observedRun())
         XCTAssertNil(studio.simulatorReadOnlyReason)
         XCTAssertEqual(process.terminationStatus, 0)
-        XCTAssertEqual(studio.observation.current?.passed, 1)
-        XCTAssertEqual(studio.observation.current?.steps?.last?.status, "passed")
-        XCTAssertEqual(studio.observation.current?.steps?.compactMap(\.action), ["tap", "expect"])
+        XCTAssertEqual(completed.passed, 1)
+        XCTAssertEqual(completed.steps?.last?.status, "passed")
+        XCTAssertEqual(completed.steps?.compactMap(\.action), ["tap", "expect"])
         let history = try await studio.observation.history(observed)
         XCTAssertEqual(history.state, "completed")
         XCTAssertEqual(history.steps?.last?.status, "passed")
-        XCTAssertEqual(studio.observation.result?.id, observed.id)
+        XCTAssertTrue(studio.observation.activeRuns.isEmpty)
         XCTAssertNil(studio.simulatorReadOnlyReason)
         try await studio.open(trust: false)
         XCTAssertNotNil(studio.simulatorReadOnlyReason)
-        XCTAssertNil(studio.observation.current)
+        XCTAssertTrue(studio.observation.runs.isEmpty)
     }
 
     func testColdSimulatorThenConnectedCaseRun() async throws {
@@ -768,6 +823,78 @@ final class ProjectRuntimeTests: XCTestCase {
         _ = try cli(["session", "close", "--session", id])
         closed = true
         try await waitFor { studio.connectedSessionID == nil }
+    }
+
+    func testVirtualUserWorkspaceAndExactGroupRun() async throws {
+        let (studio, vm, endpoint) = try setupProject()
+        defer { studio.close(); vm.terminate(); try? FileManager.default.removeItem(at: scratch) }
+        try StudioProject.initialize(project)
+        let folder = project.appending(path: ".fliwright/tests")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: project.appending(path: "node_modules"),
+            withDestinationURL: root.appending(path: "packages/fliwright-cli/node_modules"))
+        let config = """
+        export default { users: {
+          alice: { name: 'Alice', description: 'First visit', avatar: '👩🏻‍🚀', scenarios: ['guest'] },
+          bob: { name: 'Bob', scenarios: ['registered'] }
+        }, scenarios: {
+          guest: { name: 'guest', layers: [{ kind: 'auth', state: 'guest' }] },
+          registered: { name: 'registered', layers: [{ kind: 'navigation', route: '/' }] }
+        } }
+        """
+        try config.write(to: project.appending(path: "fliwright.config.ts"), atomically: true, encoding: .utf8)
+        let source = """
+        import { createFliwrightTest } from '@fliwright/vitest';
+        import { test as plain, expect } from 'vitest';
+        const calls = [];
+        const driver = { app: { invoke: async (_, method) => { calls.push(method); return { isAuthenticated: false }; } },
+          getDiagnostics: () => [], healing: { getReports: () => [] }, mock: {}, dispose: async () => {} };
+        const test = createFliwrightTest({ vmServiceUrl: 'ws://unused', recording: { mode: 'off' } }, { driverProvider: async () => driver });
+        """
+        try (source + """
+
+        test.as('alice')('first', () => { throw Error('expected failure') });
+        test.as('bob')('other', () => { throw Error('wrong user') });
+        plain('Alice', () => { throw Error('unassigned') });
+        """).write(to: folder.appending(path: "a.test.ts"), atomically: true, encoding: .utf8)
+        try (source + "\ntest.as('alice')('second', () => expect(calls).toEqual(['clearSession', 'getStatus']));").write(
+            to: folder.appending(path: "b.test.ts"), atomically: true, encoding: .utf8)
+        try await studio.connect()
+        try await studio.open(trust: true)
+        let browser = studio.browser
+        await browser.collectUsers(studio)
+        let alice = try XCTUnwrap(browser.userGroups.first, browser.userError ?? "No users")
+        XCTAssertEqual(alice.user?.avatar, "👩🏻‍🚀")
+        XCTAssertEqual(alice.tests.map(\.title), ["first", "second"])
+        XCTAssertEqual(browser.userGroups.map { $0.tests.count }, [2, 1, 1])
+        studio.shell.resource = .users
+        browser.avatars["alice"] = "🦊"
+        try studio.saveWorkspace()
+        let restored = try ProjectRuntime(root: project, environment: environment)
+        XCTAssertEqual(restored.shell.resource, .users)
+        XCTAssertEqual(restored.browser.avatars, ["alice": "🦊"])
+        browser.avatars["alice"] = nil
+        try studio.saveWorkspace()
+        XCTAssertTrue(try ProjectRuntime(root: project, environment: environment).browser.avatars.isEmpty)
+        restored.close()
+        let other = try XCTUnwrap(browser.userGroups.first { $0.id == "bob" }?.tests.first)
+        do {
+            try await browser.runUserTests(alice.runnable + [other], studio)
+            XCTFail("A user batch cannot mix identities.")
+        } catch let error as HostFailure {
+            XCTAssertEqual(error.reason, "Select a runnable case or refresh Virtual Users.")
+        }
+        let session = try cli(["session", "open", "--vm-url", endpoint.url])
+        let sessionID = try XCTUnwrap(session["sessionId"] as? String)
+        defer { _ = try? cli(["session", "close", "--session", sessionID]) }
+        try await browser.perform("probe", studio)
+        try await browser.runUserTests(alice.runnable, studio)
+        try await waitFor(attempts: 300) { browser.running == nil }
+        XCTAssertEqual(browser.batch.compactMap(\.caseID), alice.tests.map(\.id))
+        XCTAssertEqual(browser.batch.map(\.state), ["failed", "passed"], browser.batch.map(\.output).joined())
+        XCTAssertTrue(browser.batch.first?.output.contains("expected failure") == true)
+        XCTAssertFalse(browser.batch.first?.output.contains("wrong user") == true)
+        XCTAssertNil(browser.selection)
     }
 
     func testDeviceProbeAndSingleCaseRun() async throws {

@@ -477,10 +477,35 @@ function ProjectDetail({ project, role, tab, changed }: { project: Project; role
   </section>;
 }
 
+function ReleaseSettings({ projectId }: { projectId: string }) {
+  const path = `/api/projects/${projectId}/release-pages`;
+  const { data, error } = useResource<{ pages?: string; repository?: number; configured: boolean }>(path);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  async function check() {
+    setBusy(true); setMessage('');
+    try { await api(path + '/check', 'POST', {}); setMessage('项目绑定和访问权限检查通过'); }
+    catch (err) { setMessage((err as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <Card asChild><section className="grid gap-3 p-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3>GitLab Pages</h3>
+      {data?.pages && <Button variant="outline" disabled={busy || !data.configured} onClick={check}>{busy ? '检查中…' : '测试连接'}</Button>}
+    </div>
+    {data?.pages ? <>
+      <p className="break-all">报告仓库 #{data.repository} · <a className="underline" href={data.pages} target="_blank" rel="noreferrer">{data.pages}</a></p>
+      <p>{data.configured ? '所有验证项通过后，由管理员在测试轮次中确认并发布发版报告。' : '尚未配置发布凭据，请检查 Cloud 服务端的环境变量。'}</p>
+    </> : data && <p>尚未绑定独立报告仓库。请在 Cloud 服务端的 releasePages 配置中添加此项目。</p>}
+    <p className="text-muted-foreground break-all">Cloud 项目 ID　<code>{projectId}</code></p>
+    {(message || error) && <p role="status">{message || error}</p>}
+  </section></Card>;
+}
+
 const settingsSections = [
   { value: 'config', label: '仓库与运行配置' },
   { value: 'workers', label: '绑定 Worker' },
   { value: 'files', label: '安全文件', adminOnly: true },
+  { value: 'pages', label: '发版报告', adminOnly: true },
   { value: 'auto', label: 'MR 合并自动运行' },
   { value: 'readiness', label: '项目就绪检查' },
   { value: 'delete', label: '归档与删除', adminOnly: true },
@@ -562,6 +587,7 @@ function ProjectSettings({ project, editable, status, statusAlert, reloadStatus,
       <TabsContent value="workers" className="@container mt-0 min-w-0">
         <ProjectWorkers workers={workers} busy={busy} onEdit={editable ? trigger => open('workers', trigger) : undefined} />
       </TabsContent>
+      {editable && <TabsContent value="pages" className="mt-0 min-w-0"><ReleaseSettings key={project.id} projectId={project.id} /></TabsContent>}
       {editable && <TabsContent value="files" className="@container mt-0 min-w-0">
         <ProjectSecureFiles projectId={project.id} />
       </TabsContent>}

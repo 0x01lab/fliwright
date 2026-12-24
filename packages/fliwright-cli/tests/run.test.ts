@@ -39,6 +39,7 @@ it('loads multi-megabyte scenarios by path across CLI, preset, fork and descenda
   const root = await mkdtemp(join(tmpdir(), 'fliwright-cli-large-config-'));
   try {
     await writeFile(join(root, 'fliwright.config.ts'), `export default { recording: { mode: 'off' }, cacheRoot: 'cache',
+      users: { alice: { name: 'Alice', scenarios: ['large'] } },
       scenarios: { large: { name: 'large', layers: [{ kind: 'storage', seed: { payload: 'x'.repeat(2 * 1024 * 1024) } }] } } };`);
     await writeFile(join(root, 'vitest.config.mjs'), `import { fliwrightPreset } from ${JSON.stringify(import.meta.resolve('@fliwright/vitest/preset'))};
       export default fliwrightPreset({ projectRoot: ${JSON.stringify(root)}, test: { pool: 'forks', maxWorkers: 1 } });`);
@@ -49,6 +50,7 @@ it('loads multi-megabyte scenarios by path across CLI, preset, fork and descenda
         expect(process.env.FLIWRIGHT_CONFIG).toBeUndefined();
         expect(process.env.FLIWRIGHT_SCENARIOS).toBeUndefined();
         const config = JSON.parse(readFileSync(process.env.FLIWRIGHT_CONFIG_PATH, 'utf8'));
+        expect(config.users.alice.scenarios).toEqual(['large']);
         expect(config.scenarios.large.layers[0].seed.payload.length).toBe(2 * 1024 * 1024);
         const child = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
         expect(child.error).toBeUndefined();

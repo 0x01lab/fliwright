@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/client"
 path: "packages/fliwright-client"
-source_fingerprint: "846646c0b5c41ef16b3045419341f6fbc4099c17bba445c01b55770ae58e5c8d"
+source_fingerprint: "3692c3cb0806c6e53418a631838c6f0c32f4c992bfe7f2c20003fad22fae8c13"
 generated: true
 ---
 
@@ -38,7 +38,7 @@ Discover and connect to the shared local server.
 - `'.fliwright'`
 - `'default');
 export function serverDirectory() {
-  return resolve(process.env.FLIWRIGHT_SERVER_DIR || globalDirectory());
+  return resolve(process.env.FLIWRIGHT_SERVER_DIR || (isDevelopmentServer() ? developmentDirectory() : globalDirectory()));
 }
 
 async function privateRoot(directory: string`
@@ -93,6 +93,7 @@ export async function restartServer(entry: string`
 - `{ path`
 - `{ projectHandle`
 - `{ recursive: true`
+- `{ version: hello.serverVersion`
 - `}`
 - `});
       child.once('error'`
@@ -106,10 +107,6 @@ export async function restartServer(entry: string`
 - `approved: true`
 - `appSessions`
 - `args`
-- `await release(entry));
-}
-
-async function waitForExit({ root`
 - `b = local.split('.').map(Number);
   if ([a`
 - `b].some(parts => !parts.every(Number.isSafeInteger))) return true;
@@ -118,6 +115,8 @@ async function waitForExit({ root`
 
 async function upgradePending({ hello }: Connection`
 - `challengeId`
+- `compareBuilds`
+- `configureDevelopmentCLI`
 - `Connection>();
   try {
     for (const { root`
@@ -133,6 +132,7 @@ async function upgradePending({ hello }: Connection`
     if (!root) continue;
     let endpoint = join(root`
 - `cwd: root`
+- `developmentDirectory`
 - `directory`
 - `directory = serverDirectory()`
 - `directory = serverDirectory()) {
@@ -172,8 +172,9 @@ async function owner(root: string) {
 - `entry: string`
 - `entry: string) {
   const revision = hello.serverRevision ?? 0;
-  if (revision >= serverRevision) return false;
-  return !newer(hello.serverVersion`
+  try {
+    const version = await release(entry);
+    if (newer(hello.serverVersion`
 - `entry);
       if (start && pending) {
         if (await retire(connection)) continue;
@@ -208,12 +209,15 @@ async function release(entry: string) {
   while (starting.has(directory)) await starting.get(directory);
   const pending = connect(entry`
 - `FLIWRIGHT_AI_ENABLED: 'false'`
+- `formatBuild`
 - `hello } = connection;
   if (!['server.status'`
 - `hello } = current;
     try {
       const version = await release(entry);
-      if ((hello.serverRevision ?? 0) > serverRevision || newer(hello.serverVersion`
+      const local = await installedBuild(entry);
+      if (!local || local.protocol !== protocolVersion || local.version !== version ||
+          (hello.serverRevision ?? 0) > local.revision || newer(hello.serverVersion`
 - `hello }: Connection) {
   const deadline = Date.now() + 5000;
   while ((await owner(root))?.instanceId === hello.instanceId) {
@@ -224,6 +228,10 @@ async function release(entry: string) {
 
 async function retire(connection: Connection) {
   const { client`
+- `installedBuild`
+- `installServer`
+- `isDevelopmentServer`
+- `latestServerVersion`
 - `local: string) {
   if (remote === local) return false;
   if (![remote`
@@ -271,6 +279,10 @@ export async function serverLocations(directory: string`
       continue;
     }
     if (!child) {
+      await access(entry).catch(error => {
+        if (error.code === 'ENOENT') throw new RpcError('SERVER_NOT_INSTALLED');
+        throw error;
+      });
       // Bound retries if a live owner is unreachable or a mismatched entry
       // repeatedly exits without publishing a compatible instance.
       if (++launches > 2) throw new RpcError('SERVER_START_BUSY');
@@ -330,14 +342,17 @@ export async function connectServer(entry: string`
       for (const { client } of found.values()) client.close();
       return discover(locations`
 - `requestedPermissions: permissions`
+- `revision`
 - `root`
 - `RpcError };
 
 const globalDirectory = () => join(homedir()`
 - `runtimeRoot: process.env.FLIWRIGHT_RUNTIME_ROOT ? resolve(path`
+- `ServerBuild`
 - `serverDirectory`
+- `serverEntry`
 - `ServerLocation`
-- `serverRevision });
+- `serverRevision: local.revision });
       else await client.call('server.stop'`
 - `SharedRun`
 - `SharedSession`
@@ -366,8 +381,15 @@ const globalDirectory = () => join(homedir()`
 }
 
 async function connect(entry: string`
+- `version)) return false;
+    const local = await installedBuild(entry);
+    // The extension may target a later revision than the installed CLI. Repeatedly
+    // relaunching that same old CLI would never complete an upgrade.
+    if (!local) return false;
+    return local.protocol === protocolVersion && local.version === version && revision <= local.revision &&
+      compareBuilds(local`
 - `version)) throw new RpcError('SERVER_DOWNGRADE');
-      const sameRuntime = hello.serverRevision === serverRevision && hello.serverVersion === version
+      const sameRuntime = hello.serverRevision === local.revision && hello.serverVersion === version
         && current.root === await realpath(directory).catch(() => undefined);
       const params = { instanceId: hello.instanceId`
 - `watchActivity`
@@ -380,4 +402,5 @@ export async function openProject(client: LocalClient`
 
 - `packages/fliwright-client/src/activity.ts`
 - `packages/fliwright-client/src/index.ts`
+- `packages/fliwright-client/src/runtime.ts`
 - `packages/fliwright-client/src/transport.ts`

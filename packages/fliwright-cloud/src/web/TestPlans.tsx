@@ -10,7 +10,7 @@ import type { PlanRevision, RegressionRevision } from '../PlanScope.js';
 import { ReportBadge, ReportSheet, type ReportRow } from './ReportSheet.js';
 import { AttemptEvidence } from './ExecutionReport.js';
 import { reportFileUrl } from './replay-model.js';
-import type { ReportView, CheckResult, CycleSummary, PlanCycleHealth, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
+import type { ReleaseStatus, ReportView, CheckResult, CycleSummary, PlanCycleHealth, PlanListEntry, PlanReport, PlanReportList, TestCycle } from './api-contracts.js';
 import { caseBindingIssue, catalogCases, cycleScope, resolvePlanCheck } from '../test-plan-configurations.js';
 import { ScanBranch } from './BranchCatalogCases.js';
 import { api } from './data.js';
@@ -613,7 +613,7 @@ export function TestPlanDetail({ projectId, planId, cycleId }: { projectId: stri
       </div>}
       {active === '测试报告' && <div className="overflow-auto p-3"><Button asChild variant="secondary"><Link to="/projects/$projectId/plan-reports" params={{ projectId }} search={{ planId }}>查看计划报告历史</Link></Button>
         <PlanError error={reports.error} />
-        {reports.data?.map(report => <Link key={report.id} className="block border-b py-3 text-primary" {...reportLink(report.id)}>{stamp(report.createdAt)}</Link>)}
+        {reports.data?.map(report => <Link key={report.id} className="block border-b py-3 text-primary" {...reportLink(report.id)}>{report.release && `${report.release.version} · ${releaseLabels[report.release.status]} · `}{stamp(report.createdAt)}</Link>)}
         {reports.data?.length === 0 && <p className="workspace-empty">本轮尚未发布报告</p>}
       </div>}
       {active === '设置' && <div className="overflow-auto">{!archived && <Button className="m-2 md:hidden" disabled={locked} onClick={() => setMode('settings')}>编辑计划</Button>}<div className="plan-bar">修订 {plan.revision} · {kinds[plan.kind]} · {plan.branch ?? '不限分支'} · {plan.author} · {stamp(plan.createdAt)}</div>
@@ -704,7 +704,8 @@ function Coverage({ summary: { plan, coverage } }: { summary: CycleSummary }) {
     </PlanSection>;
 }
 
-type CycleReport = { id: string; createdAt: number };
+const releaseLabels = { queued: '等待发布', deploying: '正在部署', verifying: '正在验证页面', published: '已发布', failed: '发布失败' };
+type CycleReport = { id: string; createdAt: number; release?: ReleaseStatus };
 const liveLabels = { preparing: '准备中', finalizing: '收尾中', queued: '排队中', running: '执行中', pending: '待执行', failed: '失败', passed: '通过', blocked: '阻塞', skipped: '跳过', interrupted: '中断' };
 function liveStatus({ result }: CheckResult) {
   if (result.status !== 'running') return result.status;
@@ -737,6 +738,12 @@ function Execution({ summary, path, reload, archived, active, picker }: { picker
   const [selected, select] = useState(new Set<string>());
   const [manual, setManual] = useState(false);
   const [publish, setPublish] = useState(false);
+  const [version, setVersion] = useState('');
+  const [confirmation, confirm] = useState('');
+  const release = summary.release;
+  const confirmationKey = `${release?.fingerprint}:${version}`;
+  const ready = !!release && release.canPublish && !release.reason && !archived;
+  const signed = confirmation === confirmationKey;
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -761,9 +768,9 @@ function Execution({ summary, path, reload, archived, active, picker }: { picker
   const chosen = [...selected].filter(id => ids.has(id));
   const failures = runnable.filter(item => item.result.status === 'failed');
   const detail = summary.items.find(item => item.check.id === picked);
-  const close = () => { pick(undefined); setManual(false); setPublish(false); };
+  const close = () => { pick(undefined); setManual(false); setPublish(false); confirm(''); };
   const reset = () => { select(new Set()); setPage(0); close(); };
-  async function submit(action: 'reports' | 'execute', payload: { note: string } | { checkIds: string[] }) {
+  async function submit(action: 'reports' | 'execute', payload: { note: string; version?: string; confirmed?: boolean; fingerprint?: string } | { checkIds: string[] }) {
     if (busy) return;
     const body = JSON.stringify(payload);
     if (submission.current?.body !== body) submission.current = { body, key: crypto.randomUUID() };
@@ -781,7 +788,28 @@ function Execution({ summary, path, reload, archived, active, picker }: { picker
     } catch (cause) { setError((cause as Error).message); }
     finally { setBusy(false); }
   }
-  const panel = publish ? <>
+  const panel = publish && release ? <>
+    <WorkspacePanelHeader title="创建发版报告" onClose={close} busy={busy} />
+    <form className="grid gap-4 overflow-auto p-4 text-sm" onSubmit={event => {
+      event.preventDefault();
+      if (ready && signed) void submit('reports', { note, version, confirmed: true, fingerprint: release.fingerprint });
+    }}>
+      <div className="grid gap-1"><strong>{plan.name} · {cycle.name}</strong>
+        <span>已通过 {summary.counts.passed} / {summary.counts.total} 项</span>
+        <Candidates summary={summary} />
+      </div>
+      <Field label="发版版本"><Input aria-label="发版版本" required maxLength={100} value={version} placeholder="例如 v2.8.0"
+        onChange={event => { setVersion(event.target.value); confirm(''); }} /></Field>
+      <Field label="Cloud 内部备注（可选）"><Textarea value={note} onChange={event => setNote(event.target.value)} /></Field>
+      <div className="grid gap-1 text-muted-foreground"><span>以下站点的项目成员可查看计划名称、构建、提交、验证项名称和最终结果。</span>
+        <span className="break-all">{release.pages}</span></div>
+      {ready ? <label className="flex items-start gap-2"><input className="mt-1" aria-label="确认满足发版要求" type="checkbox" checked={signed}
+        onChange={event => confirm(event.target.checked ? confirmationKey : '')} />我已核对最终构建和测试范围，确认满足发版要求</label>
+        : <p role="status">{archived ? '项目已归档' : release.reason ?? '请由管理员确认发版'}</p>}
+      <Button type="submit" aria-label="创建并发布发版报告" disabled={busy || !ready || !signed || !version.trim()}>创建并发布发版报告</Button>
+      <PlanError error={error} />
+    </form>
+  </> : publish ? <>
     <WorkspacePanelHeader title="发布当前轮次报告" onClose={close} busy={busy} />
     <form className="grid gap-3 p-3" onSubmit={event => { event.preventDefault(); void submit('reports', { note }); }}>
       <Field label="剩余风险或评审备注（可选）"><Textarea value={note} onChange={event => setNote(event.target.value)} /></Field>
@@ -818,7 +846,7 @@ function Execution({ summary, path, reload, archived, active, picker }: { picker
       <NativeSelect aria-label="筛选运行配置" value={config} onChange={event => { reset(); setConfig(event.target.value); }}><option value="">全部配置</option>{plan.configurations.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</NativeSelect>
       {!!ids.size && <Button variant="secondary" disabled={busy} onClick={() => void submit('execute', { checkIds: chosen.length ? chosen : failures.length ? failures.map(item => item.check.id) : [...ids] })}>
         {chosen.length ? `运行所选 ${chosen.length}` : failures.length ? `重跑失败项 ${failures.length}` : `运行可执行项 ${ids.size}`}</Button>}
-      <Button variant="ghost" onClick={() => { close(); setPublish(true); }}>发布报告</Button>
+      <Button variant="ghost" onClick={() => { close(); setPublish(true); }}>{release ? '发版报告' : '发布报告'}</Button>
     </div></div>
     {!publish && <PlanError error={error} />}
     <Table className="plan-grid plan-execution-grid" aria-label="轮次验证项" containerClassName="min-h-0 flex-1">
@@ -929,6 +957,7 @@ export function PlanReports({ projectId }: { projectId?: string }) {
             <TableCell>
               <Link {...reportLink(report.id)} state={returnState} className="flex items-center gap-2 font-medium wrap-anywhere after:absolute after:inset-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
                 <FileText aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />{report.planName}
+                {report.release && <span className="text-muted-foreground">{report.release.version} · {releaseLabels[report.release.status]}</span>}
               </Link>
             </TableCell>
             <TableCell className="wrap-anywhere text-muted-foreground">{report.cycleName}
@@ -1058,9 +1087,36 @@ function PublishedResults({ report, saved }: { report: PlanReport; saved: (repor
   </ReportSheet>;
 }
 
+function ReleaseBar({ id, release, reload }: { id: string; release: ReleaseStatus; reload: () => void }) {
+  const { data: user } = useResource<{ role: string }>('/api/me');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  React.useEffect(() => {
+    if (release.status === 'failed' || release.status === 'published') return;
+    const timer = window.setInterval(reload, 3000);
+    return () => window.clearInterval(timer);
+  }, [release.status, reload]);
+  async function retry() {
+    setBusy(true); setMessage('');
+    try { await api(`/api/plan-reports/${id}/retry`, 'POST', {}); reload(); }
+    catch (err) { setMessage((err as Error).message); }
+    finally { setBusy(false); }
+  }
+  return <div className="workspace-strip flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm print:hidden">
+    <strong>发版报告 · {release.version}</strong>
+    <span role="status">{releaseLabels[release.status]} {release.error} {message}</span>
+    {release.status === 'failed' && user?.role === 'admin' && <Button variant="secondary" disabled={busy} onClick={retry}>重试发布</Button>}
+    {release.url && <><Button asChild variant="secondary"><a href={release.url} target="_blank" rel="noreferrer">打开 GitLab Pages</a></Button>
+      <Button variant="ghost" onClick={async () => {
+        try { await navigator.clipboard.writeText(release.url!); setMessage('链接已复制'); }
+        catch { setMessage(release.url!); }
+      }}>复制链接</Button></>}
+  </div>;
+}
+
 export function PlanReportPage({ id }: { id: string }) {
   const currentProjectId = useWorkspaceProjectId();
-  const { data: report, error, update } = useResource<PlanReport>(`/api/plan-reports/${id}`);
+  const { data: report, error, update, reload } = useResource<PlanReport>(`/api/plan-reports/${id}`);
   const summary = report?.summary;
   useCloudPageDetails({ pageType: 'plan_report', projectId: summary?.plan.projectId, reportId: id, contextStatus: summary ? 'ready' : error ? 'unavailable' : 'loading' });
   return <div className="flex min-w-0 flex-col">
@@ -1071,6 +1127,7 @@ export function PlanReportPage({ id }: { id: string }) {
     </div>
     <PlanError error={error} />
     {!report && !error && <p role="status">正在加载报告…</p>}
+    {report?.release && <ReleaseBar id={id} release={report.release} reload={reload} />}
     {report && <PublishedResults report={report} saved={update} />}
   </div>;
 }

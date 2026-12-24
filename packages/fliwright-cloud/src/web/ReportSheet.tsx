@@ -1,14 +1,10 @@
 import React, { useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, CircleDashed, Printer } from 'lucide-react';
+import { reportLabels as labels, summarizeReport, type ReportStatus } from '@fliwright/cli/report-sheet';
 import { Button } from './components/ui/button.js';
 import { ResultIcon } from './ui.js';
 
-const labels = {
-  passed: '通过', failed: '失败', skipped: '跳过', blocked: '阻塞', interrupted: '中断',
-  running: '进行中', pending: '待执行', unknown: '未知',
-};
-export type ReportStatus = keyof typeof labels;
-const statuses = Object.keys(labels) as ReportStatus[];
+export type { ReportStatus } from '@fliwright/cli/report-sheet';
 
 export function reportStatus(value: unknown): ReportStatus {
   return typeof value === 'string' && Object.hasOwn(labels, value) ? value as ReportStatus : 'unknown';
@@ -40,14 +36,8 @@ export function ReportSheet({ title, kind, verdict, metadata, rows, unit, filter
   unit: '用例' | '验证项'; filters?: ReactNode; children?: ReactNode; notes?: ReactNode;
 }) {
   const [filter, setFilter] = useState<ReportStatus | 'all'>('all');
-  const [expanded, setExpanded] = useState(() => {
-    const first = rows.find(row => row.status === 'failed') ?? rows.find(row => row.status === 'blocked') ?? rows[0];
-    return new Set(first ? [first.id] : []);
-  });
-  const counts = statuses.map(status => ({ status, count: rows.filter(row => row.status === status).length }));
-  const passed = counts.find(item => item.status === 'passed')!.count;
-  const measured = counts.filter(item => item.count || ['passed', 'failed', 'skipped'].includes(item.status));
-  const total = rows.length;
+  const { total, measured, filters: options, arcs, rate, firstIndex } = summarizeReport(rows, labels);
+  const [expanded, setExpanded] = useState(() => new Set(firstIndex < 0 ? [] : [rows[firstIndex].id]));
   const visible = rows.filter(row => row.matches !== false && (filter === 'all' || row.status === filter));
   const allOpen = visible.every(row => expanded.has(row.id));
   function toggle(items: ReportRow[], open: boolean) {
@@ -69,16 +59,10 @@ export function ReportSheet({ title, kind, verdict, metadata, rows, unit, filter
         <div className="report-chart">
           <svg viewBox="0 0 100 100" aria-hidden="true">
             <circle cx="50" cy="50" r="45" stroke="var(--muted)" />
-            {measured.map(({ status, count }, index) => {
-              if (!count) return null;
-              const preceding = measured.slice(0, index).reduce((sum, item) => sum + item.count, 0);
-              const arc = 100 * count / total;
-              const gap = count === total ? 0 : Math.min(0.85, arc / 4);
-              return <circle key={status} cx="50" cy="50" r="45" pathLength="100" data-result={status}
-                stroke="var(--result)" strokeDasharray={`${arc - gap} 100`} strokeDashoffset={-100 * preceding / total} />;
-            })}
+            {arcs.map(({ status, dash, offset }) => <circle key={status} cx="50" cy="50" r="45" pathLength="100" data-result={status}
+              stroke="var(--result)" strokeDasharray={dash} strokeDashoffset={offset} />)}
           </svg>
-          <strong>{total ? `${Number((100 * passed / total).toFixed(1))}%` : '—'}</strong>
+          <strong>{rate}</strong>
           <span>通过率</span>
         </div>
         <dl className="report-counts">
@@ -95,7 +79,7 @@ export function ReportSheet({ title, kind, verdict, metadata, rows, unit, filter
         <h2>{unit}明细</h2>
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="按结果筛选">
           <Button variant="ghost" size="sm" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部 {rows.length}</Button>
-          {counts.filter(item => item.count).map(({ status, count }) => <Button key={status} variant="ghost" size="sm"
+          {options.map(({ status, count }) => <Button key={status} variant="ghost" size="sm"
             aria-pressed={filter === status} onClick={() => setFilter(status)}>{labels[status]} {count}</Button>)}
         </div>
         {filters}

@@ -34,8 +34,10 @@ it('composes an existing runner constructor and hooks while retaining Vitest ass
       test('preserves assertion failure', () => expect(1).toBe(2));
       test('snapshot', () => expect({ value: 1 }).toMatchInlineSnapshot(${JSON.stringify('{\n  "value": 1,\n}')}));
     `);
+    // Use the same Vitest installation as TestRunner above, including in linked app workspaces.
+    const cli = new URL('vitest.mjs', import.meta.resolve('vitest/package.json'));
     const result = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, [fileURLToPath(new URL('../../../node_modules/vitest/vitest.mjs', import.meta.url)), 'run', '--config', join(root, 'vitest.config.mjs')], {
+      const child = spawn(process.execPath, [fileURLToPath(cli), 'run', '--config', join(root, 'vitest.config.mjs')], {
         cwd: root, env: { ...process.env, FLIWRIGHT_RUN_ID: 'composed',
           FLIWRIGHT_RUNS_ROOT: join(root, 'runs'), FLIWRIGHT_SESSION_RESULTS_PATH: sessions },
       });

@@ -22,7 +22,7 @@ final class RunObservationTests: XCTestCase {
         let observation = RunObservation()
         let old = try self.observation("old", device: a.id, state: "failed")
         observation.update([old])
-        XCTAssertNil(observation.current)
+        XCTAssertTrue(observation.activeRuns.isEmpty)
         XCTAssertEqual(old.name, "old 接收聊天消息")
         var first = try self.observation("first", device: a.id)
         var second = try self.observation("second", device: b.id)
@@ -41,14 +41,14 @@ final class RunObservationTests: XCTestCase {
         first.state = "completed"
         observation.update([second, first, old])
         XCTAssertNil(panes().first?.activity)
-        XCTAssertEqual(observation.current?.id, second.id)
+        XCTAssertEqual(observation.activeRuns, [second])
         second.state = "failed"
         observation.update([second, first, old])
         XCTAssertTrue(observation.activeRuns.isEmpty)
-        XCTAssertEqual(observation.result?.id, second.id)
+        XCTAssertEqual(observation.runs, [second, first, old])
         XCTAssertTrue(apps.active === app)
         observation.stop()
-        XCTAssertNil(observation.current)
+        XCTAssertTrue(observation.runs.isEmpty)
     }
 
     func testClosingSelectedPreviewFocusesRemainingDevice() {
@@ -138,7 +138,7 @@ extension RunObservationTests {
         ]))
         feed.display(surface)
         func workspace() -> some View {
-            DeviceContent(run: run.active ? run : nil, device: device, playback: playback) { _, reason in
+            DeviceContent(run: run.active ? run : nil, device: device, playback: playback, controls: { _ in EmptyView() }) { _, reason in
                 SimulatorDisplayHost(feed: feed, interactive: reason == nil) { XCTFail("Input failed") }
             }
         }
@@ -190,7 +190,7 @@ extension RunObservationTests {
                 "state": finished ? "completed" : "running", "seq": count, "source": "Codex", "deviceId": device.id,
                 "steps": steps, "total": 15, "passed": finished ? count / 4 : (count - 1) / 4, "skipped": finished ? 15 - count / 4 : 0])
             let run = try JSONDecoder().decode(ObservedRun.self, from: data)
-            return DeviceContent(run: finished ? nil : run, device: device, playback: playback) { _, _ in
+            return DeviceContent(run: finished ? nil : run, device: device, playback: playback, controls: { _ in EmptyView() }) { _, _ in
                 Image(decorative: image, scale: 2).resizable().scaledToFit().clipShape(RoundedRectangle(cornerRadius: 22))
                     .onAppear { appearances += 1 }
                     .onDisappear { disappearances += 1 }

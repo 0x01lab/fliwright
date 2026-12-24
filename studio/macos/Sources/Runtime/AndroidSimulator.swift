@@ -71,14 +71,25 @@ private final class AndroidChannel: @unchecked Sendable {
                     return
                 }
                 let pool = AndroidSurfacePool()
+                #if DEBUG
+                var received = 0
+                #endif
                 let request = AndroidWire.imageRequest(edge: edge, handle: image.handle)
                 let status = rpc.request("streamScreenshot", payload: request) { data in
                     do {
                         guard let frame = try AndroidFrame(data, edge: edge) else { return true }
                         // Both processes hold the mapping now. Remove its name even if Studio exits unexpectedly.
                         image.unlinkHandle()
-                        if let snapshot = try pool.snapshot(frame, image: image),
-                           case .terminated = continuation.yield(snapshot) { return false }
+                        #if DEBUG
+                        received += 1
+                        let begin = CACurrentMediaTime()
+                        #endif
+                        guard let snapshot = try pool.snapshot(frame, image: image) else { return true }
+                        #if DEBUG
+                        snapshot.received = received
+                        snapshot.copyMs = (CACurrentMediaTime() - begin) * 1000
+                        #endif
+                        if case .terminated = continuation.yield(snapshot) { return false }
                         return true
                     } catch { continuation.finish(throwing: error); return false }
                 }
@@ -154,10 +165,16 @@ private final class AndroidChannel: @unchecked Sendable {
                     if frame.rotation != rotation { feed.view?.releaseTouch() }
                     rotation = frame.rotation
                     displayed = frame
+                    #if DEBUG
+                    feed.didReceiveAndroid?(frame.received, frame.copyMs)
+                    #endif
                     feed.display(frame.surface)
                     if !ready {
                         ready = true
                         feed.send = { [self] in send($0) }
+                        feed.rotate = { [self] in
+                            _ = try await input.call("setPhysicalModel", AndroidWire.rotate(landscape: rotation % 2 == 0))
+                        }
                         connected()
                     }
                 }
@@ -173,6 +190,10 @@ private final class AndroidChannel: @unchecked Sendable {
 private final class AndroidSnapshot: @unchecked Sendable {
     let surface: IOSurface
     let rotation: Int
+    #if DEBUG
+    var received = 0
+    var copyMs = 0.0
+    #endif
 
     init(_ surface: IOSurface, rotation: Int) {
         self.surface = surface
@@ -204,7 +225,7 @@ private final class AndroidSurfacePool {
         defer { target.unlock(options: [], seed: nil) }
         var source = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: image.pixels), height: UInt(h), width: UInt(w), rowBytes: w * 4)
         var dest = vImage_Buffer(data: target.baseAddress, height: UInt(h), width: UInt(w), rowBytes: target.bytesPerRow)
-        guard vImagePermuteChannels_ARGB8888(&source, &dest, [2, 1, 0, 3], 0) == kvImageNoError else { throw AndroidWire.invalid }
+        guard vImagePermuteChannels_ARGB8888(&source, &dest, [2, 1, 0, 3], vImage_Flags(kvImageDoNotTile)) == kvImageNoError else { throw AndroidWire.invalid }
         return AndroidSnapshot(target, rotation: frame.rotation)
     }
 }

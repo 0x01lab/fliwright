@@ -10,12 +10,12 @@ export class ServerTddLoopStatusSource implements TddLoopStatusSource {
   private owner?: LocalClient;
   private epoch = 0;
   private disposed = false;
-  constructor(private readonly cwd:string|undefined, private readonly entry:string, private readonly trusted:()=>boolean) {}
+  constructor(private readonly cwd:string|undefined, private readonly entry:()=>string, private readonly trusted:()=>boolean) {}
 
   async read() {
     if (this.disposed || !this.cwd || !this.trusted()) { this.release(); return; }
     const epoch = this.epoch;
-    const {client} = (await connectServer(this.entry))!;
+    const {client} = (await connectServer(this.entry()))!;
     try {
       const projectHandle = await openProject(client,this.cwd,'blackbox',['observe','execute'],'Read TDD status');
       const sessions: Session[] = [];
@@ -43,7 +43,7 @@ export class ServerTddLoopStatusSource implements TddLoopStatusSource {
     if (this.owner) return;
     const epoch = this.epoch;
     const {sessionId,generation} = this.selected;
-    const {client} = (await connectServer(this.entry))!;
+    const {client} = (await connectServer(this.entry()))!;
     try {
       const projectHandle = await openProject(client,this.cwd,'blackbox',['observe','execute','control'],'Take control of TDD');
       await client.call('tdd.takeOver',{projectHandle,sessionId,generation,operationId:randomUUID()});

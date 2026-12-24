@@ -13,7 +13,7 @@ const data = join(cache, 'Data')
 const products = join(data, 'Build/Products/Debug')
 const helper = join(cache, 'views')
 const project = 'macos/Studio.xcodeproj'
-const cli = process.env.STUDIO_SERVER_CLI ?? join(root, 'packages/fliwright-cli/dist/index.js')
+const cli = process.env.FLIWRIGHT_SERVER_CLI ?? process.env.STUDIO_SERVER_CLI ?? join(root, 'packages/fliwright-cli/dist/index.js')
 
 export function createSession({ patch, build, launch, warn }) {
   let applied, app
@@ -201,7 +201,9 @@ function acquireLock() {
 async function main() {
   mkdirSync(cache, { recursive: true })
   acquireLock()
-  if (!existsSync(cli)) await exec('pnpm', ['--filter', '@fliwright/cli...', 'build'], { cwd: root })
+  if (!process.env.FLIWRIGHT_SERVER_CLI && !process.env.STUDIO_SERVER_CLI) {
+    await exec('pnpm', ['--filter', '@fliwright/cli...', 'build'], { cwd: root })
+  }
   try { await prepareHelper() }
   catch (error) {
     hot = false

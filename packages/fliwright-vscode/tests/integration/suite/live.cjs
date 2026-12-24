@@ -67,7 +67,7 @@ exports.run = async function run(extension) {
   const {FliwrightDriver} = await import('@fliwright/core');
   const cwd = vscode.workspace.workspaceFolders[0].uri.fsPath;
   const ui = await workbench();
-  const {client,hello} = await connectServer(join(extension.extensionPath, 'dist/local/dist/session/server.js'));
+  const {client,hello} = await connectServer(join(__dirname, '../../../../fliwright-cli/dist/session/shared/server.js'), undefined, false);
   const projectHandle = await openProject(client,cwd,'blackbox',['observe','execute','control'],'Live VSIX smoke');
   const rpc = (method,params={}) => client.call(method,{projectHandle,...params},60000);
   const cli = async (...args) => {

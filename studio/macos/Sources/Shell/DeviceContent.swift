@@ -16,11 +16,12 @@ final class CaptionPlayback {
 }
 
 /// The layout changes around a single device view. Resizing never replaces the feed.
-struct DeviceContent<Screen: View>: View {
+struct DeviceContent<Screen: View, Controls: View>: View {
     let run: ObservedRun?
     let device: LocalDevice
     var previewRestriction: String?
     @Bindable var playback: CaptionPlayback
+    let controls: (String?) -> Controls
     @ViewBuilder let display: (LocalDevice, String?) -> Screen
 
     private var readOnlyReason: String? { run?.active == true ? "Read-only during test run" : previewRestriction }
@@ -37,7 +38,11 @@ struct DeviceContent<Screen: View>: View {
             let stack = compact ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
             VStack(spacing: 0) {
                 stack {
-                    screen.frame(width: width, height: max(0, height - detail))
+                    VStack(spacing: 8) {
+                        screen
+                        controls(readOnlyReason)
+                    }
+                    .frame(width: width, height: max(0, height - detail))
                     if let run, showSteps {
                         results(run, compact: compact)
                             .frame(width: compact ? bounds.size.width : bounds.size.width - width,

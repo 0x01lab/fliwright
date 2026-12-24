@@ -31,11 +31,6 @@ struct ProjectAsset: Decodable, Identifiable, Hashable {
     let items: [String]
     let issue: String?
     var id: String { path }
-
-    func matches(_ filter: String) -> Bool {
-        let text = ([title, path, kind.title] + items).joined(separator: " ")
-        return filter.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedCaseInsensitiveContains($0) }
-    }
 }
 
 struct AssetDocument: Decodable {
@@ -115,6 +110,8 @@ struct CollectedTest: Decodable, Identifiable, Hashable {
     let titlePath: [String]
     let duplicateIndex: Int
     let disabled: Bool?
+    struct Identity: Decodable, Hashable { let id, name: String }
+    let virtualUser: Identity?
     var id: String { caseId }
     var title: String { titlePath.joined(separator: " › ") }
     var selection: [String: Any] {
@@ -142,15 +139,19 @@ struct LocalRun: Identifiable {
 @MainActor @Observable
 final class ResourceBrowser {
     private struct Catalog: Decodable { let files: [ProjectAsset]; let warnings: [String] }
-    private struct Cases: Decodable {
-        struct File: Decodable { let file: String; let cases: [CollectedTest]; let errors: [String] }
-        let files: [File]
-    }
     private struct Result: Decodable { let message, artifact, id, state, output, deviceId: String? }
 
     private(set) var files: [ProjectAsset] = []
     private(set) var devices: [LocalDevice] = []
     private(set) var tests: [String: [CollectedTest]] = [:]
+    private(set) var userCatalogID: UUID?
+    private(set) var userGroups: [UserTestGroup] = []
+    private(set) var userError: String?
+    private(set) var userWarning: String?
+    private(set) var collectingUsers = false
+    private(set) var usersLoaded = false
+    var avatars: [String: String] = [:]
+    var selectedUserID: String?
     private(set) var collecting = Set<String>()
     private(set) var selection: AssetSelection?
     private(set) var document: AssetDocument?
@@ -169,7 +170,13 @@ final class ResourceBrowser {
         destinationKeys.map { key in devices.first { $0.destinationKey == key }?.id ?? key }
     }
     private(set) var recentDevices: [String] = []
-    private(set) var pendingDevices: [LocalDevice] = []
+    private struct TestRequest {
+        let params: [String: Any]
+        let title: String
+        let caseID: String?
+        let target: LocalDevice?
+    }
+    private var pendingTests: ArraySlice<TestRequest> = []
     private(set) var batchStart: String?
     var deviceID: String? { deviceIDs.first }
     var batch: [LocalRun] {
@@ -198,9 +205,19 @@ final class ResourceBrowser {
         [location, item ?? asset?.title].compactMap { $0 }.joined(separator: " · ")
     }
 
+    private func invalidateUsers() {
+        userCatalogID = nil
+        userGroups = []
+        userError = nil
+        userWarning = nil
+        collectingUsers = false
+        usersLoaded = false
+    }
+
     func reset() {
+        invalidateUsers()
         poll?.cancel()
-        pendingDevices.removeAll()
+        pendingTests.removeAll()
         devices = []
         destinationKeys = []
         preparation = nil
@@ -223,6 +240,7 @@ final class ResourceBrowser {
     func refresh(_ runtime: ProjectRuntime) async {
         let token = UUID()
         catalogID = token
+        invalidateUsers()
         collecting.removeAll()
         do {
             let result: Catalog = try await runtime.request("resources.list")
@@ -231,6 +249,7 @@ final class ResourceBrowser {
             let previousVersion = document?.revision
             let previousCases = tests
             files = result.files
+            userCatalogID = token
             warning = result.warnings.isEmpty ? nil : result.warnings.joined(separator: "\n")
             tests = [:]
             if let previous = selection {
@@ -273,7 +292,7 @@ final class ResourceBrowser {
         guard collecting.insert(asset.path).inserted else { return }
         let token = catalogID
         defer { if token == catalogID { collecting.remove(asset.path) } }
-        let result: Cases = try await runtime.request("tests.catalog", ["pattern": asset.path])
+        let result: TestCatalog = try await runtime.request("tests.catalog", ["pattern": asset.path])
         guard token == catalogID, runtime.trusted else { return }
         guard let file = result.files.first(where: { $0.file == asset.path }), file.errors.isEmpty else {
             throw HostFailure("Could not collect \(asset.path). Check project dependencies and declarations.")
@@ -283,6 +302,36 @@ final class ResourceBrowser {
             selection = AssetSelection(path: asset.path)
         }
         if file.cases.isEmpty { runtime.notice = "No test cases collected." }
+    }
+
+    func collectUsers(_ runtime: ProjectRuntime) async {
+        guard runtime.online, runtime.trusted, !collectingUsers, !usersLoaded, let token = userCatalogID else { return }
+        collectingUsers = true
+        userError = nil
+        defer { if token == userCatalogID { collectingUsers = false } }
+        do {
+            let paths = files.filter { $0.kind == .test }.map(\.path)
+            // Render identities immediately, even in projects with no tests or a slow Vitest collection.
+            let roster: TestCatalog = try await runtime.request("tests.catalog", ["patterns": [String]()])
+            guard token == userCatalogID, runtime.trusted else { return }
+            userGroups = try roster.userGroups()
+            if !paths.isEmpty {
+                let catalog: TestCatalog = try await runtime.request("tests.catalog", ["patterns": paths])
+                guard token == userCatalogID, runtime.trusted else { return }
+                userGroups = try catalog.userGroups()
+                var missing = Set(paths)
+                for file in catalog.files where file.errors.isEmpty {
+                    tests[file.file] = file.cases
+                    missing.remove(file.file)
+                }
+                if !missing.isEmpty {
+                    userWarning = "Could not collect \(missing.count) test files. Results are partial.\n" + missing.sorted().joined(separator: "\n")
+                }
+            }
+            usersLoaded = true
+        } catch {
+            if token == userCatalogID { userError = error.localizedDescription }
+        }
     }
 
     func selectTest(_ test: CollectedTest) throws {
@@ -425,6 +474,43 @@ final class ResourceBrowser {
         return (result, device?.name)
     }
 
+    func runUserTests(_ cases: [CollectedTest], _ runtime: ProjectRuntime) async throws {
+        guard runtime.trusted, runtime.online, usersLoaded, running == nil, preparation == nil,
+              !recording, runtime.task?.active != true, let first = cases.first,
+              let group = userGroups.first(where: { $0.id == first.virtualUser?.id }),
+              cases == group.runnable || (cases.count == 1 && group.runnable.contains(first)) else {
+            throw HostFailure("Select a runnable case or refresh Virtual Users.")
+        }
+        let token = userCatalogID
+        let targets = destinationKeys.compactMap { key in devices.first { $0.destinationKey == key && $0.testDestination } }
+        guard targets.count == destinationKeys.count else { throw HostFailure("The selected device is unavailable.") }
+        let destinations: [LocalDevice?] = targets.isEmpty ? [nil] : targets
+        preparation = "Checking test files…"
+        defer { preparation = nil }
+        var revisions = [String: String]()
+        var requests = [TestRequest]()
+        for test in cases {
+            if revisions[test.file] == nil {
+                let source: AssetDocument = try await runtime.request("resources.read", ["path": test.file])
+                guard token == userCatalogID, runtime.trusted else { throw HostFailure("The project changed. Refresh Virtual Users.") }
+                revisions[test.file] = source.revision
+            }
+            var params: [String: Any] = ["action": "run", "path": test.file, "selection": test.selection,
+                                         "vmUrl": endpoint.trimmingCharacters(in: .whitespacesAndNewlines)]
+            params["revision"] = revisions[test.file]
+            for target in destinations {
+                requests.append(TestRequest(params: params, title: test.title, caseID: test.id, target: target))
+            }
+        }
+        endpoint = ""
+        let request = requests[0]
+        let (result, destination) = try await startTest(request.params, target: request.target, runtime)
+        guard let id = result.id else { throw HostFailure("Task unavailable.") }
+        track(LocalRun(id: id, title: request.title, state: "running", destination: destination,
+                       deviceID: result.deviceId ?? request.target?.id, caseID: request.caseID),
+              remaining: requests.dropFirst(), label: cases.count > 1 ? group.name : first.title, runtime)
+    }
+
     func perform(_ action: String, _ runtime: ProjectRuntime) async throws {
         var params: [String: Any] = ["action": action, "vmUrl": endpoint.trimmingCharacters(in: .whitespacesAndNewlines)]
         endpoint = ""
@@ -435,7 +521,7 @@ final class ResourceBrowser {
             params["index"] = selection.index
             params["selection"] = selection.test?.selection
         }
-        if action == "cancel" { params["id"] = running?.id; pendingDevices.removeAll() }
+        if action == "cancel" { params["id"] = running?.id; pendingTests.removeAll() }
         if action == "run", deviceIDs.count > 1, asset?.kind != .test {
             throw HostFailure("Choose one device to run a script.")
         }
@@ -466,55 +552,73 @@ final class ResourceBrowser {
         }
         if action == "record" { recording = true }
         if action == "run", let id = result.id {
-            batchStart = id
-            runtime.observation.refresh()
-            pendingDevices = Array(targets.dropFirst())
-            runs.insert(LocalRun(id: id, title: title, state: "running", destination: destination, deviceID: result.deviceId ?? targets.first?.id, caseID: caseID), at: 0)
-            poll = Task { [weak self, weak runtime] in
-                while !Task.isCancelled {
-                    do {
-                        try await Task.sleep(for: .milliseconds(600))
-                        guard let self, let runtime, let current = self.running else { return }
-                        let result: Result = try await runtime.resource(["action": "status", "id": current.id])
-                        guard self.running?.id == current.id, result.id == current.id else { return }
-                        self.runs[0].output = result.output ?? ""
-                        self.runs[0].cleanupWarning = result.message
-                        let state = result.state ?? "unknown"
-                        if ["passed", "failed"].contains(state), let device = self.pendingDevices.first {
-                            // Keep the run busy until the host acknowledges the next destination.
-                            let (started, _) = try await self.startTest(params, target: device, runtime)
-                            guard !Task.isCancelled, let nextID = started.id else { return }
-                            let cancelled = self.pendingDevices.isEmpty
-                            if !cancelled { self.pendingDevices.removeFirst() }
-                            self.runs[0].state = state
-                            self.runs.insert(LocalRun(id: nextID, title: title, state: "running", destination: device.name, deviceID: started.deviceId ?? device.id, caseID: caseID), at: 0)
-                            runtime.observation.refresh()
-                            if cancelled { try await self.perform("cancel", runtime) }
-                        } else {
-                            self.runs[0].state = state
-                            if self.running == nil {
-                                self.pendingDevices.removeAll()
-                                runtime.notice = "\(title) · \(self.batch.contains { $0.state == "failed" } ? "failed" : state) · See History"
-                                if let warning = self.batch.compactMap({ $0.cleanupWarning }).first {
-                                    runtime.notice = (runtime.notice ?? "") + " · " + warning
-                                }
-                                return
-                            }
-                        }
-                    } catch {
-                        if !Task.isCancelled, let self, self.running != nil {
-                            self.runs[0].state = "interrupted"
-                            self.pendingDevices.removeAll()
-                            runtime?.notice = error.localizedDescription
-                        }
-                        return
-                    }
-                }
-            }
+            let remaining = targets.dropFirst().map { TestRequest(params: params, title: title, caseID: caseID, target: $0) }
+            track(LocalRun(id: id, title: title, state: "running", destination: destination,
+                           deviceID: result.deviceId ?? targets.first?.id, caseID: caseID),
+                  remaining: remaining[...], label: title, runtime)
         } else if action == "cancel", running?.id == result.id, running != nil { runs[0].state = "stopping" }
         else if token == readID || action == "stopRecording" {
             message = result.message
             artifact = result.artifact
+        }
+    }
+
+    private func track(_ first: LocalRun, remaining: ArraySlice<TestRequest>, label: String, _ runtime: ProjectRuntime) {
+        batchStart = first.id
+        runtime.observation.refresh()
+        pendingTests = remaining
+        runs.insert(first, at: 0)
+        poll = Task { [weak self, weak runtime] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .milliseconds(600))
+                    guard let self, let runtime, let current = self.running else { return }
+                    let result: Result = try await runtime.resource(["action": "status", "id": current.id])
+                    guard self.running?.id == current.id, result.id == current.id else { return }
+                    self.runs[0].output = result.output ?? ""
+                    self.runs[0].cleanupWarning = result.message
+                    let state = result.state ?? "unknown"
+                    if ["passed", "failed"].contains(state), let next = self.pendingTests.first {
+                        // Keep the batch busy until the host acknowledges the next case or destination.
+                        do {
+                            let (started, destination) = try await self.startTest(next.params, target: next.target, runtime)
+                            guard !Task.isCancelled else { return }
+                            guard let nextID = started.id else { throw HostFailure("Task unavailable.") }
+                            let cancelled = self.pendingTests.popFirst() == nil
+                            self.runs[0].state = state
+                            self.runs.insert(LocalRun(id: nextID, title: next.title, state: "running", destination: destination,
+                                                      deviceID: started.deviceId ?? next.target?.id, caseID: next.caseID), at: 0)
+                            runtime.observation.refresh()
+                            if cancelled { try await self.perform("cancel", runtime) }
+                        } catch {
+                            if !Task.isCancelled, self.running?.id == current.id {
+                                self.runs[0].state = state
+                                self.pendingTests.removeAll()
+                                runtime.notice = "Could not start \(next.title). \(error.localizedDescription)"
+                                return
+                            }
+                            throw error
+                        }
+                    } else {
+                        self.runs[0].state = state
+                        if self.running == nil {
+                            self.pendingTests.removeAll()
+                            runtime.notice = "\(label) · \(self.batch.contains { $0.state == "failed" } ? "failed" : state) · See History"
+                            if let warning = self.batch.compactMap({ $0.cleanupWarning }).first {
+                                runtime.notice = (runtime.notice ?? "") + " · " + warning
+                            }
+                            return
+                        }
+                    }
+                } catch {
+                    if !Task.isCancelled, let self, self.running != nil {
+                        self.runs[0].state = "interrupted"
+                        self.pendingTests.removeAll()
+                        runtime?.notice = error.localizedDescription
+                    }
+                    return
+                }
+            }
         }
     }
 }

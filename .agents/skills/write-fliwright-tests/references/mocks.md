@@ -36,13 +36,12 @@ test('register flow', async ({ page, flow, mock }) => {
     });
   });
 
-  await flow.step('Submit form', async () => {
+  await flow.step('Submit the form and check for registration confirmation', async () => {
     await page.getByText('提交').click();
+    await expect(page.getByText('注册成功'), 'Registration succeeded').toBeVisible();
+    const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
+    viExpect(calls.length).toBeGreaterThanOrEqual(1);
   });
-
-  await expect(page.getByText('注册成功'), 'Registration succeeded').toBeVisible();
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
 });
 ```
 

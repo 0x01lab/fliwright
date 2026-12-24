@@ -8,6 +8,7 @@ struct WorkspaceState: Codable, Equatable {
     var viewport: Viewport?
     var devices: [String]
     var lastTestSimulator: String?
+    var virtualUserAvatars: [String: String]?
     var notebook: NotebookList.Selection
     var taskID: String?
     var sessionID: String?
@@ -21,6 +22,7 @@ struct WorkspaceState: Codable, Equatable {
         viewport = shell.viewport
         devices = shell.browser.destinationKeys
         lastTestSimulator = runtime.lastTestSimulator
+        virtualUserAvatars = shell.browser.avatars.isEmpty ? nil : shell.browser.avatars
         notebook = runtime.notebookSelection
         taskID = runtime.task?.taskId ?? (runtime.attachID.isEmpty ? nil : runtime.attachID)
         sessionID = runtime.task?.sessionId ?? runtime.lastSessionID
@@ -41,6 +43,7 @@ extension ProjectRuntime {
             attachID = state.taskID ?? ""
             lastSessionID = state.sessionID
             lastTestSimulator = state.lastTestSimulator
+            browser.avatars = state.virtualUserAvatars ?? [:]
             shell.resource = Resource.workspaces.first { $0.rawValue == state.resource } ?? .map
             browser.selectDevices(state.devices)
         } catch {

@@ -1,10 +1,21 @@
 import Metal
 import SwiftUI
 
+enum AndroidPreview {
+    // Request the fitted content's physical pixels, not the empty space around it.
+    static func edge(in bounds: CGSize, screen: CGSize, scale: CGFloat, active: Bool) -> Int {
+        let fitted = SimulatorViewport(bounds: CGRect(origin: .zero, size: bounds), screen: screen).rect
+        let pixels = max(fitted.width, fitted.height) * scale
+        let maximum: CGFloat = active ? 2048 : 1536
+        return Int(ceil(min(maximum, max(512, pixels)) / 128)) * 128
+    }
+}
+
 // Keep high frequency frames out of SwiftUI observation and layout.
 @MainActor final class SimulatorFeed {
     #if DEBUG
     var didRefresh: (() -> Void)?
+    var didReceiveAndroid: ((Int, Double) -> Void)?
     var didPresent: (@MainActor @Sendable (Double) -> Void)?
     #endif
     weak var view: SimulatorDisplay? {
@@ -15,14 +26,36 @@ import SwiftUI
     private var lastNotification: ContinuousClock.Instant?
     private var immediateUntil = ContinuousClock.now
     var presentsImmediately: Bool { .now < immediateUntil }
-    private(set) var size = CGSize.zero
+    // Only geometry changes need to invalidate the SwiftUI device frame.
+    @Observable final class Dimensions {
+        var size = CGSize.zero
+        var rotatedLeft = false
+    }
+    private let dimensions = Dimensions()
+    var size: CGSize { dimensions.size }
+    var rotatedLeft: Bool {
+        get { dimensions.rotatedLeft }
+        set { dimensions.rotatedLeft = newValue; view?.refresh() }
+    }
+    var displaySize: CGSize { rotatedLeft ? CGSize(width: size.height, height: size.width) : size }
+    var rotate: (() async throws -> Void)?
     private(set) var surface: IOSurface?
     private(set) var contents: CGImage?
     var send: ((SimulatorInput) -> Bool)?
-    var androidEdge = 1024 {
+    var androidEdge = 1536 {
         didSet { if androidEdge != oldValue { resizeAndroid?() } }
     }
-    var resizeAndroid: (() -> Void)?
+    private var needsPresentation = false
+    var paceAndroid = false {
+        didSet {
+            guard paceAndroid != oldValue, resizeAndroid != nil else { return }
+            updateDisplayLink()
+            if !paceAndroid && needsPresentation { presentSurface() }
+        }
+    }
+    var resizeAndroid: (() -> Void)? {
+        didSet { updateDisplayLink() }
+    }
     private var lastInput: ContinuousClock.Instant?
     var interacting: Bool { lastInput.map { .now - $0 < .milliseconds(600) } ?? false }
 
@@ -42,13 +75,18 @@ import SwiftUI
     private func updateDisplayLink() {
         displayLink?.invalidate()
         displayLink = nil
-        guard let view, ticks != nil else { return }
+        guard let view, ticks != nil || (paceAndroid && resizeAndroid != nil) else { return }
         let link = view.displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
 
     @objc private func tick() {
+        if resizeAndroid != nil {
+            if needsPresentation { presentSurface() }
+            else { displayLink?.isPaused = true }
+            return
+        }
         if presentsImmediately, let lastNotification, .now - lastNotification < .milliseconds(40) { return }
         ticks?.yield(())
     }
@@ -62,7 +100,11 @@ import SwiftUI
     }
 
     func input(_ event: SimulatorInput) -> Bool {
-        guard send?(event) == true else { return false }
+        let mapped: SimulatorInput
+        if rotatedLeft, case .touch(let phase, let point) = event {
+            mapped = .touch(phase, CGPoint(x: 1 - point.y, y: point.x))
+        } else { mapped = event }
+        guard send?(mapped) == true else { return false }
         lastInput = .now
         // A tap can produce several frames before the app actually responds.
         switch event {
@@ -75,7 +117,22 @@ import SwiftUI
     func display(_ surface: IOSurface) {
         self.surface = surface
         contents = nil
-        size = CGSize(width: surface.width, height: surface.height)
+        let nextSize = CGSize(width: surface.width, height: surface.height)
+        if nextSize != size {
+            dimensions.size = nextSize
+            view?.updateResolution()
+        }
+        // Only the latest Android frame needs a drawable on each refresh.
+        if resizeAndroid != nil, let displayLink, !presentsImmediately {
+            needsPresentation = true
+            if displayLink.isPaused { displayLink.isPaused = false }
+        } else {
+            presentSurface()
+        }
+    }
+
+    private func presentSurface() {
+        needsPresentation = false
         view?.refresh()
         #if DEBUG
         didRefresh?()
@@ -84,22 +141,32 @@ import SwiftUI
 
     func display(_ contents: CGImage, size: CGSize) {
         surface = nil
+        needsPresentation = false
         self.contents = contents
-        self.size = size
+        if self.size != size { dimensions.size = size }
         view?.refresh()
         #if DEBUG
         didRefresh?()
         #endif
     }
 
-    // The simulator keeps writing to shared memory even while Studio is paused.
-    func freeze() {
-        guard let surface else { return }
+    var currentImage: CIImage? {
+        guard let surface else { return contents.map { CIImage(cgImage: $0) } }
         let source = CIImage(ioSurface: surface)
-        if let image = CIContext().createCGImage(source, from: source.extent, format: .BGRA8,
-                                                colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false) {
-            display(image, size: size)
-        }
+        return rotatedLeft ? source.oriented(.left) : source
+    }
+
+    // Copy eagerly. The simulator can overwrite the shared surface while a save panel is open.
+    private static let snapshotContext = CIContext()
+    func snapshot() -> CGImage? {
+        if let contents { return contents }
+        guard let source = currentImage else { return nil }
+        return Self.snapshotContext.createCGImage(source, from: source.extent, format: .BGRA8,
+                                                  colorSpace: CGColorSpaceCreateDeviceRGB(), deferred: false)
+    }
+
+    func freeze() {
+        if let image = snapshot() { display(image, size: size) }
     }
 }
 
@@ -107,6 +174,9 @@ struct SimulatorDisplayHost: NSViewRepresentable {
     let feed: SimulatorFeed
     let interactive: Bool
     var activate: (() -> Void)?
+    var active = true
+    var isSplit = false
+    var radius: CGFloat = 0
     let failed: () -> Void
 
     func makeNSView(context: Context) -> SimulatorDisplay {
@@ -124,9 +194,13 @@ struct SimulatorDisplayHost: NSViewRepresentable {
             feed.view = view
             view.refresh()
         }
+        feed.paceAndroid = isSplit
+        view.active = active
         view.failed = failed
         view.activate = activate
         view.interactive = interactive
+        view.layer?.cornerRadius = radius
+        view.layer?.masksToBounds = radius > 0
     }
 
     static func dismantleNSView(_ view: SimulatorDisplay, coordinator: ()) {
@@ -141,7 +215,9 @@ struct SimulatorDisplayHost: NSViewRepresentable {
     var didPresent: (@MainActor @Sendable (Double) -> Void)?
     #endif
     private let queue: MTLCommandQueue
-    private var texture: MTLTexture?
+    // Android rotates through a bounded IOSurface pool. Keep the matching
+    // Metal views across frames instead of recreating one on every swap.
+    private var textures: [MTLTexture] = []
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
@@ -151,17 +227,36 @@ struct SimulatorDisplayHost: NSViewRepresentable {
         layer.framebufferOnly = false
     }
 
-    func present(_ surface: IOSurface, in parent: CALayer, rect: CGRect, immediate: Bool) -> Bool {
-        if texture?.iosurface !== surface {
+    func layout(in rect: CGRect, rotatedLeft: Bool) {
+        let angle: CGFloat = rotatedLeft ? .pi / 2 : 0
+        let transform = CGAffineTransform(rotationAngle: angle)
+        if layer.affineTransform() != transform { layer.setAffineTransform(transform) }
+        let size = rotatedLeft ? CGSize(width: rect.height, height: rect.width) : rect.size
+        if layer.bounds.size != size { layer.bounds = CGRect(origin: .zero, size: size) }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        if layer.position != center { layer.position = center }
+    }
+
+    func present(_ surface: IOSurface, in parent: CALayer, rect: CGRect, rotatedLeft: Bool, immediate: Bool, android: Bool) -> Bool {
+        let source: MTLTexture
+        if let cached = textures.first(where: { $0.iosurface === surface }) {
+            source = cached
+        } else {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: surface.width,
                                                                       height: surface.height, mipmapped: false)
             descriptor.storageMode = .shared
-            texture = queue.device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0)
+            guard let texture = queue.device.makeTexture(descriptor: descriptor, iosurface: surface, plane: 0) else { return false }
+            source = texture
+            if !android || textures.first?.width != surface.width || textures.first?.height != surface.height {
+                textures.removeAll(keepingCapacity: true)
+            } else if textures.count == 4 {
+                textures.removeFirst()
+            }
+            textures.append(source)
         }
-        guard let source = texture else { return false }
-        layer.displaySyncEnabled = !immediate
+        if layer.displaySyncEnabled == immediate { layer.displaySyncEnabled = !immediate }
         if layer.superlayer !== parent { parent.addSublayer(layer) }
-        if layer.frame != rect { layer.frame = rect }
+        layout(in: rect, rotatedLeft: rotatedLeft)
         let size = CGSize(width: source.width, height: source.height)
         if layer.drawableSize != size { layer.drawableSize = size }
         // Snapshot the changing simulator surface into the next display buffer on the GPU.
@@ -187,7 +282,43 @@ struct SimulatorDisplayHost: NSViewRepresentable {
 
 final class SimulatorDisplay: NSView {
     private var renderer: SimulatorRenderer?
-    var feed: SimulatorFeed?
+    var feed: SimulatorFeed? {
+        didSet {
+            resize?.cancel()
+            pendingEdge = nil
+            updateResolution()
+        }
+    }
+    var active = true {
+        didSet { if active != oldValue { updateResolution() } }
+    }
+    private var pendingEdge: Int?
+    private var resize: Task<Void, Never>?
+
+    // Wait for live resizing to settle. Switching focus at the same resolution
+    // keeps the existing gRPC subscription, input channel and Metal textures.
+    func updateResolution() {
+        guard let feed, feed.resizeAndroid != nil, let window, !bounds.isEmpty, feed.size != .zero else { return }
+        let edge = AndroidPreview.edge(in: bounds.size, screen: feed.size,
+                                       scale: window.backingScaleFactor, active: active)
+        if pendingEdge == edge { return }
+        resize?.cancel()
+        pendingEdge = nil
+        guard edge != feed.androidEdge else { return }
+        pendingEdge = edge
+        resize = Task { [weak self, weak feed] in
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            guard let self, let feed, self.feed === feed, self.window != nil else { return }
+            self.pendingEdge = nil
+            feed.androidEdge = edge
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateResolution()
+    }
+
     var failed: (() -> Void)?
     var activate: (() -> Void)?
     var interactive = false {
@@ -200,7 +331,9 @@ final class SimulatorDisplay: NSView {
     }
     private var contact: CGPoint?
     private var scrollEnd: Task<Void, Never>?
-    private var viewport: SimulatorViewport { SimulatorViewport(bounds: bounds, screen: feed?.size ?? .zero) }
+    private var viewport: SimulatorViewport {
+        SimulatorViewport(bounds: bounds, screen: feed?.displaySize ?? .zero, radius: layer?.cornerRadius ?? 0)
+    }
     override var acceptsFirstResponder: Bool { interactive }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { interactive }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -222,22 +355,26 @@ final class SimulatorDisplay: NSView {
             #if DEBUG
             renderer?.didPresent = feed?.didPresent
             #endif
-            if let renderer, renderer.present(surface, in: layer, rect: viewport.rect, immediate: feed?.presentsImmediately == true) {
+            if let renderer, renderer.present(surface, in: layer, rect: viewport.rect,
+                                              rotatedLeft: feed?.rotatedLeft == true,
+                                              immediate: feed?.presentsImmediately == true, android: feed?.resizeAndroid != nil) {
                 layer.contents = nil
                 return
             }
         }
         renderer?.layer.removeFromSuperlayer()
         layer?.contents = nil
-        layer?.contents = surface
+        if feed?.rotatedLeft == true { layer?.contents = feed?.snapshot() }
+        else { layer?.contents = surface }
     }
 
     override func layout() {
         super.layout()
+        updateResolution()
         if let renderer {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            renderer.layer.frame = viewport.rect
+            renderer.layout(in: viewport.rect, rotatedLeft: feed?.rotatedLeft == true)
             CATransaction.commit()
         }
     }
@@ -254,6 +391,9 @@ final class SimulatorDisplay: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        resize?.cancel()
+        pendingEdge = nil
+        updateResolution()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if let window {
             NotificationCenter.default.addObserver(self, selector: #selector(releaseTouch),

@@ -188,6 +188,7 @@ export type {
   ScenarioStateLayer,
   ScenarioStorageLayer,
   TestScenario,
+  VirtualUser,
 } from './Scenario.js';
 export { CameraTestController } from './CameraTestController.js';
 export type { CameraTestApp, CameraTestResult, CameraTestStatus, CameraTestControllerOptions } from './CameraTestController.js';

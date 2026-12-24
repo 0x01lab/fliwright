@@ -4,10 +4,8 @@ struct ProjectWindow: View {
     @Bindable var shell: ProjectShell
 
     var runtime: ProjectRuntime?
-    var openProject: (() -> Void)?
     @State private var live = LivePresentation.hidden
     @Environment(\.scenePhase) private var phase
-    @State private var searching = false
     @State private var managingSimulators = false
     @State private var confirmingTrust = false
 
@@ -54,8 +52,8 @@ struct ProjectWindow: View {
             }
         }
         .toolbar {
-            if runtime != nil || openProject != nil {
-                if let runtime, showsAppControls(runtime) {
+            if let runtime {
+                if showsAppControls(runtime) {
                     if #available(macOS 26, *) {
                         appControls(runtime).sharedBackgroundVisibility(.hidden)
                     } else {
@@ -65,9 +63,9 @@ struct ProjectWindow: View {
                     ToolbarItem(placement: .principal) {
                         DestinationPicker(browser: shell.browser, runtime: runtime, manage: { managingSimulators = true },
                                           preview: { device in
-                            if live != .full && (shell.resource == .tests || shell.resource == .devices) { return }
+                            if live != .full && [.tests, .users, .devices].contains(shell.resource) { return }
                             if live == .hidden { live = .full }
-                            runtime?.appRuns.preview(device)
+                            runtime.appRuns.preview(device)
                         }) {
                             live = .hidden
                             shell.resource = .devices
@@ -84,19 +82,7 @@ struct ProjectWindow: View {
                         }
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
-                if let runtime, runtime.trusted {
-                    ToolbarItem {
-                        RunActivity(runtime: runtime) { id in
-                            runtime.browser.historyRunID = id
-                            shell.resource = .history
-                            live = .hidden
-                        }
-                    }
-                }
-            }
-            if let runtime {
                 ToolbarItemGroup {
-                    Button("Find resource", systemImage: "magnifyingglass") { live = .hidden; searching = true }.keyboardShortcut("k")
                     if runtime.browser.running != nil { ResourceAction(runtime, "cancel", "Stop run", "stop.fill") }
                     if runtime.browser.recording { ResourceAction(runtime, "stopRecording", "Stop recording", "stop.circle") }
                     if runtime.busy { ProgressView().controlSize(.small) }
@@ -118,13 +104,6 @@ struct ProjectWindow: View {
                                 Task { await runtime.perform { try await runtime.controlExploration("stop") } }
                             }.disabled(runtime.busy).help("Stop exploration")
                         }
-                        Button("Refresh", systemImage: "arrow.clockwise") {
-                            Task { await runtime.perform {
-                                await runtime.browser.refresh(runtime)
-                                if shell.resource == .devices { await runtime.browser.scanDevices(runtime, refresh: true) }
-                                try await runtime.reload()
-                            } }
-                        }.disabled(runtime.busy)
                     }
                 }
             }
@@ -137,10 +116,6 @@ struct ProjectWindow: View {
                     .keyboardShortcut("i")
                     .help(shell.inspectorVisible ? "Hide details (⌘I)" : "Show details (⌘I or double-click a selection)")
                 }
-                if let openProject {
-                    Button("Open Project…", systemImage: "folder", action: openProject)
-                        .help("Open Project…")
-                }
                 if let runtime {
                     Menu("Resources", systemImage: "square.grid.2x2") {
                         if shell.resource == .map {
@@ -152,7 +127,7 @@ struct ProjectWindow: View {
                                 live = .hidden
                                 shell.resource = resource
                             }
-                            .keyboardShortcut(KeyEquivalent(Character(String(index + 1))))
+                            .keyboardShortcut(KeyEquivalent(Character(String((index + 1) % 10))))
                         }
                         if runtime.trusted {
                             Divider()
@@ -189,9 +164,6 @@ struct ProjectWindow: View {
             }
         }
         .frame(minWidth: 680, minHeight: 490)
-        .sheet(isPresented: $searching) {
-            if let runtime { ResourceSearch(runtime: runtime) }
-        }
         .sheet(isPresented: $managingSimulators) {
             SimulatorManager(browser: shell.browser, runtime: runtime)
         }
@@ -209,7 +181,7 @@ struct ProjectWindow: View {
     }
 
     private func showsAppControls(_ runtime: ProjectRuntime) -> Bool {
-        if live != .full && (shell.resource == .tests || shell.resource == .devices) { return false }
+        if live != .full && [.tests, .users, .devices].contains(shell.resource) { return false }
         return runtime.appRuns.hasLaunchFile || !runtime.appRuns.views.isEmpty
     }
 
@@ -239,6 +211,7 @@ struct ProjectWindow: View {
         switch shell.resource {
         case .explore: ExplorationPanel(runtime: runtime)
         case .changes: MapReview(runtime: runtime)
+        case .users: VirtualUsersWorkspace(runtime: runtime)
         case .history: RunHistory(runtime: runtime)
         case .files, .tests, .devices, .data, .flows:
             ResourceWorkspace(runtime: runtime, browser: runtime.browser)

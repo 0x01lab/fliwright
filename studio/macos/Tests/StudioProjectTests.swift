@@ -153,6 +153,50 @@ extension StudioProjectTests {
 }
 
 extension StudioProjectTests {
+    @MainActor func testServerChoiceOnQuit() async throws {
+        let descriptor = try isolateServer()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let connection = ServerConnection()
+        try await connection.start(simulatorsOnly: true)
+        connection.close()
+        let server = try XCTUnwrap(ServerConnection.lastServer)
+        var finishes = 0
+        var quit = ServerQuit(defaults: defaults)
+        quit.prompt = { nil }
+        let cancelled = await quit.run(server) { finishes += 1 }
+        XCTAssertFalse(cancelled)
+        XCTAssertEqual(finishes, 0)
+        XCTAssertNil(defaults.string(forKey: ServerQuit.key))
+
+        quit.prompt = { (.keep, true) }
+        let kept = await quit.run(server) { finishes += 1 }
+        XCTAssertTrue(kept)
+        quit.prompt = { XCTFail("Remembered choice should skip the prompt"); return nil }
+        _ = await quit.run(server) { finishes += 1 }
+        XCTAssertEqual(finishes, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: descriptor.path))
+
+        defaults.removeObject(forKey: ServerQuit.key)
+        _ = await quit.run(.init(path: server.path, id: "replaced")) { finishes += 1 }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: descriptor.path))
+        quit.prompt = { (.stop, false) }
+        let stopped = await quit.run(server) {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: descriptor.path), "Finish projects before stopping the server")
+            finishes += 1
+        }
+        XCTAssertTrue(stopped)
+        XCTAssertNil(defaults.string(forKey: ServerQuit.key))
+        for _ in 0..<50 where FileManager.default.fileExists(atPath: descriptor.path) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        quit.prompt = { XCTFail("Quitting must not revive a stopped server"); return nil }
+        _ = await quit.run(server) { finishes += 1 }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: descriptor.path))
+        XCTAssertEqual(finishes, 5)
+    }
+
     @MainActor func testTrustSurvivesClosingAndReopeningProjectWindow() async throws {
         let descriptor = try isolateServer()
         let root = try app("mobile")

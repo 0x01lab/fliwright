@@ -35,7 +35,7 @@ struct AppRunToolbar: View {
                     choosingConfig.toggle()
                 } label: {
                     segment(selection.configuration?.name ?? "Launch", short: selection.configuration?.shortName,
-                            icon: "square.stack.3d.up", open: choosingConfig)
+                            open: choosingConfig) { configurationIcon(selection.configuration) }
                 }
                 .accessibilityLabel("Launch configuration")
                 .accessibilityValue(selection.configuration?.name ?? "None")
@@ -46,7 +46,9 @@ struct AppRunToolbar: View {
                     choosingConfig = false
                     choosingDevice.toggle()
                 } label: {
-                    segment(selection.device?.name ?? "Simulator", icon: selection.device?.symbol ?? "iphone", open: choosingDevice)
+                    segment(selection.device?.name ?? "Simulator", open: choosingDevice) {
+                        Image(systemName: selection.device?.symbol ?? "iphone")
+                    }
                 }
                 .accessibilityLabel("Run simulator")
                 .accessibilityValue(selection.device?.name ?? "None")
@@ -98,9 +100,19 @@ struct AppRunToolbar: View {
             .frame(width: 28, height: 28).contentShape(Rectangle())
     }
 
-    private func segment(_ title: String, short: String? = nil, icon: String, open: Bool) -> some View {
+    @ViewBuilder private func configurationIcon(_ config: LaunchConfiguration?) -> some View {
+        if let config, let image = runs.configurationIcons[config.revision] {
+            Image(decorative: image, scale: 2).resizable().interpolation(.high)
+                .frame(width: 18, height: 18)
+                .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        } else {
+            Image(systemName: "square.stack.3d.up").frame(width: 18, height: 18)
+        }
+    }
+
+    private func segment(_ title: String, short: String? = nil, open: Bool, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 5) {
-            Image(systemName: icon)
+            icon()
             ViewThatFits(in: .horizontal) {
                 Text(verbatim: title).fixedSize()
                 Text(verbatim: short ?? title).lineLimit(1).truncationMode(.middle)
@@ -146,7 +158,7 @@ struct AppRunToolbar: View {
                             if runs.active != nil { reveal() }
                         } label: {
                             HStack {
-                                Image(systemName: "square.stack.3d.up")
+                                configurationIcon(config)
                                 VStack(alignment: .leading) {
                                     Text(verbatim: config.name)
                                     if runs.configurations.filter({ $0.name == config.name }).count > 1 {

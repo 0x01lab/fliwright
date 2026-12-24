@@ -28,6 +28,7 @@ enum SimulatorCapture: Sendable {
         defer {
             feed.view?.releaseTouch()
             feed.send = nil
+            feed.rotate = nil
         }
         switch self {
         case .android(let serial, let avd):
@@ -36,7 +37,15 @@ enum SimulatorCapture: Sendable {
         case .ios(let id):
             let directory = try await Self.developerDirectory()
             if let apple = AppleSimulator(developerDirectory: directory, identifier: id) {
-                if apple.supportsInput { feed.send = apple.send }
+                if apple.supportsInput {
+                    feed.send = apple.send
+                    feed.rotate = { [weak feed] in
+                        guard let feed, apple.rotateLeft(!feed.rotatedLeft) else {
+                            throw HostFailure("This iOS Simulator could not change orientation.")
+                        }
+                        feed.rotatedLeft.toggle()
+                    }
+                }
                 await Self.streamApple(apple, feed: feed, connected: connected)
                 try Task.checkCancellation()
             }

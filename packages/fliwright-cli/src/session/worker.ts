@@ -69,7 +69,12 @@ async function main(startup: string) {
               const observation = observers.get(request.operationId)?.snapshot;
               if (request.includeObservation && observation) Object.assign(data as object, { observation });
               if (progress.has(request.operationId)) Object.assign(data as object, {progress:progress.get(request.operationId)});
-            } else data = { ...options.identity, ...host.status(), sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION, operations: [...active.keys()], activeTaskIds: [...robots.activeTaskIds, ...recordings.activeTaskIds, ...(options.offline ? active.keys() : [])], leaseScope: options.offline ? 'none' : options.deviceId ? 'device' : 'endpoint' };
+            } else {
+              const status = host.status();
+              // Only a direct health check renews the connection. Inventory polling must allow idle workers to exit.
+              if (request.keepAlive && status.connected && !closing) touch();
+              data = { ...options.identity, ...status, sessionId: options.id, pid: process.pid, generation, version: SESSION_VERSION, operations: [...active.keys()], activeTaskIds: [...robots.activeTaskIds, ...recordings.activeTaskIds, ...(options.offline ? active.keys() : [])], leaseScope: options.offline ? 'none' : options.deviceId ? 'device' : 'endpoint' };
+            }
           } else if (request.type === 'cancel') {
             active.get(request.operationId)?.abort(new DOMException('Operation cancelled.', 'AbortError'));
             data = { operationId: request.operationId, cancellationRequested: active.has(request.operationId) };

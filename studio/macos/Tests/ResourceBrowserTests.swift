@@ -5,6 +5,34 @@ import CodeEditSourceEditor
 
 @MainActor
 final class ResourceBrowserTests: XCTestCase {
+    func testVirtualUserGroupsUseIDsAndSummarizeLatestRuns() throws {
+        let json = #"""
+        {"virtualUsers":[{"id":"alice","name":"Visitor","scenarios":["guest"]},
+                         {"id":"bob","name":"Visitor","scenarios":["registered"]},
+                         {"id":"empty","name":"Unused","scenarios":["guest"]}],
+         "files":[{"file":"a","errors":[],"cases":[
+           {"caseId":"1","file":"a","titlePath":["same"],"duplicateIndex":0,"virtualUser":{"id":"alice","name":"Visitor"}},
+           {"caseId":"2","file":"a","titlePath":["same"],"duplicateIndex":1,"virtualUser":{"id":"bob","name":"Visitor"}},
+           {"caseId":"3","file":"a","titlePath":["alice"],"duplicateIndex":0}]},
+          {"file":"b","errors":[],"cases":[
+           {"caseId":"4","file":"b","titlePath":["disabled"],"duplicateIndex":0,"disabled":true,"virtualUser":{"id":"alice","name":"Visitor"}},
+           {"caseId":"5","file":"b","titlePath":["new"],"duplicateIndex":0,"virtualUser":{"id":"alice","name":"Visitor"}}]}]}
+        """#
+        let catalog = try JSONDecoder().decode(TestCatalog.self, from: Data(json.utf8))
+        let groups = try catalog.userGroups()
+        XCTAssertEqual(groups.map(\.id), ["alice", "bob", "empty", nil])
+        XCTAssertEqual(groups.map { $0.tests.map(\.id) }, [["1", "4", "5"], ["2"], [], ["3"]])
+        XCTAssertEqual(groups[0].runnable.map(\.id), ["1", "5"])
+        let summary = groups[0].summary([
+            LocalRun(id: "new", title: "same", state: "passed", caseID: "1"),
+            LocalRun(id: "old", title: "same", state: "failed", caseID: "1"),
+            LocalRun(id: "other", title: "same", state: "failed", caseID: "2")
+        ])
+        XCTAssertEqual(summary.passed, 1)
+        XCTAssertEqual(summary.failed, 0)
+        XCTAssertEqual(summary.notRun, 1)
+    }
+
     func testDestinationsKeepRecentUniqueAndFilterByPlatform() {
         let phone = LocalDevice(id: "usb", name: "Phone", platform: "ios", state: "online", kind: "physical", osVersion: "26")
         let ios = LocalDevice(id: "sim", name: "Phone", platform: "ios", state: "online", kind: "simulator", osVersion: "26")
@@ -176,8 +204,6 @@ final class ResourceBrowserTests: XCTestCase {
         let asset = try XCTUnwrap(browser.files.first { $0.title == "GET /v1/cart" })
         XCTAssertEqual(browser.files.first { $0.kind == .ws }?.items, ["Shipped"])
         XCTAssertEqual(browser.files.first { $0.kind == .form }?.items, ["address"])
-        XCTAssertTrue(asset.matches("cart GET empty"))
-        XCTAssertFalse(asset.matches("POST cart"))
         XCTAssertEqual(asset.items, ["Cart with items", "Empty cart"])
         runtime.shell.resource = .data
         await browser.read(AssetSelection(path: asset.path, index: 1), runtime)

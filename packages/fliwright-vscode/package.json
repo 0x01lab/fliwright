@@ -57,6 +57,7 @@
     "publish:vsce:package": "cd .vsix-stage && ../node_modules/.bin/vsce publish --oidc --packagePath ../fliwright-vscode-$(node -p \"require('./package.json').version\").vsix"
   },
   "activationEvents": [
+    "onStartupFinished",
     "workspaceContains:fliwright.config.*",
     "workspaceContains:.fliwright",
     "onDebug",
@@ -69,6 +70,8 @@
     "onCommand:fliwright.reloadFormRules",
     "onCommand:fliwright.reloadScripts",
     "onCommand:fliwright.exploreTasks",
+    "onCommand:fliwright.checkServerVersion",
+    "onCommand:fliwright.setupServer",
     "onCommand:fliwright.restartServer",
     "onCommand:fliwright.connect",
     "onCommand:fliwright.disconnect",
@@ -218,6 +221,14 @@
       {
         "command": "fliwright.exploreTasks",
         "title": "Fliwright: View and Control Explore Tasks"
+      },
+      {
+        "command": "fliwright.checkServerVersion",
+        "title": "Fliwright: Check Server Version"
+      },
+      {
+        "command": "fliwright.setupServer",
+        "title": "Fliwright: Set Up Fliwright Server"
       },
       {
         "command": "fliwright.restartServer",
@@ -1063,7 +1074,7 @@
           "type": "string",
           "scope": "resource",
           "default": "",
-          "description": "Flutter entrypoint for build-install runs. An empty value uses lib/main.dart."
+          "description": "Flutter entrypoint for build-install runs. Defaults to lib/main.dart. If missing, Fliwright uses a unique matching debug configuration for main_fliwright.dart in .vscode/launch.json."
         },
         "fliwright.testAppFlutterArgs": {
           "type": "array",

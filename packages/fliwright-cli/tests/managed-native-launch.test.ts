@@ -1,4 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { executeProject } from '../src/session/ProjectExecution.js';
 import { CommandRegistry } from '../src/CommandRegistry.js';
 import { executeCli } from '../src/index.js';
 import { registerFinite } from '../src/registry/finite.js';
@@ -78,7 +82,8 @@ it('leaves attach ownership to the task fixture', async () => {
   expect((await invoke('--vm-url', 'ws://localhost/app/ws')).exitCode).toBe(0);
   expect(mocks.prepare).not.toHaveBeenCalled();
   expect(mocks.start).not.toHaveBeenCalled();
-  expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ scenarioMode: 'attach' }));
+  expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ scenarioMode: 'attach', vmUrl: 'ws://localhost/app/ws' }),
+    expect.objectContaining({ resolveVmUrl: expect.any(Function) }));
 });
 
 it('uses its retained device owner between stopping the old app and launching the attempt app', async () => {
@@ -96,6 +101,30 @@ it('uses its retained device owner between stopping the old app and launching th
   expect(mocks.stop.mock.invocationCallOrder[0]).toBeLessThan(mocks.prepareAttempt.mock.invocationCallOrder[1]);
   expect(mocks.prepareAttempt.mock.invocationCallOrder[1]).toBeLessThan(mocks.launch.mock.invocationCallOrder[1]);
   expect(mocks.prepare).toHaveBeenCalledOnce();
+});
+
+it('launches the editor test app in its Flutter package while keeping tests at the workspace root', async () => {
+  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'fw-editor-launch-')));
+  try {
+    const app = join(cwd, 'apps/client');
+    await mkdir(join(app, 'lib'), { recursive: true });
+    await writeFile(join(app, 'lib/main_fliwright.dart'), 'void main() {}');
+    await mkdir(join(cwd, '.vscode'));
+    await writeFile(join(cwd, '.vscode/launch.json'), JSON.stringify({ configurations: [
+      { type: 'dart', request: 'launch', name: 'Client', cwd: 'apps/client' },
+      { type: 'dart', request: 'launch', name: 'Client (fliwright)', cwd: 'apps/client',
+        program: 'lib/main_fliwright.dart', toolArgs: ['--flavor', 'dev', '--dart-define-from-file=.env/dev.json'] },
+    ] }));
+    mocks.prepare.mockResolvedValue(undefined);
+    const run = (args: object) => executeProject(cwd, 'run', { deviceId: 'sim', flutterArgs: [], ...args },
+      new AbortController().signal, vi.fn(), vi.fn());
+    await run({});
+    expect(mocks.launch).toHaveBeenCalledWith(expect.objectContaining({ projectId: app, target: 'lib/main_fliwright.dart',
+      flutterArgs: expect.arrayContaining(['--flavor', 'dev', '--dart-define-from-file=.env/dev.json']) }));
+    expect(mocks.run).toHaveBeenCalledWith(expect.objectContaining({ cwd }), expect.anything());
+    await run({ target: 'lib/custom.dart', flutterArgs: ['--flavor=custom'] });
+    expect(mocks.launch).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: cwd, target: 'lib/custom.dart', flutterArgs: ['--flavor=custom'] }));
+  } finally { await rm(cwd, { recursive: true, force: true }); }
 });
 
 it('keeps the ordinary managed Flutter launch when native integration is disabled', async () => {

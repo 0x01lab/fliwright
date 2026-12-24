@@ -10,5 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL supportsInput;
 - (BOOL)touch:(CGPoint)point event:(NSEventType)event;
 - (BOOL)press:(uint32_t)usage down:(BOOL)down;
+- (BOOL)pressHome;
+- (BOOL)rotateLeft:(BOOL)landscape;
 @end
 NS_ASSUME_NONNULL_END

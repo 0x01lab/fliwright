@@ -117,3 +117,20 @@ it('passes the fingerprint-validated frozen inherited scene to preparation and r
     expect(prepareDevice).toHaveBeenCalledOnce();
   } finally { await managed.dispose(); await rm(root, { recursive: true, force: true }); }
 });
+
+it('rebuilds a virtual user and its extra scenario from frozen project configuration before launch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'managed-user-'));
+  const scenarios = {
+    guest: { name: 'guest', layers: [{ kind: 'auth' as const, state: 'guest' as const }] },
+    offline: { name: 'offline', layers: [{ kind: 'app' as const, capability: 'network', method: 'disable' }] },
+  };
+  const users = { alice: { name: 'Alice', scenarios: ['guest'] } };
+  await writeFile(join(root, 'fliwright.config.ts'), 'export default ' + JSON.stringify({ scenarios, users }));
+  const prepareDevice = vi.fn(async () => {});
+  const managed = await startManagedAppControl(root, { stop: async () => {}, prepareDevice, launch: async () => ({ url: 'ws://127.0.0.1:9123/ws' }) });
+  try {
+    const resolved = new ScenarioResolver(scenarios, users).resolveUser('alice', 'offline');
+    await prepareManagedAppAttempt(managed.control, { attemptKey: 'user', scenarioName: resolved.name, scenarioFingerprint: fingerprintScenario(resolved) });
+    expect(prepareDevice).toHaveBeenCalledWith(expect.anything(), expect.any(AbortSignal), resolved);
+  } finally { await managed.dispose(); await rm(root, { recursive: true, force: true }); }
+});

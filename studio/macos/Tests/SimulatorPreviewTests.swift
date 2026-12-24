@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import XCTest
 @testable import StudioApp
@@ -92,6 +93,44 @@ final class SimulatorPreviewTests: XCTestCase {
         XCTAssertNil(AndroidEndpoint.parse("port.serial=5554\ngrpc.port=8554", serial: android.id, avd: nil))
     }
 
+    func testRetinaPreviewUsesFittedPixelSize() {
+        let portrait = CGSize(width: 1440, height: 3120)
+        let split = CGSize(width: 420, height: 750)
+        for active in [true, false] {
+            XCTAssertEqual(AndroidPreview.edge(in: split, screen: portrait, scale: 2, active: active), 1536)
+        }
+        XCTAssertEqual(AndroidPreview.edge(in: split, screen: portrait, scale: 1, active: true), 768)
+        XCTAssertEqual(AndroidPreview.edge(in: split, screen: CGSize(width: 3120, height: 1440),
+                                            scale: 2, active: true), 896)
+        let large = CGSize(width: 800, height: 1200)
+        XCTAssertEqual(AndroidPreview.edge(in: large, screen: portrait, scale: 2, active: true), 2048)
+        XCTAssertEqual(AndroidPreview.edge(in: large, screen: portrait, scale: 2, active: false), 1536)
+    }
+
+    @MainActor func testFocusReusesAndroidStreamWhenBothPanesFit() async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 420, height: 750),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let view = SimulatorDisplay(frame: window.contentLayoutRect)
+        window.contentView = view
+        let feed = SimulatorFeed()
+        view.feed = feed
+        feed.view = view
+        let screen = CGSize(width: 708, height: 1536)
+        feed.androidEdge = AndroidPreview.edge(in: view.bounds.size, screen: screen, scale: window.backingScaleFactor, active: true)
+        var restarts = 0
+        feed.resizeAndroid = { restarts += 1 }
+        let surface = try XCTUnwrap(IOSurface(properties: [.width: 708, .height: 1536, .bytesPerElement: 4,
+                                                          .pixelFormat: kCVPixelFormatType_32BGRA]))
+        feed.display(surface)
+        view.active = false
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(restarts, 0)
+        view.frame.size = CGSize(width: 160, height: 300)
+        view.updateResolution()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(restarts, 1)
+    }
+
     @MainActor func testAndroidSplitPreview() async throws {
         let env = ProcessInfo.processInfo.environment
         let benchmark = env["STUDIO_ANDROID_ANIMATION"] != nil
@@ -131,21 +170,32 @@ final class SimulatorPreviewTests: XCTestCase {
         let ordered = screens.sorted { $0.convert(.zero as CGPoint, to: nil).x < $1.convert(.zero as CGPoint, to: nil).x }
         for screen in ordered {
             XCTAssertNotNil(screen.feed?.surface)
+            XCTAssertEqual(screen.feed?.paceAndroid, ids.count > 1)
             XCTAssertTrue(screen.layer?.sublayers?.contains { $0 is CAMetalLayer } == true)
         }
         for (index, screen) in ordered.enumerated() where ordered.count == 2 {
             screen.activate?()
             XCTAssertEqual(runs.active?.id.simulator, ids[index])
-            let other = ordered[1 - index]
-            for _ in 0..<60 {
-                if let active = screen.feed?.surface, let idle = other.feed?.surface,
-                   active.height > idle.height && idle.height <= 640 { break }
-                try await Task.sleep(for: .milliseconds(100))
+            for pane in ordered {
+                let feed = try XCTUnwrap(pane.feed)
+                let target = AndroidPreview.edge(in: pane.bounds.size, screen: feed.size,
+                                                 scale: window.backingScaleFactor, active: pane === screen)
+                for _ in 0..<60 where feed.androidEdge != target {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                XCTAssertEqual(feed.androidEdge, target)
             }
-            XCTAssertGreaterThan(try XCTUnwrap(screen.feed?.surface?.height), try XCTUnwrap(other.feed?.surface?.height))
-            XCTAssertLessThanOrEqual(try XCTUnwrap(other.feed?.surface?.height), 640)
         }
         let startingFrames = ordered.map { $0.convert($0.bounds, to: content) }
+        // Only the bottom controls and outer padding should reduce the available height.
+        let paneWidth = (content.bounds.width - CGFloat(ordered.count - 1)) / CGFloat(ordered.count)
+        let canvas = CGSize(width: paneWidth - 24, height: content.bounds.height - 24 - 45)
+        for screen in ordered {
+            let feed = try XCTUnwrap(screen.feed)
+            let fitted = SimulatorFrame(canvas: canvas, screen: feed.displaySize, enabled: true, android: true)
+            XCTAssertEqual(screen.bounds.height, fitted.display.height, accuracy: 1,
+                           "Neither single nor split previews should reserve a title row")
+        }
         for run in runs.views { run.state = .running }
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(ordered.map { $0.convert($0.bounds, to: content) }, startingFrames,
@@ -161,16 +211,19 @@ final class SimulatorPreviewTests: XCTestCase {
         for round in 1...3 {
             XCTAssertTrue(feeds.allSatisfy { $0.view?.window?.occlusionState.contains(.visible) == true })
             let before = try feeds.map { try samplePixels($0) }
+            var incoming = Array(repeating: [Int](), count: feeds.count)
+            var copies = Array(repeating: [Double](), count: feeds.count)
             var submitted = Array(repeating: 0, count: feeds.count)
             var times = Array(repeating: [Double](), count: feeds.count)
             let start = CACurrentMediaTime()
             for (index, feed) in feeds.enumerated() {
+                feed.didReceiveAndroid = { incoming[index].append($0); copies[index].append($1) }
                 feed.didRefresh = { submitted[index] += 1 }
                 feed.didPresent = { times[index].append($0) }
             }
             try await Task.sleep(for: .seconds(6))
             let end = CACurrentMediaTime()
-            for feed in feeds { feed.didRefresh = nil }
+            for feed in feeds { feed.didRefresh = nil; feed.didReceiveAndroid = nil }
             try await Task.sleep(for: .milliseconds(100))
             for (index, feed) in feeds.enumerated() {
                 feed.didPresent = nil
@@ -181,9 +234,15 @@ final class SimulatorPreviewTests: XCTestCase {
                 let p95 = gaps.isEmpty ? 0 : gaps[Int(Double(gaps.count) * 0.95)]
                 let fps = Double(frames.count) / (end - start)
                 let rate = Double(submitted[index]) / (end - start)
+                let samples = incoming[index]
+                let received = max(0, (samples.last ?? 0) - (samples.first ?? 1) + 1)
+                let copy = copies[index].sorted()
+                let copy95 = copy.isEmpty ? 0 : copy[Int(Double(copy.count) * 0.95)]
+                let sourceFPS = Double(received) / (end - start)
                 let zero = times[index].filter { $0 == 0 }.count
                 print("BENCH round=\(round) pane=\(index) size=\(feed.size) start=\(start) end=\(end) " +
-                      "submit=\(rate) present=\(fps) p95=\(p95) callbacks=\(times[index].count) zero=\(zero)")
+                      "submit=\(rate) present=\(fps) p95=\(p95) callbacks=\(times[index].count) zero=\(zero) " +
+                      "grpc=\(sourceFPS) copy95=\(copy95)")
             }
         }
     }
@@ -231,6 +290,121 @@ final class SimulatorPreviewTests: XCTestCase {
             XCTAssertEqual(display.point(at: CGPoint(x: 1300, y: -10), dragging: true), CGPoint(x: 1, y: 1))
         }
         XCTAssertNil(SimulatorViewport(bounds: .zero, screen: .zero).point(at: .zero))
+    }
+
+    @MainActor func testBezelFitsBothOrientationsAndLeavesScreenCoordinatesIntact() {
+        let canvas = CGSize(width: 320, height: 540)
+        for screen in [CGSize(width: 400, height: 860), CGSize(width: 860, height: 400)] {
+            let frame = SimulatorFrame(canvas: canvas, screen: screen, enabled: true)
+            XCTAssertGreaterThan(frame.radius, frame.thickness)
+            XCTAssertGreaterThan(frame.thickness, 0)
+            XCTAssertLessThanOrEqual(frame.display.width + 2 * frame.thickness, canvas.width)
+            XCTAssertLessThanOrEqual(frame.display.height + 2 * frame.thickness, canvas.height)
+            XCTAssertEqual(frame.display.width / frame.display.height, screen.width / screen.height, accuracy: 0.001)
+            let viewport = SimulatorViewport(bounds: CGRect(origin: .zero, size: frame.display), screen: screen,
+                                             radius: frame.radius)
+            XCTAssertNil(viewport.point(at: CGPoint(x: 1, y: 1)))
+            XCTAssertEqual(viewport.point(at: .zero, dragging: true), CGPoint(x: 0, y: 1))
+            XCTAssertEqual(viewport.point(at: CGPoint(x: frame.display.width / 2, y: frame.display.height / 2)),
+                           CGPoint(x: 0.5, y: 0.5))
+            let bare = SimulatorFrame(canvas: canvas, screen: screen, enabled: false)
+            XCTAssertEqual(bare.radius, 0)
+            XCTAssertEqual(bare.thickness, 0)
+            XCTAssertGreaterThan(bare.display.width, frame.display.width)
+        }
+        XCTAssertEqual(SimulatorFrame(canvas: .zero, screen: .zero, enabled: true).display, .zero)
+    }
+
+    @MainActor func testScreenshotUsesUnframedPixelsWithoutInterruptingPreview() throws {
+        let feed = SimulatorFeed()
+        XCTAssertNil(feed.snapshot())
+        let surface = try XCTUnwrap(IOSurface(properties: [
+            .width: 120, .height: 240, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA
+        ]))
+        feed.display(surface)
+        let image = try XCTUnwrap(feed.snapshot())
+        XCTAssertTrue(feed.surface === surface)
+        XCTAssertNil(feed.contents)
+        let data = try SimulatorScreenshot.png(image)
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, "public.png")
+        let saved = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        XCTAssertEqual(saved.width, 120)
+        XCTAssertEqual(saved.height, 240)
+        feed.freeze()
+        XCTAssertTrue(feed.snapshot() === feed.contents)
+    }
+
+    @MainActor func testPausedPreviewCopiesFrozenFrameToPasteboard() async throws {
+        let preview = SimulatorPreview()
+        let surface = try XCTUnwrap(IOSurface(properties: [
+            .width: 120, .height: 240, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA
+        ]))
+        preview.feed.display(surface)
+        preview.togglePause()
+        XCTAssertTrue(preview.paused)
+        XCTAssertNil(preview.feed.surface)
+        let image = try XCTUnwrap(preview.feed.snapshot())
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try await SimulatorScreenshot.copy(image, to: board)
+        let data = try XCTUnwrap(board.data(forType: .png))
+        XCTAssertEqual(NSBitmapImageRep(data: data)?.pixelsHigh, 240)
+        preview.togglePause()
+        XCTAssertFalse(preview.paused)
+    }
+
+    func testAndroidDeviceButtonsUseSystemHomeAndPhysicalRotation() throws {
+        let payload = try XCTUnwrap(AndroidWire.input(.home, size: .zero, rotation: 0))
+        let key = try XCTUnwrap(AndroidWire(payload).message(1))
+        XCTAssertEqual(key.number(2), 2)
+        XCTAssertEqual(key.bytes(4), Data("GoHome".utf8))
+        let model = try AndroidWire(AndroidWire.rotate(landscape: true))
+        XCTAssertEqual(model.number(1), 1)
+        XCTAssertEqual(model.number(4), 1)
+        XCTAssertEqual(try model.message(3)?.bytes(1), Data([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 180, 66]))
+        XCTAssertEqual(try AndroidWire(AndroidWire.rotate(landscape: false)).message(3)?.bytes(1), Data(count: 12))
+    }
+
+    @MainActor func testRotatedSurfaceMatchesTouchAndCapture() throws {
+        let feed = SimulatorFeed()
+        let surface = try XCTUnwrap(IOSurface(properties: [
+            .width: 120, .height: 240, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA
+        ]))
+        feed.display(surface)
+        var events: [SimulatorInput] = []
+        feed.send = { events.append($0); return true }
+        feed.rotatedLeft = true
+        XCTAssertEqual(feed.displaySize, CGSize(width: 240, height: 120))
+        XCTAssertTrue(feed.input(.touch(.down, CGPoint(x: 0.2, y: 0.75))))
+        XCTAssertEqual(events, [.touch(.down, CGPoint(x: 0.25, y: 0.2))])
+        XCTAssertEqual(feed.snapshot()?.width, 240)
+        feed.freeze()
+        XCTAssertEqual(feed.snapshot()?.height, 120)
+        XCTAssertEqual(feed.displaySize, CGSize(width: 240, height: 120))
+    }
+
+    @MainActor func testRecordingFinalizesPlayableMovieWithoutChangingFeed() async throws {
+        let feed = SimulatorFeed()
+        let surface = try XCTUnwrap(IOSurface(properties: [
+            .width: 120, .height: 240, .bytesPerElement: 4, .pixelFormat: kCVPixelFormatType_32BGRA
+        ]))
+        feed.display(surface)
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("old".utf8).write(to: url)
+        let recording = try SimulatorRecording(feed: feed, url: url)
+        try await Task.sleep(for: .milliseconds(240))
+        XCTAssertEqual(try Data(contentsOf: url), Data("old".utf8))
+        try await recording.finish()
+        XCTAssertTrue(feed.surface === surface)
+        let movie = AVURLAsset(url: url)
+        let duration = try await movie.load(.duration)
+        XCTAssertGreaterThan(duration.seconds, 0.1)
+        let tracks = try await movie.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let size = try await track.load(.naturalSize)
+        XCTAssertEqual(size, feed.displaySize)
     }
 
     func testSimulatorKitKeepsContactDownWhileMoving() {

@@ -1,0 +1,31 @@
+{
+  "project": "demo",
+  "version": "000000000001",
+  "reports": [
+    {
+      "project": "demo",
+      "id": "example",
+      "title": "支付验收",
+      "conclusion": "passed",
+      "items": [
+        {
+          "title": "提交订单",
+          "status": "passed"
+        },
+        {
+          "title": "更新余额",
+          "status": "passed"
+        }
+      ],
+      "version": "v2.8.0",
+      "confirmed": true,
+      "builds": [
+        {
+          "configuration": "iOS",
+          "build": "120",
+          "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  ]
+}

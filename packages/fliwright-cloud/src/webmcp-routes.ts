@@ -224,6 +224,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       const { plan, cycle } = report.summary;
       const snapshot = checkSummary(report.summary, { ...input, planId: plan.id, cycleId: cycle.id });
       return { ...snapshot, cycleUrl: snapshot.url, reportId: report.id, publishedAt: report.createdAt, url: reportUrl(report.id),
+        release: report.release,
         reviews: report.reviews?.slice(-10).map(review => ({ decision: review.decision, note: text(review.note), at: review.at })) ?? [],
       };
     },

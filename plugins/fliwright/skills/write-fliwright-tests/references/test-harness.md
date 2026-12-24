@@ -42,6 +42,7 @@ script('name', async ({ page, driver, flow, mock, agent, aiRuntime, timeline, lo
 `mock` fixture 是 timeline-aware 的 mock facade；需要底层能力时再退回 `driver.mock`：
 
 ```typescript
+import { test } from '@fliwright/vitest';
 import { expect as viExpect } from 'vitest';
 
 test('submits through mocked API', async ({ page, flow, mock }) => {
@@ -50,11 +51,11 @@ test('submits through mocked API', async ({ page, flow, mock }) => {
     await mock.clearCalls();
     await mock.route('/api/login', { method: 'POST', status: 200, body: { token: 't' } });
   });
-  await flow.step('Submit login', async () => {
+  await flow.step('Submit the login form and verify a sign-in request was sent', async () => {
     await page.getByKey('loginButton').click();
+    const calls = await mock.findCalls({ method: 'POST', path: '/api/login' });
+    viExpect(calls.length).toBeGreaterThanOrEqual(1);
   });
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/login' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
 });
 ```
 

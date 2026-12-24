@@ -18,7 +18,7 @@ const key = (request: FastifyRequest) => String(request.headers['idempotency-key
 const revision = z.coerce.number().int().positive();
 const readRevision = (request: FastifyRequest) => z.object({ revision: revision.optional() }).parse(request.query).revision;
 
-export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStore, team: (request: FastifyRequest) => { kind: string; name: string }) {
+export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStore, team: (request: FastifyRequest) => { kind: string; name: string; role: string }) {
   const browser = (request: FastifyRequest) => {
     const who = team(request);
     if (who.kind === 'ci') throw new CloudError(403, 'Team browser access required');
@@ -64,7 +64,9 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
   });
   app.get(cycle, request => {
     const who = team(request);
-    return store.summary(projectId(request), planId(request), cycleId(request), who.kind === 'ci' ? who.name : undefined);
+    const summary = store.summary(projectId(request), planId(request), cycleId(request), who.kind === 'ci' ? who.name : undefined);
+    const release = store.releases.preview(summary);
+    return release && who.kind === 'browser' ? { ...summary, release: { ...release, canPublish: who.role === 'admin' } } : summary;
   });
   app.post(`${cycle}/execute`, (request, reply) => {
     const who = team(request);
@@ -78,7 +80,17 @@ export function registerTestPlanRoutes(app: FastifyInstance, store: TestPlanStor
   });
   app.post(`${cycle}/reports`, (request, reply) => {
     const who = team(request);
-    return reply.code(201).send(store.publish(projectId(request), planId(request), cycleId(request), request.body, who.name, key(request), who.kind === 'ci'));
+    const bound = store.releases.binding(projectId(request));
+    if (bound && who.role !== 'admin') throw new CloudError(403, '请由管理员确认发版');
+    const report = store.publish(projectId(request), planId(request), cycleId(request), request.body, who.name, key(request), who.kind === 'ci');
+    if (bound) store.releases.tick();
+    return reply.code(bound ? 202 : 201).send(report);
+  });
+  app.post('/api/plan-reports/:reportId/retry', (request, reply) => {
+    if (browser(request).role !== 'admin') throw new CloudError(403, '请由管理员重试发布');
+    const id = param(request, 'reportId');
+    store.releases.retry(id);
+    return reply.code(202).send(store.releases.status(id));
   });
   app.get('/api/plan-reports', (request, reply) => {
     browser(request);

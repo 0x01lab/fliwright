@@ -313,7 +313,8 @@ class LocalRuntime implements Runtime {
     if (method.startsWith('session.') || method.startsWith('operation.')) {
       const type = method === 'operation.get' ? 'status' : method === 'operation.cancel' ? 'cancel' : method.slice(8);
       const sessionId = String(params.sessionId);
-      const value = await sessionRequest(cwd, sessionId, { type, operationId: method === 'operation.get' ? params.operationId : params.targetOperationId, keepAppAlive: params.keepAppAlive }, signal) as Params;
+      const value = await sessionRequest(cwd, sessionId, { type, operationId: method === 'operation.get' ? params.operationId : params.targetOperationId,
+        keepAlive: method === 'session.status' && project.permissions.includes('execute'), keepAppAlive: params.keepAppAlive }, signal) as Params;
       if (method === 'session.status' || method === 'session.reconnect') return sessionView(project, { ...value, sessionId, generation: (await readSession(cwd, sessionId)).generation });
       return value;
     }

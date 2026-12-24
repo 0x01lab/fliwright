@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer, type Socket } from 'node:net';
 import { chmod } from 'node:fs/promises';
+import { SourceAnalysisError } from '@fliwright/core';
 import { projectWrites, isProfile, isDomain, capabilities, FrameDecoder, maxFrameBytes, maxPending, maxQueuedBytes, parseInput, protocolVersion, serverRevision, request, RpcError, type Params, type Method, type Permission } from '@fliwright/protocol';
 import { launch } from './launch.js';
 import { Projects, type Project } from './projects.js';
@@ -8,6 +9,7 @@ import { SimulatorInventory, type SimulatorScan } from './simulators.js';
 import { AppLifecycle } from './app-lifecycle.js';
 import { listConfigurations } from './launch-configurations.js';
 export { alive } from './launch.js';
+export { editorTestLaunch } from './launch-configurations.js';
 export type { Project };
 
 export interface Runtime {
@@ -21,6 +23,17 @@ export interface Runtime {
 interface Snapshot { taskId: string; runId: string; seq: number; state: string }
 interface Subscription { project: Project; snapshot: Snapshot; projects: Projects; socket: Socket }
 const terminal = new Set(['completed', 'cancelled', 'failed', 'lost']);
+// Unexpected errors may contain project data or local paths. Expose only known categories.
+const diagnosticCodes = new Set(['ERR_MODULE_NOT_FOUND', 'MODULE_NOT_FOUND', 'ENOENT', 'EACCES', 'EPERM', 'ENOSPC']);
+function requestFailure(method: string, error: unknown): RpcError {
+  if (error instanceof RpcError) return error;
+  const code = error instanceof Error && 'code' in error ? error.code : undefined;
+  const cause = error instanceof SourceAnalysisError ? 'SourceAnalysisError'
+    : error instanceof SyntaxError ? 'SyntaxError'
+    : typeof code === 'string' && diagnosticCodes.has(code) ? code : undefined;
+  return new RpcError('REQUEST_FAILED', 4, { method, cause });
+}
+
 function send(socket: Socket, body: object) {
   if (socket.destroyed || socket.writableEnded) return;
   const frame = JSON.stringify({ jsonrpc: '2.0', ...body });
@@ -123,6 +136,7 @@ export async function startServer(root: string, endpoint: string, version: strin
       sockets.add(socket);
       clearTimeout(idle);
       let negotiated: Set<string> | undefined;
+      let studio = false;
       const projects = new Projects(async (project, revoke) => {
         apps.release(project);
         maps.delete(project);
@@ -140,7 +154,8 @@ export async function startServer(root: string, endpoint: string, version: strin
           const hello = parseInput(method, params);
           if (negotiated || !hello.protocolVersions.includes(protocolVersion)) throw new RpcError('PROTOCOL_MISMATCH');
           negotiated = new Set(capabilities.filter(value => hello.capabilities.includes(value)));
-          if (hello.client === 'studio' && negotiated.has('simulators.list')) {
+          studio = hello.client === 'studio';
+          if (studio && negotiated.has('simulators.list')) {
             void simulators.list().catch(() => {}); // A failed warm-up is retried on demand.
           }
           return { ...identity, maxFrameBytes, capabilities: [...negotiated] };
@@ -166,7 +181,7 @@ export async function startServer(root: string, endpoint: string, version: strin
             return await simulators.list(refresh);
           }
           if (method === 'simulators.logs') return simulators.logs(parseInput(method, params));
-          if (method === 'simulators.boot') return await simulators.boot(parseInput(method, params));
+          if (method === 'simulators.boot') return await simulators.boot(parseInput(method, params), studio ? 'embedded' : 'windowed');
           if (method === 'simulators.shutdown') return await simulators.shutdown(parseInput(method, params));
           if (method === 'simulators.delete') return await simulators.delete(parseInput(method, params));
           if (method === 'project.open') return await projects.open(parseInput(method, params));
@@ -234,8 +249,8 @@ export async function startServer(root: string, endpoint: string, version: strin
             if (pending.has(id) || pending.size >= maxPending) { socket.destroy(); return; }
             pending.add(id);
             void dispatch(method as Method, params).then(result => send(socket, { id, result }), error => {
-              const reason = error instanceof RpcError ? error.code : 'REQUEST_FAILED';
-              send(socket, { id, error: { code: reason === 'INVALID_INPUT' ? -32602 : -32000, message: reason, data: { reason, details: error instanceof RpcError ? error.details : undefined, exitCode: error instanceof RpcError ? error.exitCode : 4 } } });
+              const { code: reason, details, exitCode } = requestFailure(method, error);
+              send(socket, { id, error: { code: reason === 'INVALID_INPUT' ? -32602 : -32000, message: reason, data: { reason, details, exitCode } } });
             }).finally(() => pending.delete(id));
           });
         } catch { socket.destroy(); }

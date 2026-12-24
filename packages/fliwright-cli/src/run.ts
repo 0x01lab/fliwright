@@ -1,3 +1,8 @@
+import { protocolVersion, serverRevision } from '@fliwright/protocol';
+import { cliVersion } from './version.js';
+
+export const serverBuild = { version: cliVersion, revision: serverRevision, protocol: protocolVersion };
+
 export {
   parseVitestOutput,
   runCommand,

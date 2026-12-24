@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "eee98ce57cff46d1f7bdda049561b755e9061137ac6f711f4a9e84b69b3262c5"
+source_fingerprint: "e8ef186d95265314584b729df06cc35d7b0121dba457e6b65f591c626418ae4d"
 generated: true
 ---
 
@@ -742,6 +742,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `validateScenarioDevicePreparation`
 - `validateSelectorQuery`
 - `verifyVmServiceEndpoint`
+- `VirtualUser`
 - `VmServiceAcquisitionRequest`
 - `VMServiceConnector`
 - `VmServiceEndpoint`

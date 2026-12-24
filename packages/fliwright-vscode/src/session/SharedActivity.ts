@@ -2,7 +2,7 @@ import type { TestCaseResult } from '../types.js';
 import { activeRun, connectServer, openProject, watchActivity, type LocalClient, type ProjectActivity } from '@fliwright/client';
 
 /** Follow the server already serving the workspace. Never start or upgrade one on a timer. */
-export function followActivity(entry: string, workspace: () => string | undefined,
+export function followActivity(entry: () => string, workspace: () => string | undefined,
   changed: (value: ProjectActivity) => void,
   finished: (runId: string, created: number, results: TestCaseResult[]) => void,
   report: (error: unknown) => void) {
@@ -16,7 +16,7 @@ export function followActivity(entry: string, workspace: () => string | undefine
     try {
       const cwd = workspace();
       if (!cwd) return;
-      const server = await connectServer(entry, undefined, false);
+      const server = await connectServer(entry(), undefined, false);
       if (!server) return;
       client = server.client;
       if (disposed || workspace() !== cwd) return;

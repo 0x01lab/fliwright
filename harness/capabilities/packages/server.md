@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/server"
 path: "packages/fliwright-server"
-source_fingerprint: "beaf1826955d8adea86e32f5bacfbc136ffefe849af3bb2b19b951fa46600ed2"
+source_fingerprint: "8d312693662d043fbc479b452d178b70c46e00b0a56d284ff27a9baafc240942"
 generated: true
 ---
 
@@ -36,6 +36,7 @@ Coordinate project access, simulator power, Flutter app lifecycle, logs and subs
 ## Public Exports
 
 - `alive`
+- `editorTestLaunch`
 - `Runtime`
 
 ## Source Anchors

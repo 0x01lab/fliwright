@@ -14,10 +14,13 @@ export interface CatalogCase {
   description?: string;
   platform?: 'ios' | 'android';
   disabled?: boolean;
+  virtualUser?: { id: string; name: string };
 }
-export type CatalogSelection = Omit<CatalogCase, 'description' | 'platform' | 'disabled'>;
-export function catalogCaseId(file: string, titlePath: string[], duplicateIndex: number): string {
-  return createHash('sha256').update(JSON.stringify([file, titlePath, duplicateIndex])).digest('hex');
+export type CatalogSelection = Omit<CatalogCase, 'description' | 'platform' | 'disabled' | 'virtualUser'>;
+export function catalogCaseId(file: string, titlePath: string[], duplicateIndex: number, userId?: string): string {
+  // Rebinding a case must invalidate a frozen selection, even when its title is unchanged.
+  const key = userId ? [file, titlePath, duplicateIndex, userId] : [file, titlePath, duplicateIndex];
+  return createHash('sha256').update(JSON.stringify(key)).digest('hex');
 }
 /** Translate the actual collected task tree, preserving duplicate title ordinals. */
 export function collectedCases(modules: Iterable<any>, root: string): Array<CatalogCase & { test: any }> {
@@ -37,7 +40,11 @@ export function collectedCases(modules: Iterable<any>, root: string): Array<Cata
       const meta = test.meta?.();
       const description = meta?.fliwrightDescription;
       const platform = meta?.fliwrightPlatform;
-      cases.push({ caseId: catalogCaseId(file, titlePath, duplicateIndex), file, titlePath, duplicateIndex, test,
+      const user = meta?.fliwrightUser;
+      const virtualUser = typeof user?.id === 'string' && user.id && typeof user.name === 'string'
+        ? { id: user.id, name: user.name } : undefined;
+      cases.push({ caseId: catalogCaseId(file, titlePath, duplicateIndex, virtualUser?.id), file, titlePath, duplicateIndex, test,
+        ...(virtualUser ? { virtualUser } : {}),
         ...(['skip', 'todo'].includes(test.options?.mode) ? { disabled: true } : {}),
         ...(platform === 'android' || platform === 'ios' ? { platform } : {}),
         ...(typeof description === 'string' && description.trim() ? { description: description.trim().slice(0, 4000) } : {}),
@@ -116,6 +123,11 @@ export async function collectTestCases(options: {
   }
 }
 
+// The published Cloud suite schema is strict. Identity details belong to the local catalog.
+function suiteCases(file: CollectedCatalogFile) {
+  return file.cases.map(({ virtualUser: _user, ...item }) => item);
+}
+
 /** Collection only: imports trusted project modules but never starts an app or runs hooks/tests. */
 export async function collectCatalog(options: { cwd: string; suites: Record<string, string>; suiteMode?: 'patterns' | 'directories' }) {
   const root = await realpath(options.cwd);
@@ -153,7 +165,7 @@ export async function collectCatalog(options: { cwd: string; suites: Record<stri
     const files = await collectTestCases({ cwd: root, patterns: [pattern] });
     const failed = files.find(file => file.errors.length);
     if (failed) throw new Error('Test module collection failed', { cause: new Error(failed.errors.join('\n')) });
-    const cases = files.flatMap(file => file.cases);
+    const cases = files.flatMap(suiteCases);
     suites.push({ id, pattern, files: [...new Set(cases.map(item => item.file))], cases });
   }
   if (options.suiteMode === 'directories') suites.push(...await collectDirectorySuites(root, config.testDir, new Set(Object.keys(options.suites)), new Set(suites.flatMap(suite => suite.files))));
@@ -183,7 +195,7 @@ async function collectDirectorySuites(root: string, testDir: string, explicitIds
     if (segments.length > 1 && id === rootSuiteId) throw new Error(`Suite id "${rootSuiteId}" is reserved for root-level tests`);
     const group = groups.get(id) ?? { files: new Set<string>(), cases: [] };
     group.files.add(file.file);
-    group.cases.push(...file.cases);
+    group.cases.push(...suiteCases(file));
     groups.set(id, group);
   }
   const suites = [];

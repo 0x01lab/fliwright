@@ -6,6 +6,15 @@ import type { MockRuleSelection, MockRuleSet, MockRuleSetReport, MockRuleSource 
 export type ScenarioStartupIsolation = 'required' | 'optional';
 export type ScenarioExecutionMode = 'managed-start' | 'attach';
 
+/** A fixed identity backed by an ordered set of project scenarios. The registry key is its ID. */
+export interface VirtualUser {
+  name: string;
+  description?: string;
+  /** A display glyph for Studio, such as an emoji. Does not participate in scenario resolution. */
+  avatar?: string;
+  scenarios: readonly string[];
+}
+
 export interface TestScenario {
   name: string;
   extends?: string[];
@@ -156,12 +165,42 @@ export class ScenarioPreparationError extends Error {
 
 /** Resolves named scenario inheritance into a validated, ordered declaration. */
 export class ScenarioResolver {
-  constructor(private readonly scenarios: Record<string, TestScenario>) {}
+  constructor(
+    private readonly scenarios: Record<string, TestScenario>,
+    private readonly users: Record<string, VirtualUser> = {},
+  ) {}
+
+  /** Compose the baseline and optional test condition as one scenario before any setup runs. */
+  resolveUser(id: string, extra?: string): ResolvedScenario {
+    const user = Object.hasOwn(this.users, id) ? this.users[id] : undefined;
+    if (!user) throw new ScenarioResolutionError(`Unknown virtual user '${id}'.`);
+    if (!user.scenarios.length) throw new ScenarioResolutionError(`Virtual user '${id}' requires a base scenario.`);
+    const parents = [...user.scenarios];
+    if (extra !== undefined && !parents.includes(extra)) parents.push(extra);
+    const name = 'user:' + [id, ...(extra === undefined ? [] : [extra])].map(encodeURIComponent).join('+');
+    if (Object.hasOwn(this.scenarios, name)) {
+      throw new ScenarioResolutionError(`Virtual user '${id}' conflicts with named scenario '${name}'.`);
+    }
+    return this.resolveDeclaration(name, { name, extends: parents, layers: [] });
+  }
+
+  /** Managed launchers rebuild the worker selection locally before checking its fingerprint. */
+  resolveAttempt(name: string): ResolvedScenario {
+    if (Object.hasOwn(this.scenarios, name) || !name.startsWith('user:')) return this.resolve(name);
+    const [id, extra] = name.slice('user:'.length).split('+').map(decodeURIComponent);
+    const resolved = this.resolveUser(id, extra);
+    if (resolved.name !== name) throw new ScenarioResolutionError(`Invalid virtual user selection '${name}'.`);
+    return resolved;
+  }
 
   resolve(name: string): ResolvedScenario {
+    return this.resolveDeclaration(name);
+  }
+
+  private resolveDeclaration(name: string, root?: TestScenario): ResolvedScenario {
     const stack: string[] = [];
-    const resolveOne = (currentName: string): ResolvedScenario => {
-      const scenario = this.scenarios[currentName];
+    const resolveOne = (currentName: string, declaration?: TestScenario): ResolvedScenario => {
+      const scenario = declaration ?? (Object.hasOwn(this.scenarios, currentName) ? this.scenarios[currentName] : undefined);
       if (!scenario) throw new ScenarioResolutionError(`Unknown test scenario '${currentName}'.`);
       if (stack.includes(currentName)) {
         throw new ScenarioResolutionError(`Test scenario inheritance cycle: ${[...stack, currentName].join(' -> ')}.`);
@@ -178,10 +217,12 @@ export class ScenarioResolver {
         layers: [...parents.flatMap((parent) => parent.layers), ...scenario.layers],
         ready: [...parents.flatMap((parent) => parent.ready ?? []), ...(scenario.ready ?? [])],
       };
-      this.assertUniqueResources(resolved);
+      // User contributions may select mock sources from earlier entries in the baseline.
+      // Validate their complete ordered composition before handing it to a driver.
+      if (!root || declaration) this.assertUniqueResources(resolved);
       return resolved;
     };
-    return resolveOne(name);
+    return resolveOne(name, root);
   }
 
   private assertUniqueResources(scenario: ResolvedScenario): void {

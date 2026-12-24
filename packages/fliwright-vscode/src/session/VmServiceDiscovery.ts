@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { normalizeVmServiceUrl as normalizeCoreVmServiceUrl, type VmServiceEndpoint, type VmServiceEndpointSource } from '@fliwright/core';
 
 const TRAILING_URL_PUNCTUATION = /[),.;\]}]+$/;
@@ -30,16 +29,19 @@ export function extractVmServiceUrls(text: string): string[] {
 /** Keeps fragmented DAP output while notifying only when its latest endpoint changes. */
 export class VmServiceDebugOutput {
   private buffer = '';
-  private latestDigest: string | undefined;
+  // The debugger announces its forwarded address only once. Keep it private to this debug session.
+  #latestUrl: string | undefined;
   private forwarded = false;
   private launchedDeviceId: string | undefined;
 
   constructor(private readonly configuredDeviceId?: string) {}
 
+  get target() {
+    return this.#latestUrl ? { url: this.#latestUrl, deviceId: this.launchedDeviceId ?? this.configuredDeviceId } : undefined;
+  }
+
   deviceIdForUrl(url: string): string | undefined {
-    return createHash('sha256').update(normalizeVmServiceUrl(url) ?? '').digest('hex') === this.latestDigest
-      ? this.launchedDeviceId ?? this.configuredDeviceId
-      : undefined;
+    return normalizeVmServiceUrl(url) === this.#latestUrl ? this.target?.deviceId : undefined;
   }
 
   accept(message: unknown): string | undefined {
@@ -75,15 +77,14 @@ export class VmServiceDebugOutput {
 
   private announce(latestUrl: string): string | undefined {
     this.buffer = '';
-    const digest = createHash('sha256').update(latestUrl).digest('hex');
-    if (digest === this.latestDigest) return undefined;
-    this.latestDigest = digest;
+    if (latestUrl === this.#latestUrl) return undefined;
+    this.#latestUrl = latestUrl;
     return latestUrl;
   }
 
   clear(): void {
     this.buffer = '';
-    this.latestDigest = undefined;
+    this.#latestUrl = undefined;
     this.forwarded = false;
     this.launchedDeviceId = undefined;
   }

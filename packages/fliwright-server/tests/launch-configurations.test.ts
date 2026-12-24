@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { launchCommand, listConfigurations } from '../src/launch-configurations.js';
+import { editorTestLaunch, launchCommand, listConfigurations } from '../src/launch-configurations.js';
 
 let root: string;
 const input = { projectHandle: 'project', operationId: 'operation', deviceId: 'emulator-5554', configuration: 'Dev' };
@@ -13,6 +13,21 @@ beforeEach(async () => {
   await mkdir(join(root, '.vscode'));
 });
 afterEach(() => rm(root, { recursive: true, force: true }));
+
+it('only infers a unique Fliwright debug launch when the workspace has no default entry', async () => {
+  const config = { ...dev, cwd: 'apps/client', program: 'lib/main_fliwright.dart', toolArgs: ['--flavor', 'dev'] };
+  await mkdir(join(root, config.cwd), { recursive: true });
+  await write(dev, { ...config, flutterMode: 'release' });
+  expect(await editorTestLaunch(root, input.deviceId)).toBeUndefined();
+  await write(dev, config, { ...config, deviceId: 'other' });
+  expect(await editorTestLaunch(root, input.deviceId)).toMatchObject({ directory: join(root, config.cwd),
+    target: config.program, flutterArgs: ['--flavor', 'dev'] });
+  await write(config, { ...config, name: 'Second' });
+  await expect(editorTestLaunch(root, input.deviceId)).rejects.toMatchObject({ code: 'AMBIGUOUS_CONFIGURATION' });
+  await mkdir(join(root, 'lib'));
+  await writeFile(join(root, 'lib/main.dart'), 'void main() {}');
+  expect(await editorTestLaunch(root, input.deviceId)).toBeUndefined();
+});
 
 it('selects duplicate launch names by revision and revalidates before building', async () => {
   expect(await listConfigurations(root)).toEqual({ hasLaunchFile: false, items: [] });
@@ -41,4 +56,23 @@ it('rejects invalid launch fields and external targets', async () => {
   await symlink(tmpdir(), join(root, 'outside'), 'junction');
   await write({ ...dev, program: 'outside/missing.dart' });
   await expect(launchCommand(root, input)).rejects.toMatchObject({ code: 'INVALID_LAUNCH_DIRECTORY' });
+});
+
+it('reports the Flutter flavor without exposing other launch arguments', async () => {
+  await write(
+    { ...dev, toolArgs: ['--flavor', 'dev', '--dart-define=PRIVATE=value'] },
+    { ...dev, name: 'UAT', toolArgs: ['--flavor=uat'] },
+    { ...dev, name: 'Prod', toolArgs: ['--flavor', 'dev', '--flavor=prod'] },
+    { ...dev, name: 'Workspace', toolArgs: ['--flavor=${workspaceFolderBasename}'] },
+    { ...dev, name: 'Entrypoint args', args: ['--flavor', 'ignored'] },
+    { ...dev, name: 'Missing value', toolArgs: ['--flavor', '--dart-define=PRIVATE=value'] },
+    { ...dev, name: 'Unknown variable', toolArgs: ['--flavor=${unknown}'] },
+  );
+  const { items } = await listConfigurations(root);
+  expect(items.map(item => item.flavor)).toEqual(['dev', 'uat', 'prod', basename(root), undefined, undefined, undefined]);
+  expect(JSON.stringify(items)).not.toContain('PRIVATE');
+  expect(await launchCommand(root, input)).toMatchObject({
+    summary: { flavor: 'dev' },
+    flutterArgs: ['--debug', '--flavor', 'dev', '--dart-define=PRIVATE=value'],
+  });
 });

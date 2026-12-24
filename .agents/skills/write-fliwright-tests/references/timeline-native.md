@@ -34,23 +34,19 @@ test('registers a user', async ({ page, flow, mock, logger }) => {
     });
   });
 
-  await flow.page('Register page', { route: '/register' }, async () => {
-    await page.navigate('/register');
+  await flow.step('Open registration and check that the phone field is visible', async () => {
+    await page.goto('/register');
     await expect(page.getByText('请输入手机号'), 'Phone field is visible').toBeVisible();
   });
 
-  await flow.step('Fill registration form', async () => {
+  await flow.step('Submit the form and check for registration confirmation', async () => {
     await page.formHelper.fill({ skipObscureFields: false });
-  });
-
-  await flow.step('Submit registration', async () => {
+    await page.dismissKeyboard();
     await page.getByText('提交').click();
+    await expect(page.getByText('注册成功'), 'Registration succeeded').toBeVisible();
+    const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
+    viExpect(calls.length).toBeGreaterThanOrEqual(1);
   });
-
-  await expect(page.getByText('注册成功'), 'Registration succeeded').toBeVisible();
-
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
 });
 ```
 
@@ -109,7 +105,7 @@ await flow.assertion(title, async () => { ... }, metadata?)
 
 Guidance:
 
-- Put one coherent user action per `flow.step`: fill a field, tap submit, switch tab, open menu.
+- In business tests, group the actions and assertions for each [observable outcome](./test-templates.md#业务步骤与报告) in one `flow.step`. Sibling steps appear as separate rows. Nested steps appear in the details.
 - Use `flow.page` when entering or validating a screen/route.
 - Use `flow.optional` for genuinely optional UI, such as dismissing a popup only when it exists.
 - Use `flow.frame` to leave artifacts in automation scripts even when there is no assertion.

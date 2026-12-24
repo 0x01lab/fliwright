@@ -34,6 +34,18 @@ if (!fs.existsSync(vscodeExecutablePath)) {
   throw new Error(`VS Code executable was not found at ${downloadedExecutable}`);
 }
 
+const testEnv = profile => ({
+  FLIWRIGHT_SERVER_CLI: path.resolve(root, '../fliwright-cli/dist/index.js'),
+  FLIWRIGHT_SERVER_DIR: path.join(profile, 'server'), FLIWRIGHT_RUNTIME_ROOT: path.join(profile, 'runtime'),
+});
+async function cleanup(profile) {
+  if (fs.existsSync(path.join(profile, 'server/instance.json'))) {
+    await runCommand(process.execPath, [testEnv(profile).FLIWRIGHT_SERVER_CLI, 'server', 'stop', '--json'],
+      { env: { ...process.env, ...testEnv(profile) } });
+  }
+  await fs.promises.rm(profile, { recursive: true, force: true });
+}
+
 if (process.argv.includes('--vsix')) {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const vsixPath = path.join(root, `${manifest.name}-${manifest.version}.vsix`);
@@ -85,10 +97,10 @@ if (process.argv.includes('--vsix')) {
       extensionDevelopmentPath: testHarnessDir,
       extensionTestsPath,
       extensionTestsEnv: {
+        ...testEnv(profile),
         ...(live && {
           FLIWRIGHT_TEST_PROFILE: profile, FLIWRIGHT_TEST_NODE: process.execPath,
-          FLIWRIGHT_VM_URL: live, FLIWRIGHT_SERVER_DIR: path.join(profile, 'server'),
-          FLIWRIGHT_RUNTIME_ROOT: path.join(profile, 'runtime'), FLIWRIGHT_SESSION: '',
+          FLIWRIGHT_VM_URL: live, FLIWRIGHT_SESSION: '',
         }),
         FLIWRIGHT_TEST_VSIX_ROOT: extensionsDir,
         FLIWRIGHT_TEST_VSIX_VERSION: manifest.version,
@@ -119,7 +131,7 @@ if (process.argv.includes('--vsix')) {
       console.log('Live VSIX recording, CLI publication and TDD takeover passed');
     } else await runTests(options);
   } finally {
-    await fs.promises.rm(profile, { recursive: true, force: true });
+    await cleanup(profile);
   }
 } else {
   const profile = await fs.promises.mkdtemp(path.join(temporaryRoot, 'fw-vs-dev-'));
@@ -127,11 +139,12 @@ if (process.argv.includes('--vsix')) {
     await runTests({
       vscodeExecutablePath,
       extensionDevelopmentPath: root,
+      extensionTestsEnv: { ...testEnv(profile), FLIWRIGHT_SERVER_CLI: '' },
       extensionTestsPath,
       launchArgs: ['--disable-extensions', `--user-data-dir=${profile}`, ...launchArgs],
     });
   } finally {
-    await fs.promises.rm(profile, { recursive: true, force: true });
+    await cleanup(profile);
   }
 }
 

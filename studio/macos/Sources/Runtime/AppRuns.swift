@@ -53,6 +53,8 @@ import SwiftUI
     var previewKeys: [String] { previews.map(\.destinationKey) }
     private(set) var views: [AppRun] = []
     private(set) var configurations: [LaunchConfiguration] = []
+    private(set) var configurationIcons: [String: CGImage] = [:]
+    @ObservationIgnored private var iconTask: Task<Void, Never>?
     private(set) var configIssue: String?
     private(set) var hasLaunchFile = false
     @ObservationIgnored private weak var runtime: ProjectRuntime?
@@ -82,10 +84,23 @@ import SwiftUI
             configurations = []
             configIssue = "Check the Dart configurations in .vscode/launch.json."
         }
+        reloadIcons(runtime)
         if let old = selection.configuration {
             if let match = configurations.first(where: { $0.id == old.id }) { selection.configuration = match }
         } else { selection.configuration = configurations.first }
         await refresh(runtime)
+    }
+
+    private func reloadIcons(_ runtime: ProjectRuntime) {
+        iconTask?.cancel()
+        // Busy older servers omit flavor even for flavored launches. Avoid showing a misleading default icon.
+        guard runtime.supportsLaunchFlavors, !configurations.isEmpty else { configurationIcons = [:]; return }
+        iconTask = Task { [weak self, root = runtime.root, configurations] in
+            async let loaded = XcodeAppIcons.load(root: root, configurations: configurations)
+            let icons = await loaded
+            guard !Task.isCancelled else { return }
+            self?.configurationIcons = icons
+        }
     }
 
     // Renew the subscription after project-handle rotation and reconcile missed terminal events.
@@ -286,6 +301,7 @@ import SwiftUI
     }
 
     func disconnect() {
+        iconTask?.cancel()
         for view in views where view.state.busy {
             view.task?.cancel()
             view.state = .stopped

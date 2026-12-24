@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cli"
 path: "packages/fliwright-cli"
-source_fingerprint: "de8624b040ea0c8e93e20a3dffeb1c60cc8256f3be699b7fb1cc622d2510831b"
+source_fingerprint: "7ec18dd3951b7ccd35697745660dd983639bfe41c95f1ed50bb22a6ed3824f2f"
 generated: true
 ---
 
@@ -45,6 +45,8 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `./capabilities/form`
 - `./capabilities/interaction`
 - `./capabilities/robot`
+- `./report-sheet`
+- `./report-sheet.css`
 - `./run`
 
 ## Binary Entrypoints
@@ -126,6 +128,9 @@ Expose developer, coding-agent and CI command workflows, explicit local connecti
 - `packages/fliwright-cli/src/RecordingReplay.ts`
 - `packages/fliwright-cli/src/ReleaseReview.ts`
 - `packages/fliwright-cli/src/ReportProjectIcon.ts`
+- `packages/fliwright-cli/src/ReportSheet.ts`
+- `packages/fliwright-cli/src/ReportSheetStyles.ts`
+- `packages/fliwright-cli/src/ReportStep.ts`
 - `packages/fliwright-cli/src/RunPlatform.ts`
 - `packages/fliwright-cli/src/RunWithManagedApp.ts`
 - `packages/fliwright-cli/src/VitestProgress.ts`

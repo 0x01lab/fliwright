@@ -2,8 +2,10 @@ import AppKit
 
 struct SimulatorViewport {
     let rect: CGRect
+    let radius: CGFloat
 
-    init(bounds: CGRect, screen: CGSize) {
+    init(bounds: CGRect, screen: CGSize, radius: CGFloat = 0) {
+        self.radius = radius
         guard screen.width > 0, screen.height > 0 else { rect = .zero; return }
         let scale = min(bounds.width / screen.width, bounds.height / screen.height)
         let size = CGSize(width: screen.width * scale, height: screen.height * scale)
@@ -14,6 +16,10 @@ struct SimulatorViewport {
     // AppKit's origin is bottom left. Both device transports use top left.
     func point(at location: CGPoint, dragging: Bool = false) -> CGPoint? {
         guard !rect.isEmpty, dragging || rect.contains(location) else { return nil }
+        if !dragging, radius > 0,
+           !CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil).contains(location) {
+            return nil
+        }
         return CGPoint(x: min(1, max(0, (location.x - rect.minX) / rect.width)),
                        y: min(1, max(0, (rect.maxY - location.y) / rect.height)))
     }
@@ -33,6 +39,7 @@ enum SimulatorInput: Sendable, Equatable {
     case touch(Phase, CGPoint)
     case text(String)
     case key(UInt16)
+    case home
 
     // macOS virtual key code to USB HID usage and EmulatorController key name.
     static let keys: [UInt16: (usb: UInt32, android: String)] = [
@@ -45,6 +52,8 @@ enum SimulatorInput: Sendable, Equatable {
 extension AppleSimulator {
     func send(_ input: SimulatorInput) -> Bool {
         switch input {
+        case .home:
+            return pressHome()
         case .touch(let phase, let point):
             return touch(point, event: phase.simulatorEvent)
         case .key(let code):

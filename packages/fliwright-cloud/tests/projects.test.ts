@@ -312,7 +312,7 @@ it('selects and saves Workers from project settings', async () => {
   const tabs = document.querySelector('[role="tablist"][aria-label="项目设置分区"]');
   expect(tabs?.getAttribute('aria-orientation')).toBe('vertical');
   expect([...tabs!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
-    '仓库与运行配置', '绑定 Worker', '安全文件', 'MR 合并自动运行', '项目就绪检查', '归档与删除',
+    '仓库与运行配置', '绑定 Worker', '安全文件', '发版报告', 'MR 合并自动运行', '项目就绪检查', '归档与删除',
   ]);
   expect(tabs!.querySelector('[aria-selected="true"]')?.textContent).toBe('仓库与运行配置');
   await clickText('编辑配置');

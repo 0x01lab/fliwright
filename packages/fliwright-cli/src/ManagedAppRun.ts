@@ -15,10 +15,10 @@ export async function startManagedAppControl(cwd: string, options: {
   onError?(error: unknown): void;
 }) {
   const config = await resolveProjectConfig(cwd);
-  const resolver = new ScenarioResolver(config.scenarios ?? {});
+  const resolver = new ScenarioResolver(config.scenarios ?? {}, config.users);
   const lifecycle = new ManagedAppLifecycle({ signal: options.signal, timeoutMs: options.timeoutMs, cleanupTimeoutMs: options.cleanupTimeoutMs, onError: options.onError, async prepare(request, signal, reportPhase) {
     reportPhase('validate-scenario');
-    const scenario = request.scenarioName ? resolver.resolve(request.scenarioName) : undefined;
+    const scenario = request.scenarioName ? resolver.resolveAttempt(request.scenarioName) : undefined;
     if (scenario && fingerprintScenario(scenario) !== request.scenarioFingerprint) {
       throw new Error('Managed attempt scenario differs from the launch configuration.');
     }

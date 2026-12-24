@@ -44,8 +44,8 @@ import {
   CameraTestController,
   BiometricTestController,
 } from '@fliwright/core';
-import type { NativeConfig, NativePage, DeviceController, NativeAssertion } from '@fliwright/core';
-import type { AiRuntimeConfig, AgentPolicy, EvidenceRequest, EvidenceResult, FliwrightLogger, FliwrightLogLevel, FliwrightLogEvent, FliwrightPlugin, FliwrightRecordingConfig, Locator, LogSink, Page, RecordingMode, ScenarioExecutionMode, TestScenario, TimelineRunMode, TimelineRecorder, TimelineNode } from '@fliwright/core';
+import type { NativeConfig, NativePage, DeviceController, NativeAssertion, RunSessionResult } from '@fliwright/core';
+import type { AiRuntimeConfig, AgentPolicy, EvidenceRequest, EvidenceResult, FliwrightLogger, FliwrightLogLevel, FliwrightLogEvent, FliwrightPlugin, FliwrightRecordingConfig, Locator, LogSink, Page, RecordingMode, ScenarioExecutionMode, TestScenario, VirtualUser, TimelineRunMode, TimelineRecorder, TimelineNode } from '@fliwright/core';
 import type { TestAPI } from 'vitest';
 import { requireAttemptContext } from './AttemptContext.js';
 import { getTaskEndpointLease, setTaskEndpointLease, finishTaskEndpointLeasePhase, resetTaskOwnershipPhases } from './TaskEndpointLease.js';
@@ -80,6 +80,8 @@ declare module 'vitest' {
     fliwrightDescription?: string;
     /** Mobile OS required by this case. Omitted for portable cases. */
     fliwrightPlatform?: TestPlatform;
+    /** Identity selected by test.as(), visible even if scenario preparation fails. */
+    fliwrightUser?: RunSessionResult['virtualUser'];
   }
 }
 
@@ -100,6 +102,7 @@ export interface FliwrightConfig {
   log?: FliwrightLogConfig;
   /** Named, composable environment declarations used by `test.scenario(name)`. */
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   /** Attach to an already running app, or prepare a waiting test-only app before its first frame. */
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
@@ -181,8 +184,13 @@ export interface ScenarioTest<TFixtures extends FliwrightFixtures = FliwrightFix
   platform(platform: TestPlatform): TestAPI<TFixtures>;
 }
 
-export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends ScenarioTest<TFixtures> {
+export interface UserTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends ScenarioTest<TFixtures> {
   scenario(name: string): ScenarioTest<TFixtures>;
+}
+
+export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends UserTest<TFixtures> {
+  /** Start each attempt from the named user's fixed scenario baseline. */
+  as(userId: string): UserTest<TFixtures>;
 }
 
 const scenarioConfigs = new WeakMap<object, () => FliwrightConfig>();
@@ -483,12 +491,14 @@ export function createFliwrightTest(
   if (selected) {
     fliwrightTest = fliwrightTest.extend({
       _fliwrightDefaultScenario: [async ({ task, driver, timeline }, use) => {
+        // A user selection already includes the default in its single composed scenario.
+        if (taskScenarioKey in task.meta) return use(undefined);
         const selectedScenario = new ScenarioResolver(resolveConfig().scenarios ?? {}).resolve(selected);
-        const node = timeline.recorder.startNode('step', `Scenario: ${selected}`);
+        const node = timeline.recorder.startNode('step', `Scenario: ${selected}`, { metadata: { scenarioName: selected } });
         const attempt = requireAttemptContext(task);
         const report = await new ScenarioCoordinator(driver).apply(selectedScenario, { mode: resolveConfig().scenarioMode ?? 'attach',
           attemptId: attempt.attemptId, devicePreparation: attempt.devicePreparation });
-        timeline.recorder.passNode(node.id, { scenarioName: selected, scenarioFingerprint: fingerprintScenario(selectedScenario),
+        timeline.recorder.passNode(node.id, { scenarioFingerprint: fingerprintScenario(selectedScenario),
           ...(report.mocks ? { mockRuleSet: report.mocks } : {}),
           ...(report.device ? { devicePreparation: report.device } : {}) });
         await use(undefined);
@@ -542,20 +552,14 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
   const scenarioTest = registration(test) as ScenarioEnabledFliwrightTest<TFixtures>;
   scenarioConfigs.set(scenarioTest, resolveConfig);
   nativeProviders.set(scenarioTest, nativeDeviceProvider);
-  scenarioTest.scenario = (scenarioName: string): ScenarioTest<TFixtures> => {
-    const config = resolveConfig();
-    if (config.defaultScenario && config.defaultScenario !== scenarioName) throw new Error(`Explicit scenario '${scenarioName}' conflicts with selected scenario '${config.defaultScenario}'.`);
-    if (config.defaultScenario === scenarioName) return scenarioTest;
-    const scenarios = config.scenarios;
-    if (!scenarios) {
-      throw new Error(`Test scenario '${scenarioName}' was requested, but defineConfig({ scenarios }) is missing.`);
-    }
-    const scenario = new ScenarioResolver(scenarios).resolve(scenarioName);
+  function registerScenario(config: FliwrightConfig, scenario: TestScenario, scenarioName: string,
+    virtualUser?: RunSessionResult['virtualUser']): ScenarioTest<TFixtures> {
+    const metadata = { scenarioName, ...(virtualUser ? { virtualUser } : {}) };
     // The automatic fixture adds preparation without wrapping the handler, so
     // Vitest still discovers and lazily injects its project fixture dependencies.
     const prepared = test.extend({
       _fliwrightScenario: [async ({ task, driver, timeline }, use) => {
-        const scenarioNode = timeline.recorder.startNode('step', `Scenario: ${scenarioName}`);
+        const scenarioNode = timeline.recorder.startNode('step', `Scenario: ${scenarioName}`, { metadata });
         await timeline.recorder.flushProgress();
         const attempt = requireAttemptContext(task);
         const report = await new ScenarioCoordinator(driver).apply(scenario, {
@@ -563,7 +567,7 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
           attemptId: attempt.attemptId, devicePreparation: attempt.devicePreparation,
         });
         timeline.recorder.passNode(scenarioNode.id, {
-          scenarioName, scenarioFingerprint: fingerprintScenario(scenario),
+          scenarioFingerprint: fingerprintScenario(scenario),
           ...(report.mocks ? { mockRuleSet: report.mocks } : {}),
           ...(report.device ? { devicePreparation: report.device } : {}),
         });
@@ -571,9 +575,36 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
         await use(undefined);
       }, { auto: true }],
     }) as unknown as TestAPI<TFixtures>;
-    const meta: Partial<import('vitest').TaskMeta> = {};
+    const meta: Partial<import('vitest').TaskMeta> = virtualUser ? { fliwrightUser: virtualUser } : {};
     Object.assign(meta, { [taskScenarioKey]: scenario });
     return registration(prepared, meta);
+  }
+  function checkSelection(config: FliwrightConfig, name: string): void {
+    if (config.defaultScenario && config.defaultScenario !== name) {
+      throw new Error(`Explicit scenario '${name}' conflicts with selected scenario '${config.defaultScenario}'.`);
+    }
+  }
+  scenarioTest.scenario = (name) => {
+    const config = resolveConfig();
+    checkSelection(config, name);
+    if (config.defaultScenario === name) return scenarioTest;
+    if (!config.scenarios) throw new Error(`Test scenario '${name}' was requested, but defineConfig({ scenarios }) is missing.`);
+    return registerScenario(config, new ScenarioResolver(config.scenarios).resolve(name), name);
+  };
+  scenarioTest.as = (id) => {
+    const config = resolveConfig();
+    const users = config.users ?? {};
+    const resolver = new ScenarioResolver(config.scenarios ?? {}, users);
+    const select = (extra?: string) => {
+      const scenario = resolver.resolveUser(id, extra);
+      return registerScenario(config, scenario, scenario.name, { id, name: users[id].name });
+    };
+    const userTest = select(config.defaultScenario) as UserTest<TFixtures>;
+    userTest.scenario = (name) => {
+      checkSelection(config, name);
+      return select(name);
+    };
+    return userTest;
   };
   return scenarioTest;
 }

@@ -96,7 +96,7 @@ it.each(['success', 'apk', 'uid', 'pid', 'permissions', 'missing', 'adapter'] as
       }
     }
     expect(reports).toHaveLength(5);
-    expect(reports).toEqual(expect.arrayContaining([expect.objectContaining({ coverage: 'platform-readback', launchGeneration: 'launch-1', adapterGeneration: 'adapter-1' })]));
+    expect(reports).toEqual(expect.arrayContaining([expect.objectContaining({ lifecycle: 'readback', coverage: 'platform-readback', launchGeneration: 'launch-1', adapterGeneration: 'adapter-1' })]));
     expect(JSON.stringify(reports)).not.toMatch(/owned|private-token|apkPath|127\.0\.0\.1/);
   } finally { await lifecycle.dispose(); await rm(root, { recursive: true, force: true }); }
 }, 25000);

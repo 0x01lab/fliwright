@@ -1,3 +1,5 @@
+export { ReleasePages, type Publication as ReleasePublication } from './ReleasePages.js';
+export type { ReleasePagesConfig } from './config.js';
 export { TestPlanStore, type CycleSummary, type PlanReport } from './TestPlanStore.js';
 export { CloudStore } from './CloudStore.js';
 export { initializeCloud } from './deployment.js';

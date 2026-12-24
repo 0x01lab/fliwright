@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
@@ -41,15 +41,6 @@ export function bundleExtension(options = {}) {
   });
 }
 
-export async function bundleServer(server) {
-  mkdirSync(server, { recursive: true });
-  writeFileSync(path.join(server, 'package.json'), JSON.stringify({ type: 'module', version }));
-  for (const [entry, output] of [['shared/server.js', 'server.js'], ['worker.js', 'worker.js']]) {
-    await bundleExtension({ external: ['vitest/node'], entryPoints: [path.join(cli, 'session', entry)], outfile: path.join(server, 'dist/session', output), sourcemap: false });
-  }
-}
-
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   await bundleExtension();
-  await bundleServer(path.join(root, 'dist/local'));
 }

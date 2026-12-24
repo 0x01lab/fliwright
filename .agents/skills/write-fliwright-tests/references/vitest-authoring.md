@@ -20,17 +20,21 @@
 通用用例保留 `test(...)` 或 `test.scenario(name)(...)`。依赖 Android 返回键、模拟器传感器或 iOS 专属页面时，在注册阶段声明所需系统。平台值为小写 `android` 或 `ios`。以下片段复用项目的 `test`、`expect` 和 `guest` 场景。
 
 ```typescript
-test.platform('ios')('iOS 访客登录方式', async ({ page }) => {
-  await expect(page.getByText('使用 Apple 登录')).toBeVisible();
+test.platform('ios')('iOS 访客登录方式', async ({ page, flow }) => {
+  await flow.step('确认访客可看到 Apple 登录入口', async () => {
+    await expect(page.getByText('使用 Apple 登录'), 'Apple 登录入口可见').toBeVisible();
+  });
 });
 
 test.scenario('guest').platform('android').for([
-  { route: '/settings' },
-  { route: '/help' },
-])('Android 从 $route 返回首页', async ({ route }, { page }) => {
-  await page.goto(route);
-  await page.goBack();
-  await expect(page.getByText('首页')).toBeVisible();
+  { route: '/settings', label: '设置页' },
+  { route: '/help', label: '帮助页' },
+])('Android 从 $label 返回首页', async ({ route, label }, { page, flow }) => {
+  await flow.step(`从${label}返回，确认显示首页`, async () => {
+    await page.goto(route);
+    await page.goBack();
+    await expect(page.getByText('首页')).toBeVisible();
+  });
 });
 ```
 
@@ -44,11 +48,13 @@ test.scenario('guest').platform('android').for([
 
 ```typescript
 test.scenario('home.logged-in').for([
-  { target: 'home', key: 'home.balance' },
-  { target: 'assets', key: 'assets.balance' },
-] as const)('$target 显示已登录用户余额', async ({ target, key }, { page }) => {
-  await page.goto(`/${target}`);
-  await expect(page.getByKey(key), '余额可见').toBeVisible();
+  { target: 'home', label: '首页', key: 'home.balance' },
+  { target: 'assets', label: '资产页', key: 'assets.balance' },
+] as const)('$label 显示已登录用户余额', async ({ target, label, key }, { page, flow }) => {
+  await flow.step(`打开${label}，确认显示用户余额`, async () => {
+    await page.goto(`/${target}`);
+    await expect(page.getByKey(key), '余额可见').toBeVisible();
+  });
 });
 ```
 
@@ -102,3 +108,5 @@ pnpm exec vitest list .fliwright/tests/example.test.ts --json --staticParse=fals
 核对预期用例 ID、完整名称、数量与唯一性；绑定已有计划时保持绑定一致。编辑器发现相关任务还要核对 Tests 列表或当前插件解析器的输出，不能以 Vitest 收集成功替代静态展开验证。
 
 类型检查必须包含改动的 `.fliwright/tests` 文件，不能只检查接入配置。交付区分：收集/编辑器发现、类型检查、真实 app 执行；未运行 app 时不声称业务通过。
+
+核对新建或修改的业务用例时，单独读一遍各个 [业务步骤](./test-templates.md#业务步骤与报告) 的标题，确认能看出操作、预期及参数行的区别。有本次运行记录时，检查 `timeline.json` 或报告中的主步骤顺序，展开核对关键操作、断言及失败位置。用原生 Vitest 校验的值还要对照脚本和运行结果，不能假设每条原生断言都生成独立节点。未录制时说明仅核查了脚本结构。

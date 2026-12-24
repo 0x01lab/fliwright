@@ -7,41 +7,7 @@
 
 ## 1. Timeline-native 注册流程（新版推荐）
 
-新测试默认用 `{ flow, mock, agent }` 和 `expect(locator, title?)`。每个关键动作和 locator 断言都会进入 `timeline.json`。
-
-```typescript
-import { test, expect } from '@fliwright/vitest';
-import { expect as viExpect } from 'vitest';
-
-test('register flow succeeds', async ({ page, flow, mock }) => {
-  await mock.rules('Use successful registration API', async () => {
-    await mock.clearRoutes();
-    await mock.clearCalls();
-    await mock.route('/api/register', {
-      method: 'POST',
-      status: 200,
-      body: { success: true, message: '注册成功' },
-    });
-  });
-
-  await flow.page('Open register page', { route: '/register' }, async () => {
-    await page.navigate('/register');
-    await expect(page.getByText('请输入手机号'), 'Phone field is visible').toBeVisible();
-  });
-
-  await flow.step('Fill registration form', async () => {
-    await page.formHelper.fill({ skipObscureFields: false });
-  });
-
-  await flow.step('Submit registration form', async () => {
-    await page.getByText('提交').click();
-  });
-
-  await expect(page.getByText('注册成功'), 'Registration succeeded').toBeVisible();
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
-});
-```
+见 [注册流程完整示例](./timeline-native.md#standard-test-shape)。打开表单和提交注册是两个独立的业务步骤，各自包含预期结果的断言。
 
 ## 2. 自动化脚本（`script`）
 
@@ -73,39 +39,11 @@ script('fill registration form', async ({ page, flow, agent }) => {
 
 ## 3. 最小计数器（默认 fixture）
 
-标准的 `@fliwright/vitest` fixture —— 共享 driver、自带自动等待断言。改编自
-`examples/basic-counter.test.ts`。
-
-```typescript
-import { test, expect } from '@fliwright/vitest';
-
-test('counter increments when the increment button is tapped', async ({ page }) => {
-  await expect(page.getByText('Count: 0')).toBeVisible();
-  await page.getByText('Increment').click();
-  await expect(page.getByText('Count: 1')).toBeVisible({ timeout: 3_000 });
-});
-```
+[计数器示例](../examples/basic-counter.test.ts) 将初始值、点击和新值断言放在同一个业务步骤中。
 
 ## 4. 自定义配置登录（显式超时 + 截图模式）
 
-改编自 `examples/custom-config-login.test.ts`。当某个文件需要显式处理 VM URL 时使用。
-
-```typescript
-import { createFliwrightTest, defineConfig, expect } from '@fliwright/vitest';
-
-const test = createFliwrightTest(defineConfig({
-  vmServiceUrl: process.env.FLIWRIGHT_VM_URL ?? '',
-  timeout: 10_000,
-  screenshot: 'file',
-}));
-
-test('user can sign in', async ({ page }) => {
-  await page.getByKey('emailField').fill('alice@example.com');
-  await page.getByKey('passwordField').fill('correct-horse-battery-staple');
-  await page.getBySemantics({ label: 'Sign in', role: 'button' }).click();
-  await expect(page.getByText('Welcome, Alice')).toBeVisible();
-});
-```
+[自定义配置示例](../examples/custom-config-login.test.ts) 演示如何配置超时和截图，并在一个步骤中验证登录结果。仅在测试登录本身时使用此流程。
 
 ## 5. Mock + 表单 + 提交 + 断言请求（timeline `mock`）
 
@@ -131,27 +69,20 @@ liveTest('register flow: mock → fill → submit → verify request', async ({ 
     });
   });
 
-  // 2. Fill the form via the UI
-  await flow.step('Fill form', async () => {
+  await flow.step('Submit registration and verify confirmation and the phone number format', async () => {
     await page.formHelper.fill({ skipObscureFields: false });
-  });
-
-  // 3. Submit
-  await flow.step('Submit', async () => {
+    await page.dismissKeyboard();
     await page.locator({ text: '提交' }).click();
+    const success = await page.waitFor('text=注册成功', 5000);
+    await expect(success, 'Registration success is visible').toBeVisible();
+
+    const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
+    viExpect(calls.length).toBeGreaterThanOrEqual(1);
+    const body = typeof calls.at(-1)!.body === 'string'
+      ? JSON.parse(calls.at(-1)!.body as string)
+      : calls.at(-1)!.body;
+    viExpect(body.phone).toMatch(/^1[3-9]\d{9}$/);
   });
-
-  // 4. Assert the visible outcome (response came from our mock)
-  const success = await page.waitFor('text=注册成功', 5000);
-  await expect(success, 'Registration success is visible').toBeVisible();
-
-  // 5. Assert the app actually sent the request, with the right body
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/register' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
-  const body = typeof calls.at(-1)!.body === 'string'
-    ? JSON.parse(calls.at(-1)!.body as string)
-    : calls.at(-1)!.body;
-  viExpect(body.phone).toMatch(/^1[3-9]\d{9}$/);
 });
 ```
 
@@ -168,15 +99,17 @@ test.beforeEach(async ({ page }) => {
   await page.navigate('/');      // known starting route
 });
 
-test('navigates between routes', async ({ page }) => {
-  await page.navigate('/register');
-  await page.waitFor('text=请输入手机号', 5000);
+test('navigates between routes', async ({ page, flow }) => {
+  await flow.step('Go back from profile editing and check that registration reopens', async () => {
+    await page.navigate('/register');
+    await page.waitFor('text=请输入手机号', 5000);
 
-  await page.navigate('/profile/edit');
-  await page.waitFor('text=输入昵称', 5000);
+    await page.navigate('/profile/edit');
+    await page.waitFor('text=输入昵称', 5000);
 
-  await page.goBack();
-  expect(await page.currentRoute()).toContain('register');
+    await page.goBack();
+    expect(await page.currentRoute()).toContain('register');
+  });
 });
 ```
 
@@ -189,18 +122,20 @@ test('navigates between routes', async ({ page }) => {
 import { expect } from 'vitest';
 import { test } from '@fliwright/vitest';
 
-test('analyzes and selectively fills a form', async ({ page }) => {
-  const analysis = await page.formHelper.analyze();
-  expect(analysis.fields.length).toBeGreaterThanOrEqual(6);
+test('analyzes and selectively fills a form', async ({ page, flow }) => {
+  await flow.step('Fill the phone field and verify that the email field is skipped', async () => {
+    const analysis = await page.formHelper.analyze();
+    expect(analysis.fields.length).toBeGreaterThanOrEqual(6);
 
-  // Match precisely by selector to avoid hintText substring collisions
-  const phone = analysis.fields.find(f => f.selector === 'text=请输入手机号');
-  expect(phone?.semanticType).toBe('phone');
-  expect(phone?.generatedValue).toMatch(/^1[3-9]\d{9}$/);
+    // Match precisely by selector to avoid hintText substring collisions
+    const phone = analysis.fields.find(f => f.selector === 'text=请输入手机号');
+    expect(phone?.semanticType).toBe('phone');
+    expect(phone?.generatedValue).toMatch(/^1[3-9]\d{9}$/);
 
-  const result = await page.formHelper.fillFields(['手机号', '验证码'], { skipObscureFields: true });
-  expect(result.fields.find(f => f.semanticType === 'phone')?.status).toBe('filled');
-  expect(result.fields.find(f => f.semanticType === 'email')?.status).toBe('skipped');
+    const result = await page.formHelper.fillFields(['手机号', '验证码'], { skipObscureFields: true });
+    expect(result.fields.find(f => f.semanticType === 'phone')?.status).toBe('filled');
+    expect(result.fields.find(f => f.semanticType === 'email')?.status).toBe('skipped');
+  });
 });
 ```
 

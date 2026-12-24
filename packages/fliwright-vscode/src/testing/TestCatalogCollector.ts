@@ -1,4 +1,4 @@
-import { connectServer, openProject } from '@fliwright/client';
+import { connectServer, openProject, serverEntry } from '@fliwright/client';
 import { catalogTree } from './TestCatalogTree.js';
 import { fileURLToPath } from 'node:url';
 import type { CollectedFile } from './TestCatalogTree.js';
@@ -21,7 +21,7 @@ export class TestCatalogCollector {
   private active = false;
   private scheduled: ReturnType<typeof setTimeout> | undefined;
   constructor(
-    private readonly entry = new URL('./local/dist/session/server.js', import.meta.url),
+    private readonly entry?: URL,
     private readonly timeoutMs = 30_000,
   ) {}
 
@@ -87,7 +87,7 @@ export class TestCatalogCollector {
 
   private async runBatch(cwd: string, files: string[], signal: AbortSignal, selection?: Selection): Promise<BatchResult> {
     if (signal.aborted) throw new Error('Test collection aborted');
-    const {client} = (await connectServer(fileURLToPath(this.entry)))!;
+    const {client} = (await connectServer(this.entry ? fileURLToPath(this.entry) : serverEntry()))!;
     const close = () => client.close();
     signal.addEventListener('abort',close,{once:true});
     try {

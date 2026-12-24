@@ -248,7 +248,7 @@ unixTest('deletes reviewed AVDs on the server, preserves orphan registrations an
   }
 });
 
-unixTest('powers an Android AVD on and off via its exact live serial', async () => {
+unixTest('powers an Android AVD on and off via its exact live serial', { timeout: 30000 }, async () => {
   const root = await realpath(await mkdtemp('/tmp/fw-power-'));
   const tool = async (name: string, script: string) => writeFile(join(root, name), '#!/bin/sh\n' + script, { mode: 0o700 });
   await tool('xcrun', 'echo \'{"devices":{}}\'');
@@ -278,6 +278,15 @@ unixTest('powers an Android AVD on and off via its exact live serial', async () 
         .toEqual({ id: 'avd:QA', state: 'shutdown' });
       const flags = process.platform === 'darwin' && process.arch === 'arm64' ? ' -gpu host -grpc-use-token' : '';
       expect(await readFile(join(root, 'actions'), 'utf8')).toBe('-avd QA' + flags + '\n-s emulator-5554 emu kill\n');
+      const { client: studio } = await LocalClient.connect(join(root, 'rpc.sock'), protocolVersion, capabilities, 'studio');
+      try {
+        await studio.call('simulators.boot', { operationId: 'studio-boot', id: 'avd:QA' });
+        const args = (await readFile(join(root, 'actions'), 'utf8')).trim().split('\n').at(-1)!.split(' ');
+        expect(args).toEqual(expect.arrayContaining(['-avd', 'QA', '-no-window', '-grpc-use-token']));
+        await studio.call('simulators.shutdown', { operationId: 'studio-stop', id: 'emulator-5554', avdName: 'QA' });
+        await client.call('simulators.boot', { operationId: 'cli-again', id: 'avd:QA' });
+        expect((await readFile(join(root, 'actions'), 'utf8')).trim().split('\n').at(-1)).toBe('-avd QA' + flags);
+      } finally { studio.close(); }
       const history = await client.call<{items: {text: string}[]}>('simulators.logs', { id: 'avd:QA' });
       expect(history.items.map(line => line.text)).toEqual(expect.arrayContaining([
         'Starting Android emulator', 'Loading QA snapshot', 'QA boot diagnostic', 'Simulator online · emulator-5554',
@@ -292,7 +301,7 @@ unixTest('powers an Android AVD on and off via its exact live serial', async () 
   }
 });
 
-unixTest.each(['upgrade', 'newer', 'release', 'protocol', 'conflict'])('handles a historical v4 owner during %s', async mode => {
+unixTest.each(['upgrade', 'stale', 'newer', 'release', 'protocol', 'conflict'])('handles a historical v4 owner during %s', async mode => {
   const home = await realpath(await mkdtemp('/tmp/fw-migrate-'));
   const base = join(home, '.fliwright', 'server');
   const stops: string[] = [];
@@ -333,6 +342,21 @@ unixTest.each(['upgrade', 'newer', 'release', 'protocol', 'conflict'])('handles 
     expect(await manageServer('start')).toMatchObject({ instanceId: 'default-v4', endpoint: join(base, 'default-v4', 'rpc.sock') });
     if (mode === 'upgrade') expect(await manageServer('status')).toMatchObject({ upgradePending: true, protocolVersion });
     retainedCount = 0;
+    if (mode === 'stale') {
+      // A new editor can still have the same old CLI on disk. Relaunching it cannot upgrade the Server.
+      const dist = join(home, 'dist');
+      const staleEntry = join(dist, 'session/shared/server.js');
+      await mkdir(join(dist, 'session/shared'), { recursive: true });
+      await writeFile(staleEntry, '');
+      await writeFile(join(home, 'package.json'), JSON.stringify({ version: '0.1.1' }));
+      await writeFile(join(dist, 'server-version.json'), JSON.stringify({ version: '0.1.1', revision: 0, protocol: protocolVersion }));
+      const connection = await connectServer(staleEntry);
+      try {
+        expect(connection).toMatchObject({ upgradePending: false, hello: { instanceId: 'default-v4' } });
+        expect(stops).toEqual([]);
+      } finally { connection?.client.close(); }
+      return;
+    }
     expect(await manageServer('status')).toMatchObject({ instanceId: 'default-v4' });
     expect(stops).toEqual([]);
     if (mode === 'newer' || mode === 'release') {

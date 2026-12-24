@@ -84,7 +84,15 @@ export interface CheckResult {
   history: PlanResult[];
 }
 
+export interface ReleaseStatus {
+  version: string;
+  status: 'queued' | 'deploying' | 'verifying' | 'published' | 'failed';
+  error?: string;
+  url?: string;
+}
+
 export interface CycleSummary {
+  release?: { fingerprint: string; reason?: string; pages: string; canPublish: boolean };
   cycle: TestCycle;
   plan: PlanRevision;
   items: CheckResult[];
@@ -101,6 +109,7 @@ export interface PlanReview {
 }
 
 export interface PlanReport {
+  release?: ReleaseStatus;
   id: string;
   author: string;
   createdAt: number;
@@ -164,6 +173,7 @@ export interface RunPlanOrigin {
 
 export interface PlanReportList {
   items: Array<{
+    release?: ReleaseStatus;
     id: string;
     projectId: string;
     projectName: string;

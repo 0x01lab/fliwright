@@ -99,6 +99,10 @@ function setup() {
             metadata: { capturePhase: 'start', pixelRatio: 1, secret: 'hidden' },
           }],
         },
+        { id: 'negative', kind: 'assertion', title: 'toBeVisible text=Cancel', status: 'passed',
+          metadata: { negated: true, expected: 'not visible', secret: 'hidden' } },
+        { id: 'setup', kind: 'step', title: 'Setup', status: 'passed', metadata: { scenarioName: 'private' } },
+        { id: 'verify', kind: 'step', title: 'Verify', status: 'passed', metadata: { lifecycle: 'readback' } },
       ],
     }),
     'tests/test/one/logs/events.jsonl': 'SECRET',
@@ -144,6 +148,7 @@ it('stages resumable files, rejects tampering, commits once and preserves histor
   expect(reports.view(p.id, true, true).executionAttemptId).toBe(lease.attemptId);
   expect(reports.view(p.id, true).executionAttemptId).toBeUndefined();
   const sharedNode = reports.view(p.id, false).tests[0].timeline.nodes[0];
+  expect(reports.view(p.id, false).tests[0].timeline.nodes[1].metadata).toEqual({ negated: true });
   expect(sharedNode.metadata).toEqual({ interaction: { kind: 'click', x: 20, y: 30 } });
   expect(sharedNode.artifacts).toEqual([{
     kind: 'screenshot', path: 'before.png', metadata: { capturePhase: 'start', pixelRatio: 1 },
@@ -156,6 +161,9 @@ it('stages resumable files, rejects tampering, commits once and preserves histor
         startedAt: '2026-10-19T01:00:00.000Z',
         endedAt: '2026-10-19T01:00:02.000Z',
       },
+      { metadata: { negated: true } },
+      { metadata: { lifecycle: 'scenario' } },
+      { metadata: { lifecycle: 'readback' } },
     ],
   });
   expect(() =>

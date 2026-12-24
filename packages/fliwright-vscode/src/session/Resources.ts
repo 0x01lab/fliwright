@@ -1,15 +1,13 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { connectServer, openProject, type LocalClient } from '@fliwright/client';
+import { connectServer, serverEntry, openProject, type LocalClient } from '@fliwright/client';
 
 async function withResources<T>(root: vscode.Uri, writing: boolean, action: (client: LocalClient, projectHandle:string) => Promise<T>) {
   const trusted = vscode.workspace.isTrusted !== false;
 
   if (writing && !trusted) throw new Error('Trust the workspace before changing project resources.');
-  const entry = fileURLToPath(new URL(import.meta.url.endsWith('.ts')
-    ? '../../../fliwright-cli/dist/session/shared/server.js' : './local/dist/session/server.js',import.meta.url));
+  const entry = serverEntry();
   const {client} = (await connectServer(entry))!;
   try {
     const handle = await openProject(client, root.fsPath, 'blackbox', writing ? ['readStatic','execute','write']

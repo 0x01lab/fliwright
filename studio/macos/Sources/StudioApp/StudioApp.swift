@@ -16,7 +16,7 @@ struct StudioApp: App {
 
         WindowGroup("Fliwright Studio", id: "project", for: String.self) { $path in
             if let path, let runtime = projects.instances[path] {
-                ProjectWindow(shell: runtime.shell, runtime: runtime, openProject: { projects.choose() })
+                ProjectWindow(shell: runtime.shell, runtime: runtime)
                     .frame(minWidth: 680, minHeight: 490)
                     .background(WindowRegistration { window in projects.register(window, for: runtime) })
                     .task { await runtime.monitor() }
@@ -36,6 +36,8 @@ struct StudioApp: App {
         .defaultSize(width: 1280, height: 820)
         .windowResizability(.contentMinSize)
         .commands { StudioCommands(projects: projects, discovery: $discovery) }
+
+        Settings { ServerSettings() }
     }
 }
 
@@ -73,6 +75,9 @@ private struct StudioCommands: Commands {
                     openWindow(id: "discovery")
                 } catch { NSAlert(error: error).runModal() }
             }
+        }
+        CommandGroup(after: .appInfo) {
+            Button("Check Server Version…") { projects.checkServerVersion() }
         }
         CommandGroup(after: .windowList) {
             Button("Welcome to Fliwright Studio") { projects.showWelcome() }

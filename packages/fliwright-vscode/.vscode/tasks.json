@@ -6,6 +6,8 @@
       "type": "shell",
       "command": "pnpm",
       "args": [
+        "--filter",
+        "fliwright-vscode...",
         "build"
       ],
       "group": "build",

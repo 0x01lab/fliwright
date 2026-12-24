@@ -43,6 +43,7 @@ final class ProjectRuntime {
     private var liveRefresh: Task<Void, Never>?
     let observation = RunObservation()
     let appRuns = AppRuns()
+    var supportsLaunchFlavors: Bool { host?.supportsLaunchFlavors == true }
     private var host: ServerConnection?
     private(set) var projectId = ""
     private var rememberedTrust: ProjectDirectoryID?
@@ -76,6 +77,30 @@ final class ProjectRuntime {
     var attachID = ""
     var history: SurfaceHistory?
     var notice: String?
+    private enum RefreshSource { case map, liveMap, task }
+    private var refreshFailures: [RefreshSource: String] = [:]
+
+    // Dismissing a notice silences that failure until its own request succeeds or changes.
+    private func updateRefreshNotice(_ source: RefreshSource, _ message: String?) {
+        let previous = refreshFailures[source]
+        guard previous != message else { return }
+        refreshFailures[source] = message
+        if let message { notice = message }
+        else if notice == previous { notice = nil }
+    }
+
+    private func refreshTask() async {
+        do {
+            try await syncTask()
+            updateRefreshNotice(.task, nil)
+        } catch { updateRefreshNotice(.task, error.localizedDescription) }
+    }
+
+    private func refreshMap() async {
+        do { try await reload() }
+        catch { updateRefreshNotice(.map, error.localizedDescription) }
+    }
+
     struct SessionNotice {
         let title: String
         let recovery: String
@@ -166,7 +191,7 @@ final class ProjectRuntime {
                 defer { self.liveRefresh = nil }
                 while self.refreshPending && self.trusted && self.host === connection {
                     self.refreshPending = false
-                    do { try await self.reload() } catch { self.notice = error.localizedDescription }
+                    await self.refreshMap()
                 }
             }
         }
@@ -182,10 +207,12 @@ final class ProjectRuntime {
         await appRuns.reload(self)
         browser.prepareDevices(self)
         await browser.refresh(self)
-        if task?.active == true {
-            do { try await syncTask() } catch { notice = error.localizedDescription }
+        if task?.active == true { await refreshTask() }
+        do { try await reload() }
+        catch {
+            updateRefreshNotice(.map, error.localizedDescription)
+            throw error
         }
-        try await reload()
         restoreWorkspace()
         if let lastSessionID, observation.app == nil {
             do { try await connection.reconnectExisting(lastSessionID) }
@@ -247,6 +274,7 @@ final class ProjectRuntime {
     }
 
     func close() {
+        refreshFailures.removeAll()
         appRuns.disconnect()
         observation.stop()
         browser.reset()
@@ -353,6 +381,7 @@ final class ProjectRuntime {
             if refreshCount == 0 { refreshQueue = nil }
         }
         try await operation.value
+        updateRefreshNotice(.map, nil)
     }
 
     private func loadSnapshot() async throws {
@@ -395,8 +424,10 @@ final class ProjectRuntime {
         var live: LiveMap?
         // Source hints on the project canvas are independent of robot and review permissions.
         if trusted, host?.supportsLiveMap == true, notebookSelection == .project || mode == "whitebox" {
-            do { live = try await request("map.live", ["mode": "whitebox"]) }
-            catch { notice = "Source map unavailable · \(error.localizedDescription)" }
+            do {
+                live = try await request("map.live", ["mode": "whitebox"])
+                updateRefreshNotice(.liveMap, nil)
+            } catch { updateRefreshNotice(.liveMap, "Source map unavailable · \(error.localizedDescription)") }
             guard trusted else { return }
         }
         let refreshProject = map?.matchesCanvas(next) != true || live?.revision != liveRevision
@@ -635,10 +666,8 @@ final class ProjectRuntime {
             }
             fileRevision = files
             if hasConflicts { hasConflicts = MapRecovery(root: root, environment: environment).hasFiles }
-            if task?.active == true {
-                do { try await syncTask() } catch { notice = error.localizedDescription }
-            }
-            do { try await reload() } catch { notice = error.localizedDescription }
+            if task?.active == true { await refreshTask() }
+            await refreshMap()
         }
     }
 }

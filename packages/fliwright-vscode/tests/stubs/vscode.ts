@@ -380,3 +380,5 @@ export function __setRegisterTreeDataProviderError(viewId: string, error: Error 
   if (error) registerTreeDataProviderErrors.set(viewId, error);
   else registerTreeDataProviderErrors.delete(viewId);
 }
+
+export enum ExtensionMode { Production = 1, Development = 2, Test = 3 }

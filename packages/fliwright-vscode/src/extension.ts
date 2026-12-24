@@ -1,9 +1,10 @@
+import { setupServer } from './session/ServerStartup.js';
 import { showExploreTasks } from './session/ExploreTasks.js';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { restartServer, uniqueSession } from '@fliwright/client';
+import { configureDevelopmentCLI, serverEntry as resolveServerEntry, restartServer, uniqueSession } from '@fliwright/client';
 import { followActivity } from './session/SharedActivity.js';
 import { sharedRunLabel } from './status/sharedRun.js';
 import type { FliwrightFlowDocument, FormAnalyzeResult, FormFillResult, RecordingCheckpointCandidate } from '@fliwright/core';
@@ -82,14 +83,17 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(registerSupportSettingsView(context.extensionUri));
   setEditorOutput(output);
 
-  // Route VM Service debug logs to the output channel
-
-
   const mockService = new MockConfigService();
   const websocketMockConfigService = new WebSocketMockConfigService();
   const formService = new FormRuleService();
-  const serverEntry = vscode.Uri.joinPath(context.extensionUri, 'dist/local/dist/session/server.js').fsPath;
-  const session = new FliwrightSession({ entry: serverEntry });
+  configureDevelopmentCLI(context.extensionMode === vscode.ExtensionMode.Development || context.extensionMode === vscode.ExtensionMode.Test
+    ? path.resolve(context.extensionPath, '../fliwright-cli/dist/index.js') : undefined);
+  try { resolveServerEntry(); }
+  catch (error) {
+    void vscode.window.showErrorMessage(messageOf(error));
+    return;
+  }
+  const session = new FliwrightSession({ get entry() { return resolveServerEntry(); } });
   const sandboxService = new SandboxService();
   const websocketMockService = new WebSocketMockService();
   const formHelperService = new FormHelperService();
@@ -101,7 +105,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const screenshotService = new ScreenshotService();
   const screenshotTarget = () => {
     if (!session.sessionId || !vscode.workspace.isTrusted) throw new Error('Connect to the app in a trusted workspace first.');
-    return { cwd: requireWorkspaceRoot().fsPath, sessionId: session.sessionId, entry: vscode.Uri.joinPath(context.extensionUri, 'dist/local/dist/session/server.js').fsPath };
+    return { cwd: requireWorkspaceRoot().fsPath, sessionId: session.sessionId, entry: resolveServerEntry() };
   };
   const screenshotPreviewPanel = new ScreenshotPreviewPanel();
   const flowFileService = new FlowFileService();
@@ -115,7 +119,7 @@ export async function activate(context: vscode.ExtensionContext) {
   const mockApiSearch = new MockApiSearchController(mockTree);
   context.subscriptions.push(
     mockApiSearch,
-    vscode.commands.registerCommand('fliwright.exploreTasks', () => showExploreTasks(context.extensionPath, getWorkspaceRoot()?.fsPath)),
+    vscode.commands.registerCommand('fliwright.exploreTasks', () => showExploreTasks(getWorkspaceRoot()?.fsPath)),
     vscode.commands.registerCommand('fliwright.searchMockApis', () => mockApiSearch.show()),
     vscode.commands.registerCommand('fliwright.clearMockApiSearch', () => mockApiSearch.clear()),
     vscode.commands.registerCommand('fliwright.toggleActiveMockRules', async () => {
@@ -265,13 +269,13 @@ export async function activate(context: vscode.ExtensionContext) {
   let websocketMockSupported: boolean | undefined;
   const stateProviderWatches = new Map<string, () => void>();
 
-  let pendingDebugTarget: { url: string; deviceId?: string } | undefined;
+  let pendingDebugTarget: VmServiceDebugOutput | undefined;
   const rememberDebugMessage = (debugOutput: VmServiceDebugOutput, message: unknown) => {
     const latestUrl = debugOutput.accept(message);
     if (!latestUrl) return;
 
     if (!loadConfig().autoDiscoverVmService || !vscode.workspace.isTrusted) return;
-    pendingDebugTarget = {url: latestUrl, deviceId: debugOutput.deviceIdForUrl(latestUrl)};
+    pendingDebugTarget = debugOutput;
     scheduleAutoConnect('Flutter debug output', 100, {
       forceReconnect: true,
     });
@@ -418,6 +422,9 @@ export async function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.debug.onDidTerminateDebugSession((debugSession) => {
+      const output = debugOutputs.get(debugSession.id);
+      if (output === pendingDebugTarget) pendingDebugTarget = undefined;
+      output?.clear();
       debugOutputs.delete(debugSession.id);
     }),
     {
@@ -506,7 +513,7 @@ export async function activate(context: vscode.ExtensionContext) {
   let lastActivity: string | undefined;
   let disposed = false;
   const trustedRoot = () => vscode.workspace.isTrusted ? getWorkspaceRoot()?.fsPath : undefined;
-  context.subscriptions.push({ dispose() { disposed = true; } }, followActivity(serverEntry, trustedRoot, view => {
+  context.subscriptions.push({ dispose() { disposed = true; } }, followActivity(resolveServerEntry, trustedRoot, view => {
     const latest = view.runs[0];
     if (latest && !runningPromise && session.state.status !== 'running') {
       const revision = `${latest.taskId}/${latest.seq}/${latest.state}`;
@@ -537,10 +544,10 @@ export async function activate(context: vscode.ExtensionContext) {
       void viewerPanel.followReport(vscode.Uri.file(path.join(runsRoot, runId))).catch(error => output.appendLine(messageOf(error)));
     }
   }, error => output.appendLine(`Shared activity: ${messageOf(error)}`)));
-  scheduleAutoConnect('Extension activation', 500);
+
 
   const tddLoopSource = new ServerTddLoopStatusSource(getWorkspaceRoot()?.fsPath,
-    vscode.Uri.joinPath(context.extensionUri,'dist/local/dist/session/server.js').fsPath,()=>vscode.workspace.isTrusted);
+    resolveServerEntry,()=>vscode.workspace.isTrusted);
   const tddLoopController = new TddLoopController(tddLoopSource, context.extensionUri);
   context.subscriptions.push(tddLoopController);
   for (const disposable of tddLoopController.registerCommands()) {
@@ -591,7 +598,7 @@ export async function activate(context: vscode.ExtensionContext) {
           const busy = 'Fliwright Server is busy. Wait for active tasks and recordings to finish before restarting.';
           if (session.state.status === 'recording' || session.state.status === 'running') throw new Error(busy);
           const selected = session.sessionId;
-          const instance = await restartServer(serverEntry).catch(error => {
+          const instance = await restartServer(resolveServerEntry()).catch(error => {
             if (error.code === 'SERVER_BUSY') throw new Error(busy);
             if (error.code === 'SERVER_DOWNGRADE') throw new Error('A newer Fliwright Server is running. Update the extension before restarting it.');
             throw error;
@@ -1126,7 +1133,7 @@ export async function activate(context: vscode.ExtensionContext) {
           output.appendLine(`[debug] calling recorderService.start()...`);
           if (!session.sessionId || !vscode.workspace.isTrusted) throw new Error('Connect to the app in a trusted workspace first.');
           const recording = await recorderService.start({ cwd: requireWorkspaceRoot().fsPath, sessionId: session.sessionId,
-            entry: vscode.Uri.joinPath(context.extensionUri, 'dist/local/dist/session/server.js').fsPath }, {
+            entry: resolveServerEntry() }, {
             testName,
             onDidChange: updateRecordingViews,
           });
@@ -1253,7 +1260,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('fliwright.openRecording', async () => {
       await runCommand('Open Saved Recording', async () => {
         const root = requireWorkspaceRoot();
-        const entry = vscode.Uri.joinPath(context.extensionUri, 'dist/local/dist/session/server.js').fsPath;
+        const entry = resolveServerEntry();
         const recordings = await recorderService.availableRecordings(root, entry);
         if (recordings.length === 0) {
           vscode.window.showInformationMessage('No saved Fliwright recordings found.');
@@ -1478,7 +1485,24 @@ export async function activate(context: vscode.ExtensionContext) {
     }),
   );
 
-  await Promise.all([mockTree.refresh(), formTree.refresh(), Promise.resolve(scriptsTree.refresh())]);
+  let starting: Promise<void> | undefined;
+  const start = (manual = false) => {
+    if (!starting) starting = (async () => {
+      if (!vscode.workspace.isTrusted) {
+        if (manual) void vscode.window.showWarningMessage('Trust this workspace before starting Fliwright Server.');
+        return;
+      }
+      if (!await setupServer(output, manual) || disposed) return;
+      scheduleAutoConnect('Server ready', 500);
+      await Promise.all([mockTree.refresh(), formTree.refresh(), Promise.resolve(scriptsTree.refresh())]);
+      testsTree.refresh();
+    })().catch(error => output.appendLine(messageOf(error))).finally(() => { starting = undefined; });
+    return starting;
+  };
+  context.subscriptions.push(vscode.commands.registerCommand('fliwright.setupServer', () => start(true)),
+    vscode.commands.registerCommand('fliwright.checkServerVersion', () => start(true)),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => { void start(); }));
+  void start();
   output.appendLine('Fliwright extension activated.');
 
   async function fillFormWithRules(node?: FormRulesEntry): Promise<void> {
@@ -1581,9 +1605,11 @@ export async function activate(context: vscode.ExtensionContext) {
     }
 
     session.setScanning(options.reason, options.forceReconnect);
-    const hint = pendingDebugTarget;
+    const configured = loadConfig().vmServiceUrl || process.env.FLIWRIGHT_VM_URL;
+    const debuggerOutput = pendingDebugTarget ?? (!configured && debugOutputs.size === 1 ? debugOutputs.values().next().value : undefined);
+    const hint = debuggerOutput?.target;
     pendingDebugTarget = undefined;
-    const state = await session.connect(hint?.url ?? (loadConfig().vmServiceUrl || process.env.FLIWRIGHT_VM_URL), hint?.deviceId,
+    const state = await session.connect(hint?.url ?? configured, hint?.deviceId,
       undefined, !options.interactive && !hint);
     if (state.status === 'connected') {
       await onConnected(options.interactive);

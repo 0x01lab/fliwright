@@ -1,6 +1,6 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { WebSocketServer } from 'ws';
-import { mkdtemp, rm, readFile, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sessionOpenCommand, sessionRequest, sessionDirectory } from '../dist/session/client.js';
@@ -31,9 +31,23 @@ it('uses a real worker, reuses its connection, journals commands, cancels blocke
     });
   });
   const vmUrl = `ws://127.0.0.1:${(vm.address() as { port: number }).port}/ws`;
-  const opened = await sessionOpenCommand({ cwd: root, vmUrl });
+  // Observe the worker's idle deadline without sleeping for 30 minutes.
+  const observer = join(root, 'deadlines.cjs');
+  await writeFile(observer, `const schedule = global.setTimeout;
+    global.setTimeout = (fn, ms, ...args) => {
+      if (ms === 30 * 60 * 1000) require('node:fs').appendFileSync('deadlines', '1');
+      return schedule(fn, ms, ...args);
+    };`);
+  vi.stubEnv('NODE_OPTIONS', '--require="' + observer + '"');
+  const opened = await sessionOpenCommand({ cwd: root, vmUrl }).finally(() => vi.unstubAllEnvs());
   const id = opened.sessionId;
   cleanups.push(() => sessionRequest(root, id, { type: 'close' }, AbortSignal.timeout(5000)).catch(() => {}));
+  const deadlines = () => readFile(join(root, 'deadlines'), 'utf8');
+  const initial = await deadlines();
+  await sessionRequest(root, id, { type: 'status' });
+  expect(await deadlines()).toBe(initial);
+  await sessionRequest(root, id, { type: 'status', keepAlive: true });
+  expect(await deadlines()).toBe(initial + '1');
   await sessionRequest(root, id, { type: 'execute', operationId: 'one', command: 'app.snapshot', input: {} });
   await sessionRequest(root, id, { type: 'execute', operationId: 'two', command: 'app.snapshot', input: {} });
   expect(connections).toBe(1);

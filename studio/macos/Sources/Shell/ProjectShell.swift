@@ -1,9 +1,9 @@
 import SwiftUI
 
 enum Resource: String, CaseIterable, Identifiable {
-    case map = "App Map", explore = "Explore", changes = "Changes", files = "Project Files", tests = "Tests", history = "History", cloud = "Cloud"
+    case map = "App Map", explore = "Explore", changes = "Changes", files = "Project Files", tests = "Tests", users = "Virtual Users", history = "History", cloud = "Cloud"
     case data = "Test Data", devices = "Devices", flows = "Flows"
-    static let workspaces: [Resource] = [.files, .map, .explore, .devices, .data, .flows, .tests, .changes, .history]
+    static let workspaces: [Resource] = [.files, .map, .explore, .devices, .data, .flows, .tests, .changes, .history, .users]
     var id: Self { self }
 
     var icon: String {
@@ -13,6 +13,7 @@ enum Resource: String, CaseIterable, Identifiable {
         case .changes: "doc.badge.plus"
         case .files: "folder"
         case .tests: "diamond"
+        case .users: "person.2"
         case .history: "clock"
         case .cloud: "cloud"
         case .data: "cylinder"

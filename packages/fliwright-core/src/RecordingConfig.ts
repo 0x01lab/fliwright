@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolveFliwrightCacheRoot, resolveFliwrightRuntimeRoot } from './runArtifacts.js';
 import { z } from 'zod';
-import type { ScenarioExecutionMode, TestScenario } from './Scenario.js';
+import type { ScenarioExecutionMode, TestScenario, VirtualUser } from './Scenario.js';
 import { nativeConfigSchema, type NativeConfig } from './native/NativeConfig.js';
 import { supportSettingsRegistrySchema, type SupportSettingsDefinition } from './SupportSettings.js';
 
@@ -35,6 +35,7 @@ export interface FliwrightProjectConfig {
   runsRoot?: string;
   cacheRoot?: string;
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
 }
@@ -47,6 +48,7 @@ export interface ResolvedFliwrightConfig {
   runsRoot?: string;
   cacheRoot?: string;
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
 }
@@ -138,6 +140,12 @@ export const fliwrightConfigSchema = z.object({
   runsRoot: z.string().min(1).optional(),
   cacheRoot: z.string().min(1).optional(),
   scenarios: z.record(scenarioSchema).optional(),
+  users: z.record(z.string().regex(/\S/), z.object({
+    name: z.string().regex(/\S/),
+    description: z.string().optional(),
+    avatar: z.string().trim().min(1).max(32).optional(),
+    scenarios: z.array(z.string().regex(/\S/)).min(1),
+  }).strict()).optional(),
   scenarioMode: z.enum(['managed-start', 'attach']).optional(),
   defaultScenario: z.string().min(1).optional(),
 }).strict();
@@ -205,6 +213,7 @@ export function mergeFliwrightConfig(options: {
     runsRoot: layers.reduce<string | undefined>((value, layer) => layer?.runsRoot ?? value, undefined),
     cacheRoot: layers.reduce<string | undefined>((value, layer) => layer?.cacheRoot ?? value, undefined),
     scenarios: layers.reduce<Record<string, TestScenario> | undefined>((value, layer) => layer?.scenarios ?? value, undefined),
+    users: options.explicit?.users ?? options.environment?.users ?? options.project?.users,
     defaultScenario: layers.reduce<string | undefined>((value, layer) => layer?.defaultScenario ?? value, undefined),
     scenarioMode: layers.reduce<ScenarioExecutionMode | undefined>((value, layer) => layer?.scenarioMode ?? value, undefined),
     native: layers.reduce<NativeConfig | undefined>((value, layer) => layer?.native ?? value, undefined),

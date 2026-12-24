@@ -16,6 +16,8 @@ test('packaging replaces one release and archive only after verification', {
   const archive = join(build, 'Studio-macOS-arm64.zip')
   mkdirSync(scripts, { recursive: true })
   copyFileSync(new URL('./package.sh', import.meta.url), join(scripts, 'package.sh'))
+  mkdirSync(join(root, 'packages/fliwright-client/dist'), { recursive: true })
+  writeFileSync(join(root, 'packages/fliwright-client/dist/runtime.js'), 'export async function installServer() {}')
   for (const tool of ['pnpm', 'xcrun', 'codesign']) {
     writeFileSync(join(scripts, tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   }
@@ -24,10 +26,10 @@ set -eu
 while [[ "$1" != -derivedDataPath ]]; do shift; done
 [[ "$2" == "$PWD/studio/build/DerivedData" ]]
 app="$2/Build/Products/Release/Studio.app"
-mkdir -p "$app"
+mkdir -p "$app/Contents/Resources"
 printf %s "$VERSION" > "$app/version"
 `, { mode: 0o755 })
-  writeFileSync(join(scripts, 'stage-server.mjs'), '')
+
   writeFileSync(join(scripts, 'smoke-server.mjs'), `
     import { readFileSync } from 'node:fs'
     if (readFileSync(process.argv[2] + '/version', 'utf8') === 'broken') process.exit(42)
@@ -44,7 +46,7 @@ printf %s "$VERSION" > "$app/version"
   assert.throws(() => pack('broken'), { status: 42 })
   assert.deepEqual(readdirSync(build).sort(), ['DerivedData', 'Release', 'Studio-macOS-arm64.zip'])
   assert.deepEqual(readdirSync(join(build, 'Release')), ['Studio.app'])
-  assert.deepEqual(readdirSync(app), ['version'])
+  assert.deepEqual(readdirSync(join(app, 'Contents/Resources')), ['InstallServer.mjs'])
   assert.equal(readFileSync(join(app, 'version'), 'utf8'), 'second')
   assert.equal(execFileSync('unzip', ['-p', archive, 'Studio.app/version'], { encoding: 'utf8' }), 'second')
 })

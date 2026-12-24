@@ -6,4 +6,5 @@
 @import "./inventory.css";
 @import "./plan-list.css";
 @import "./report.css";
+@import "@fliwright/cli/report-sheet.css";
 @source "./**/*.{ts,tsx,html}";

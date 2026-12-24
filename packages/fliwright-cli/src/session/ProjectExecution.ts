@@ -1,6 +1,7 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { basename, relative, resolve, isAbsolute, sep } from 'node:path';
 import { z } from 'zod';
+import { editorTestLaunch } from '@fliwright/server';
 import { CliError } from '../CommandRegistry.js';
 import { resetTestApp } from './GoHome.js';
 import { runCommand, type RunOptions } from '../commands/run.js';
@@ -43,7 +44,10 @@ export async function runProjectTests(params: RunOptions & {
   if (deviceId) progress?.({ type: 'device', value: deviceId });
   const managed = deviceId && !params.selfManagedApp;
   const result = managed
-    ? await runWithManagedApp({ ...params, deviceId }, { ...deps, onRetainedApp: editor?.retain })
+    ? await runWithManagedApp({ ...params, deviceId }, {
+      ...deps, onRetainedApp: editor?.retain,
+      editorLaunch: editor && !params.target ? await editorTestLaunch(cwd, deviceId) : undefined,
+    })
     : await runCommand({ ...params, scenarioMode: 'attach' }, {
       ...deps, ...(vmUrl || editor ? { resolveVmUrl: async () => vmUrl ?? null } : {}),
     });

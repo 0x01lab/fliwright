@@ -1,5 +1,6 @@
 import React, { useMemo, useState, type ReactNode } from 'react';
 import { Camera, Clock3, GitCommitHorizontal, Smartphone, Timer, FileCode2 } from 'lucide-react';
+import { groupReportSteps, recordedTitle, reportImageTitle } from '@fliwright/cli/report-sheet';
 import type { ReportView } from './api-contracts.js';
 import { CloudDialog } from './components/ui/dialog.js';
 import { ReportBadge, ReportSheet, reportStatus, type ReportRow } from './ReportSheet.js';
@@ -13,18 +14,30 @@ type Playback = (attempt: Attempt) => ReactNode;
 function describeAttempt(report: ReportView, attempt: Attempt) {
   const { base, nodes } = attemptTimeline(report, attempt);
   const images = new Map<string, Image>();
-  const steps = orderedSteps(nodes).map(({ node, depth }, index) => {
-    const screenshots = replayScreenshots(node, base, report.files).map(image => ({
-      ...image, title: `${index + 1} · ${node.title}`,
-    }));
-    for (const image of screenshots) images.set(image.path, image);
-    return { node, depth, screenshots };
-  });
+  const steps = orderedSteps(nodes).map(({ node, depth }) => ({
+    ...node, depth, title: recordedTitle(node), screenshots: replayScreenshots(node, base, report.files),
+  }));
+  const { groups, other } = groupReportSteps(steps);
+  function describeRow({ step, children }: typeof groups[number], index: number, additionalRecords = false) {
+    const title = additionalRecords ? undefined : step.title;
+    const unique = new Map([step, ...children].flatMap(item => item.screenshots.map(image => [image.path, image] as const)));
+    const screenshots = [...unique.values()].map((image, i) => {
+      const captioned = { ...image, title: reportImageTitle(title, index + 1, i, unique.size) };
+      if (!images.has(image.path)) images.set(image.path, captioned);
+      return captioned;
+    });
+    return { step, children: children.map(child => ({ ...child,
+      screenshots: child.screenshots.map(image => images.get(image.path)!),
+    })), screenshots };
+  }
+  const records = other.map(step => ({ step, children: [] }));
+  const rows = (groups.length ? groups : records).map((row, i) => describeRow(row, i));
+  const additional = groups.length ? records.map((row, i) => describeRow(row, i, true)) : [];
   const { startedAt, endedAt } = attempt.timeline;
   const elapsed = Date.parse(endedAt) - Date.parse(startedAt);
   const duration = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : undefined;
   const status = reportStatus(attempt.result.attemptOutcome ?? attempt.result.status ?? attempt.timeline.status);
-  return { attempt, status, duration, steps, images: [...images.values()] };
+  return { attempt, status, duration, steps, rows, additional, images: [...images.values()] };
 }
 
 type AttemptDetail = ReturnType<typeof describeAttempt>;
@@ -44,11 +57,44 @@ function groupTests(report: ReportView) {
 }
 
 function Evidence({ detail, fileUrl }: { detail: AttemptDetail; fileUrl: (path: string) => string }) {
-  const { steps, images, attempt } = detail;
+  const { steps, rows, additional, images, attempt } = detail;
   const [preview, setPreview] = useState<Image>();
-  const failure = steps.slice().reverse().find(({ node }) => node.error?.message)?.node.error;
+  const failure = steps.slice().reverse().find(node => node.error?.message)?.error;
   const runnerError = attempt.result.runnerErrors?.[0]?.message;
   const message = failure?.message ?? (typeof runnerError === 'string' ? runnerError : undefined);
+  function screenshotButton(items: Image[], number: string) {
+    return items.length ? <button type="button" aria-label={`查看第 ${number} 步截图`} onClick={() => setPreview(items[0])}>
+      <Camera aria-hidden="true" />{items.length}
+    </button> : '—';
+  }
+  function source(node: typeof steps[number]) {
+    return <>{node.route && <code>{node.route}</code>}
+      {node.codeRef && <code>{node.codeRef.file}:{node.codeRef.line}</code>}</>;
+  }
+  function table(items: typeof rows, label: string) {
+    return <table aria-label={label}>
+      <thead><tr><th>#</th><th>{label}</th><th>耗时</th><th>结果</th><th>截图</th></tr></thead>
+      <tbody>{items.map(({ step, children, screenshots }, index) => <tr key={step.id}>
+        <td>{index + 1}</td>
+        <td style={{ paddingInlineStart: 10 + Math.min(step.depth, 6) * 12 }}>
+          {children.length || step.route || step.codeRef ? <details className="report-step">
+            <summary>{step.title}</summary>
+            {source(step)}
+            {children.map((child, i) => <div key={child.id} className="report-operation"
+              style={{ paddingInlineStart: Math.min(6, child.depth - step.depth) * 10 }}>
+              <div>{child.title}{source(child)}</div>
+              <span>{durationLabel(durationMs(child))}</span>
+              <ReportBadge status={reportStatus(child.status)} />
+              {screenshotButton(child.screenshots, `${index + 1}.${i + 1}`)}
+            </div>)}
+          </details> : step.title}
+        </td>
+        <td>{durationLabel(durationMs(step))}</td>
+        <td><ReportBadge status={reportStatus(step.status)} /></td>
+        <td>{screenshotButton(screenshots, String(index + 1))}</td>
+      </tr>)}</tbody>
+    </table>;
+  }
   return <div className="report-evidence">
     <div className="report-log">
       {message && <div className="report-failure">
@@ -58,20 +104,12 @@ function Evidence({ detail, fileUrl }: { detail: AttemptDetail; fileUrl: (path: 
         {failure && 'actual' in failure && <div>实际值　{JSON.stringify(failure.actual)}</div>}
       </div>}
       <div className="report-steps">
-        {steps.length ? <table aria-label="执行步骤">
-          <thead><tr><th>#</th><th>执行步骤</th><th>耗时</th><th>结果</th><th>截图</th></tr></thead>
-          <tbody>{steps.map(({ node, depth, screenshots }, index) => <tr key={node.id}>
-            <td>{index + 1}</td>
-            <td style={{ paddingInlineStart: 10 + Math.min(depth, 6) * 12 }}>
-              {node.title}{node.route && <code>{node.route}</code>}
-            </td>
-            <td>{durationLabel(durationMs(node))}</td>
-            <td><ReportBadge status={reportStatus(node.status)} /></td>
-            <td>{screenshots.length ? <button type="button" aria-label={`查看第 ${index + 1} 步截图`} onClick={() => setPreview(screenshots[0])}>
-              <Camera aria-hidden="true" />{screenshots.length}
-            </button> : '—'}</td>
-          </tr>)}</tbody>
-        </table> : <p className="text-muted-foreground">本次执行没有记录步骤。</p>}
+        {rows.length ? table(rows, '执行步骤') : <p className="text-muted-foreground">本次执行没有记录步骤。</p>}
+        {additional.length > 0 && <details className="report-other"
+          open={additional.some(({ step }) => step.status === 'failed' || step.status === 'interrupted')}>
+          <summary>其他执行记录 · {additional.length}</summary>
+          {table(additional, '其他执行记录')}
+        </details>}
       </div>
       {attempt.result.testFile && <div className="report-source"><FileCode2 /><code>{String(attempt.result.testFile)}</code></div>}
     </div>

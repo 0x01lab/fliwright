@@ -86,3 +86,8 @@ it('limits launch to one specific device and permits control only by a managed r
   }
   expect(() => parseInput('app.stop', launch)).toThrow('INVALID_INPUT');
 });
+
+it('allows a catalog with no files to load the configured virtual users', () => {
+  const input = { projectHandle: 'project', patterns: [] };
+  expect(parseInput('tests.catalog', input)).toEqual(input);
+});

@@ -51,7 +51,7 @@ Run evidence uses the project's resolved `runsRoot`, defaulting to `~/.fliwright
 1. Inspect the test goal, nearby tests, app source, and UI identifiers. Search for Keys, visible labels, routes, providers, mock endpoints, and existing Fliwright helpers with `rg`; derive cases and their scenario/mock requirements using the workflow above before writing selectors.
 2. Confirm the app exposes the needed bridge capabilities before deep exploration. Current flows should support `ext.fliwright.snap`, `ext.fliwright.action`, screenshots, and mock extensions. If `ext.fliwright.snap` is unknown, treat the app as legacy or upgrade/rebuild it before using snapshot/ref features.
 3. Start new files with `import { test, expect } from '@fliwright/vitest'` or `import { script, expect } from '@fliwright/vitest'`. If the project has `.fliwright/support/*-test.ts`, import `test`/`expect` from that support module instead so app-specific helpers are injected consistently. Use the fixture objects `{ page, driver, flow, mock, agent, aiRuntime, timeline, logger }` when relevant.
-4. Declare reusable setup as a named composed `TestScenario`; authenticated business tests use app-owned `auth.seedLoggedIn`, never real login or generic provider overrides. Use `mock.rules(...)` or `flow.step()` for test-specific changes and user actions. In `script` mode, use `flow.frame()`, `logger`, or `agent.verify()` to record facts; use `expect(locator, title?)` only when failure should stop the run.
+4. Declare reusable setup as a named composed `TestScenario`; authenticated business tests use app-owned `auth.seedLoggedIn`, never real login or generic provider overrides. Use `mock.rules(...)` for test-specific mock changes. Write [report steps](#business-test-steps) for user actions and checks. In `script` mode, use `flow.frame()`, `logger`, or `agent.verify()` to record facts; use `expect(locator, title?)` only when failure should stop the run.
 5. Avoid fixed sleeps. Rely on locator assertions, `page.waitFor(...)`, `page.settle()`, or navigation helpers.
 6. Keep committed tests portable. Accept VM Service URLs from CLI/config/env (`FLIWRIGHT_VM_URL`, `FLIWRIGHT_VM_SERVICE_URL`, `fliwright.config.ts`, or the machine-local workspace config resolved by `workspaceConfigPath()`); never commit local URLs or device-specific config.
 7. Prefer `fliwright run --test path/to/file.ts --json` for active app validation and `fliwright script path/to/file.script.ts --json` for one-off scripts. For direct `pnpm vitest run`, configure `fliwrightPreset()` first; it installs the runner and recovery reporter required by the fixtures. See the setup guide before creating a new test environment.
@@ -79,6 +79,12 @@ Read only the reference needed for the current task:
 - Exact signatures or copyable templates: [references/api-quick-reference.md](references/api-quick-reference.md), [references/examples.md](references/examples.md), and `examples/*.ts`.
 
 If unsure which reference applies, open [references/index.md](references/index.md) as the routing table.
+
+## Business Test Steps
+
+When generating or updating a Flutter business test, destructure `flow` from the test fixtures. Write each business checkpoint as a separate `await flow.step(title, async () => { ... })`. Include the action, waits and assertions that establish its outcome in the same callback. Keep reusable setup and cleanup in scenarios and hooks.
+
+Cloud and offline reports show the outermost step titles verbatim. Write them in the case language, using the action and the observable result actually checked. Use safe labels for parameterized rows. Keep selectors, API names, secrets and personal data out of titles. See [step examples](references/test-templates.md#业务步骤与报告).
 
 ## Authoring Rules
 
@@ -124,6 +130,8 @@ Treat captcha, slider verification, QR login, SMS approval, and WebView/Platform
 - For unattended CI, split coverage into "pre-captcha state assertions" plus mocks for the app's business APIs after captcha. Mock app APIs, not the captcha provider itself.
 
 ## Validation
+
+- Read just the step titles in order. Check that they explain the tested behavior and match the assertions. After a recorded run, [check the saved steps](references/vitest-authoring.md#用例收集与交付) and their child operations.
 
 - For UI changes, follow the [visual review guide](../fliwright-cli-workflows/references/visual-review.md).
 - For new or changed cases, complete the [scenario and mock verification](references/scenario-design.md#验证与交付): check setup, critical request facts and branch-specific outcomes. Report static validation and real execution separately, including unresolved goals.
