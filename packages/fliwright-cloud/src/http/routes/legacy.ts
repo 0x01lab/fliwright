@@ -27,7 +27,8 @@ export function registerLegacyRoutes(app: FastifyInstance, ctx: RouteContext) {
   app.get('/api/targets', (req, reply) => {
     ctx.team(req);
     deprecated(reply, '/api/projects');
-    return store.targets().map((t) => ({
+    const active = new Set(store.projects().filter(project => project.archivedAt === undefined).map(project => project.id));
+    return store.targets().filter(target => active.has(target.id)).map((t) => ({
       id: t.id,
       name: t.name,
       repositoryPath: displayRepositoryPath(t.repository),

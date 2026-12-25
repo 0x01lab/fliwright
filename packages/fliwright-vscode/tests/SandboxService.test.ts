@@ -1,3 +1,4 @@
+import { clearFlutterMockRoutes } from '../src/sandbox/SandboxService.js';
 import { describe, expect, it, vi } from 'vitest';
 import { Uri } from 'vscode';
 import { SandboxService } from '../src/sandbox/SandboxService.js';
@@ -16,7 +17,7 @@ describe('SandboxService', () => {
       return { routes: [{ method: 'GET', path: '/v1/token' }] };
     });
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any;
+    const driver = { mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     const entry = mockRule('success');
 
     const applied = await service.applyRule(driver, entry);
@@ -59,7 +60,7 @@ describe('SandboxService', () => {
       };
     });
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any;
+    const driver = { mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     const entry = mockRule('success');
     entry.endpoint = '/api/v1/user/info';
     entry.method = 'POST';
@@ -83,7 +84,7 @@ describe('SandboxService', () => {
       { id: 'fliwright-vscode:GET:%2Fv1%2Ftoken:error', method: 'GET', path: '/v1/token' },
     ]);
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any;
+    const driver = { mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     const success = mockRule('success');
     const error = mockRule('error');
     error.rule.status = 400;
@@ -103,7 +104,7 @@ describe('SandboxService', () => {
       { method: 'GET', path: '/v1/profile' },
     ]);
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter }, sendRequest } as any;
+    const driver = { mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     const first = mockRule('success');
     const second = mockRule('error');
     second.endpoint = '/v1/profile';
@@ -132,7 +133,7 @@ describe('SandboxService', () => {
     const error = mockRule('error');
 
     await service.applyRule(
-      { mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any,
+      { mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any,
       success,
     );
 
@@ -162,7 +163,7 @@ describe('SandboxService', () => {
     const service = new SandboxService();
     const success = mockRule('success');
 
-    await service.applyRule({ mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any, success);
+    await service.applyRule({ mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, success);
 
     const stopDriver = { mock: { removeFlutterRoute, listFlutterRoutes } } as any;
     await expect(service.stopRule(stopDriver, success)).resolves.toBe(true);
@@ -180,7 +181,7 @@ describe('SandboxService', () => {
     const service = new SandboxService();
     const success = mockRule('success');
 
-    await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, success);
+    await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, success);
 
     const stopDriver = { mock: { removeFlutterRoute, listFlutterRoutes } } as any;
     await expect(service.stopRule(stopDriver, success)).rejects.toThrow(
@@ -214,7 +215,7 @@ describe('SandboxService', () => {
       return { routes: [] };
     });
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any;
+    const driver = { mock: { routeFlutter, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     const entry = mockRule('success');
     entry.endpoint = '/api/v1/user/info';
     entry.method = 'POST';
@@ -270,7 +271,7 @@ describe('SandboxService', () => {
     const sendRequest = httpReadySendRequest([{ method: 'GET', path: '/v1/token' }]);
     const service = new SandboxService();
 
-    const result = await service.applyDefaultMocks({ mock: { routeFlutter }, sendRequest } as any, discovery());
+    const result = await service.applyDefaultMocks({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, discovery());
 
     expect(result.applied).toHaveLength(1);
     expect(result.applied[0]?.ruleName).toBe('error');
@@ -301,7 +302,7 @@ describe('SandboxService', () => {
       },
     });
 
-    await service.applyDefaultMocks({ mock: { routeFlutter }, sendRequest } as any, result);
+    await service.applyDefaultMocks({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, result);
 
     expect(routeFlutter).toHaveBeenCalledTimes(2);
   });
@@ -316,7 +317,7 @@ describe('SandboxService', () => {
     const service = new SandboxService();
     const entry = mockRule('success');
 
-    await expect(service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry)).rejects.toThrow(
+    await expect(service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry)).rejects.toThrow(
       'FliwrightDioMockInterceptor is not injected',
     );
 
@@ -330,7 +331,7 @@ describe('SandboxService', () => {
     const service = new SandboxService();
     const entry = mockRule('success');
 
-    await expect(service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry)).rejects.toThrow(
+    await expect(service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry)).rejects.toThrow(
       'Flutter mock route registration failed: Invalid route JSON: bad payload',
     );
 
@@ -348,7 +349,7 @@ describe('SandboxService', () => {
     const service = new SandboxService();
     const entry = mockRule('success');
 
-    await expect(service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry)).rejects.toThrow(
+    await expect(service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry)).rejects.toThrow(
       'Flutter mock route was not registered: GET /v1/token. Available Flutter routes: (none)',
     );
   });
@@ -362,7 +363,7 @@ describe('SandboxService', () => {
     });
     const service = new SandboxService();
 
-    const applied = await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, mockRule('success'));
+    const applied = await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, mockRule('success'));
 
     expect(applied.ruleName).toBe('success');
   });
@@ -376,7 +377,7 @@ describe('SandboxService', () => {
     });
     const service = new SandboxService();
 
-    const applied = await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, mockRule('success'));
+    const applied = await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, mockRule('success'));
 
     expect(applied.ruleName).toBe('success');
   });
@@ -404,7 +405,7 @@ describe('SandboxService', () => {
     entry.endpoint = '/api/v1/user/info';
     entry.method = 'POST';
 
-    const applied = await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry);
+    const applied = await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry);
 
     expect(applied).toMatchObject({
       endpoint: '/api/v1/user/info',
@@ -434,7 +435,7 @@ describe('SandboxService', () => {
     entry.endpoint = '/api/v1/user/info';
     entry.method = 'POST';
 
-    const applied = await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry);
+    const applied = await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry);
 
     expect(applied).toMatchObject({
       endpoint: '/api/v1/user/info',
@@ -462,7 +463,7 @@ describe('SandboxService', () => {
     entry.endpoint = '/api/v1/user/info';
     entry.method = 'POST';
 
-    const applied = await service.applyRule({ mock: { routeFlutter }, sendRequest } as any, entry);
+    const applied = await service.applyRule({ mock: { routeFlutter }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any, entry);
 
     expect(applied).toMatchObject({
       endpoint: '/api/v1/user/info',
@@ -498,7 +499,7 @@ describe('SandboxService', () => {
     const listFlutterRoutes = vi.fn().mockResolvedValue([]);
     const sendRequest = httpReadySendRequest([{ method: 'GET', path: '/v1/token' }]);
     const service = new SandboxService();
-    const driver = { mock: { routeFlutter, clearFlutterRoutes, listFlutterRoutes }, sendRequest } as any;
+    const driver = { mock: { routeFlutter, clearFlutterRoutes, listFlutterRoutes }, mockDebug: () => sendRequest('ext.fliwright.mock.debugState',{}), mockRoutes: () => sendRequest('ext.fliwright.mock.listRoutes',{}) } as any;
     await service.applyRule(driver, mockRule('success'));
 
     await service.clear(driver);
@@ -507,30 +508,12 @@ describe('SandboxService', () => {
     expect(await service.getActiveRules(driver)).toEqual([]);
   });
 
-  it('falls back to the VM service clearRoutes extension when the core mock helper is unavailable', async () => {
-    const routeFlutter = vi.fn().mockResolvedValue(undefined);
-    const listFlutterRoutes = vi.fn().mockResolvedValue([
-      { id: 'fliwright-vscode:GET:%2Fv1%2Ftoken:success', method: 'GET', path: '/v1/token' },
-    ]);
-    const sendRequest = vi.fn().mockImplementation((method: string) => {
-      if (method === 'ext.fliwright.inspect') {
-        return {
-          httpReadiness: {
-            registered: true,
-            active: true,
-            routes: [{ method: 'GET', path: '/v1/token' }],
-          },
-        };
-      }
-      return {};
-    });
-    const service = new SandboxService();
-    await service.applyRule({ mock: { routeFlutter, listFlutterRoutes }, sendRequest } as any, mockRule('success'));
-
-    const count = await service.clear({ mock: { listFlutterRoutes }, sendRequest } as any);
-
-    expect(count).toBe(1);
-    expect(sendRequest).toHaveBeenCalledWith('ext.fliwright.mock.clearRoutes');
+  it('does not send a second clear command if the shared service rejects the first', async () => {
+    const clearFlutterRoutes = vi.fn().mockRejectedValue(new Error('session detached'));
+    const sendRequest = vi.fn();
+    await expect(clearFlutterMockRoutes({mock:{clearFlutterRoutes},sendRequest} as any)).rejects.toThrow('session detached');
+    expect(clearFlutterRoutes).toHaveBeenCalledOnce();
+    expect(sendRequest).not.toHaveBeenCalled();
   });
 
   it('reads active rules from the Flutter store, marking foreign routes as external', async () => {

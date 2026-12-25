@@ -1,4 +1,6 @@
 import { waitForVmServiceEndpoint } from '@fliwright/core';
+import { resolve } from 'node:path';
+import type { editorTestLaunch } from '@fliwright/server';
 import { FlutterDaemonController, SubprocessDaemonTransport } from '@fliwright/tdd/daemon';
 import { runCommand, type RunDeps, type RunOptions } from './commands/run.js';
 import { startManagedAppControl } from './ManagedAppRun.js';
@@ -14,6 +16,7 @@ export interface ManagedRunOptions extends Omit<RunOptions, 'deviceId' | 'vmUrl'
 }
 
 export interface ManagedRunDeps extends RunDeps {
+  editorLaunch?: Awaited<ReturnType<typeof editorTestLaunch>>;
   /** Transfer the launcher to an embedding host that will keep the endpoint alive. */
   onRetainedApp?: (app: RetainedRunApp) => void;
 }
@@ -25,9 +28,16 @@ export interface RetainedRunApp {
 
 /** Build, install and run on an explicit device under the existing CLI supervision. */
 export async function runWithManagedApp(options: ManagedRunOptions, deps: ManagedRunDeps = {}): Promise<CliRunResult> {
-  const { cwd, deviceId, target, flutterArgs } = options;
+  const { cwd, deviceId } = options;
+  const { editorLaunch, ...runDeps } = deps;
+  const projectId = editorLaunch?.directory ?? cwd;
+  const target = editorLaunch?.target ?? options.target;
+  const flutterArgs = editorLaunch ? [...editorLaunch.flutterArgs, ...options.flutterArgs ?? []] : options.flutterArgs;
+  const launch = { deviceId, target, projectId, flutterArgs };
   const signal = options.signal ?? new AbortController().signal;
-  const createDaemon = () => new FlutterDaemonController(new SubprocessDaemonTransport());
+  const createDaemon = () => new FlutterDaemonController(new SubprocessDaemonTransport({
+    env: editorLaunch ? { ...process.env, ...editorLaunch.env } : undefined,
+  }));
   let daemon: FlutterDaemonController | undefined;
   let appId: string | undefined;
   let vmUrl: string | undefined;
@@ -39,7 +49,7 @@ export async function runWithManagedApp(options: ManagedRunOptions, deps: Manage
   try {
     signal.throwIfAborted();
     nativeRun = await prepareNativeRun(cwd, { deviceId, signal, scenario: options.scenario,
-      launch: { target, flutterArgs, keepAppAlive: options.keepAppAlive } });
+      launch: { target: editorLaunch ? resolve(projectId, editorLaunch.target) : target, flutterArgs, keepAppAlive: options.keepAppAlive } });
     signal.throwIfAborted();
     const owner = nativeRun;
     if (owner && !owner.managedAppControl) {
@@ -57,7 +67,7 @@ export async function runWithManagedApp(options: ManagedRunOptions, deps: Manage
           daemon = createDaemon();
           await daemon.start();
           signal.throwIfAborted();
-          const next = await daemon.startApp({ deviceId, target, projectId: cwd, flutterArgs },
+          const next = await daemon.startApp(launch,
             { debugPortTimeoutMs: 120000 });
           appId = next.appId;
           reportPhase('verify-endpoint');
@@ -70,14 +80,16 @@ export async function runWithManagedApp(options: ManagedRunOptions, deps: Manage
       daemon = createDaemon();
       await daemon.start();
       signal.throwIfAborted();
-      const app = await daemon.startApp({ deviceId, target, projectId: cwd, flutterArgs });
+      const app = await daemon.startApp(launch);
       appId = app.appId;
       await waitForVmServiceEndpoint({ url: app.wsUri, kind: 'direct-vm', source: 'managed-launch', scope: 'execution-worker', acquiredAt: new Date().toISOString() }, { signal });
       vmUrl = app.wsUri;
     }
     const result = await runCommand({ ...options, vmUrl, nativeDelegation: nativeRun?.delegation,
       managedAppControl: nativeRun?.managedAppControl ?? managedApp?.control, scenarioMode: 'managed-start', cwd, signal,
-    }, { ...deps, resolveVmUrl: async () => vmUrl ?? null });
+    }, { ...runDeps, resolveVmUrl: async () => vmUrl ?? null });
+    // Deferred launches only obtain the final endpoint inside the attempt.
+    if (managedApp && vmUrl) deps.onVmResolved?.(vmUrl);
     completed = true;
     return result;
   } finally {

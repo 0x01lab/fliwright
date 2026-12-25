@@ -32,6 +32,7 @@
 验收用例是带有效断言的持久测试，放入目标项目 `.fliwright/tests/*.test.ts`。
 优先复用项目 support 模块，否则使用 `@fliwright/vitest` 的 `test` / `expect`。
 按编写 Skill 处理 timeline、稳定定位器、等待、named composed `TestScenario` 及认证状态。
+把计划中实际覆盖的操作与每步预期写成[可执行的业务步骤](../../write-fliwright-tests/references/test-templates.md#业务步骤与报告)。用 `flow.step` 包含对应操作和断言，未验证的预期保留为覆盖缺口。
 在代码中保留 Item、计划用例 ID 和验收标准编号的追溯信息，可用简洁注释；完整业务步骤仍以实际脚本为准。
 
 ### 组织 Item 的 Mock 数据

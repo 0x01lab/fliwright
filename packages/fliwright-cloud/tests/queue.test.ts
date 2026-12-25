@@ -77,6 +77,21 @@ function setup() {
   };
 }
 describe('durable exclusive queue', () => {
+  it('keeps the active executor through a missing inventory observation without assigning new work', () => {
+    const { store, submit } = setup();
+    submit('active');
+    submit('queued');
+    const lease = store.claim('mac', 'ios', 'device')!;
+    store.recordDeviceInventory('mac', { scannedAt: new Date().toISOString(), devices: [], diagnostics: [] });
+    expect(store.workerAssignments('mac').devices).toMatchObject([
+      { nativeId: 'device', present: false, ready: false, slot: { state: 'busy' } },
+    ]);
+    expect(store.heartbeat(lease, 'running').cancelRequested).toBe(false);
+    store.finish(lease, { verdict: 'passed', cleanup: 'clean', publication: 'unavailable' });
+    expect(store.workerAssignments('mac').devices).toEqual([]);
+    expect(store.claim('mac', 'ios', 'device')).toBeNull();
+  });
+
   it('reports offline workers without making a busy slot available', () => {
     const { store, submit, advance } = setup();
     submit('health');

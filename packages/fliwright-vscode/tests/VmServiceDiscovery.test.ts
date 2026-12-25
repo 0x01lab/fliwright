@@ -1,15 +1,16 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { __setWorkspaceRoot } from 'vscode';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  discoverVmServiceCandidates,
-  discoverVmServiceUrl,
   extractVmServiceUrls,
   normalizeVmServiceUrl,
-  resolveVmServiceUrl,
   VmServiceDebugOutput,
 } from '../src/session/VmServiceDiscovery.js';
 
+
 describe('VmServiceDiscovery', () => {
+  beforeEach(() => __setWorkspaceRoot('/project'));
   afterEach(() => {
+    __setWorkspaceRoot(undefined);
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -46,94 +47,8 @@ describe('VmServiceDiscovery', () => {
     ]);
   });
 
-  it('uses explicit, config, then environment URL before discovery', async () => {
-    vi.stubEnv('FLIWRIGHT_VM_URL', 'ws://env/ws');
 
-    await expect(resolveVmServiceUrl({ userInput: 'ws://input/ws' })).resolves.toBe('ws://input/ws');
-    await expect(resolveVmServiceUrl({ configUrl: 'ws://config/ws' })).resolves.toBe('ws://config/ws');
-    await expect(resolveVmServiceUrl({ autoDiscover: false })).resolves.toBe('ws://env/ws');
-  });
 
-  it('discovers the first responsive local service', async () => {
-    const fetch = vi.fn()
-      .mockRejectedValueOnce(new Error('closed'))
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ webSocketDebuggerUrl: 'ws://127.0.0.1:9189/custom-ws' }),
-      });
-    vi.stubGlobal('fetch', fetch);
-
-    const url = await discoverVmServiceUrl([8181, 9189]);
-
-    expect(url).toBe('ws://127.0.0.1:9189/custom-ws');
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it('returns candidates from logs, cache, and local port scans ordered by confidence', async () => {
-    const fetch = vi.fn().mockRejectedValue(new Error('closed'));
-    vi.stubGlobal('fetch', fetch);
-
-    const candidates = await discoverVmServiceCandidates({
-      cachedUrl: 'http://127.0.0.1:11111/cache=/',
-      workspaceConfigUrl: 'http://127.0.0.1:33333/workspace=/',
-      logText: 'A Dart VM Service is available at: http://127.0.0.1:22222/log=/',
-      ports: [],
-    });
-
-    expect(candidates.map((candidate) => [candidate.source, candidate.url])).toEqual([
-      ['log', 'ws://127.0.0.1:22222/log=/ws'],
-      ['workspace-config', 'ws://127.0.0.1:33333/workspace=/ws'],
-      ['cache', 'ws://127.0.0.1:11111/cache=/ws'],
-    ]);
-  });
-
-  it.each(['11111/old', '22222/current'])('tries the latest debug endpoint before the cached endpoint %s', async (cached) => {
-    const candidates = await discoverVmServiceCandidates({
-      cachedUrl: `http://127.0.0.1:${cached}=/`,
-      logText: [
-        'The Dart VM Service is listening on http://127.0.0.1:11111/old=/',
-        'The Dart VM Service is listening on http://127.0.0.1:22222/current=/',
-      ].join('\n'),
-      ports: [],
-    });
-
-    expect(candidates.map(candidate => [candidate.source, candidate.url])).toEqual([
-      ['log', 'ws://127.0.0.1:22222/current=/ws'],
-      ['log', 'ws://127.0.0.1:11111/old=/ws'],
-    ]);
-  });
-
-  it('orders repeated log endpoints by their last occurrence', async () => {
-    const candidates = await discoverVmServiceCandidates({
-      logText: [
-        'Dart VM Service: http://127.0.0.1:11111/first=/',
-        'Dart VM Service: http://127.0.0.1:22222/second=/',
-        'Dart VM Service: http://127.0.0.1:11111/first=/',
-      ].join('\n'),
-      ports: [],
-    });
-    expect(candidates.map(candidate => candidate.url)).toEqual([
-      'ws://127.0.0.1:11111/first=/ws',
-      'ws://127.0.0.1:22222/second=/ws',
-    ]);
-  });
-
-  it('probes fallback ports concurrently so an unresponsive port does not delay other probes', async () => {
-    let releaseFirst!: (response: Response) => void;
-    const firstResponse = new Promise<Response>(resolve => { releaseFirst = resolve; });
-    const fetch = vi.fn()
-      .mockReturnValueOnce(firstResponse)
-      .mockResolvedValue({ ok: false });
-    vi.stubGlobal('fetch', fetch);
-
-    const discovery = discoverVmServiceCandidates({ ports: [8181, 9189, 54321] });
-    try {
-      expect(fetch).toHaveBeenCalledTimes(3);
-    } finally {
-      releaseFirst({ ok: false } as Response);
-      await discovery;
-    }
-  });
 
   it('only announces a changed endpoint while retaining fragmented debug output', () => {
     const output = new VmServiceDebugOutput();
@@ -141,7 +56,6 @@ describe('VmServiceDiscovery', () => {
     expect(output.append('http://127.0.0.1:22222/current=/\n')).toBe('ws://127.0.0.1:22222/current=/ws');
     expect(output.append('ordinary application log\n')).toBeUndefined();
     output.clear();
-    expect(output.text).toBe('');
     expect(output.append('ordinary application log\n')).toBeUndefined();
     expect(output.append('The Dart VM Service is listening on http://127.0.0.1:22222/current=/\n'))
       .toBe('ws://127.0.0.1:22222/current=/ws');
@@ -153,7 +67,6 @@ describe('VmServiceDiscovery', () => {
       vmServiceUri: 'http://127.0.0.1:11111/device=/',
       clientVmServiceUri: 'http://127.0.0.1:22222/forwarded=/',
     } })).toBe('ws://127.0.0.1:22222/forwarded=/ws');
-    expect(extractVmServiceUrls(output.text)).toEqual(['ws://127.0.0.1:22222/forwarded=/ws']);
     expect(output.accept({ type: 'event', event: 'output', body: { output: 'application log\n' } })).toBeUndefined();
     expect(output.accept(null)).toBeUndefined();
     expect(output.accept({ type: 'response', event: 'dart.debuggerUris', body: { vmServiceUri: 'http://127.0.0.1:11111/' } }))
@@ -178,8 +91,7 @@ describe('VmServiceDiscovery', () => {
       clientVmServiceUri: 'http://127.0.0.1:22222/forwarded=/',
     } });
     expect(output.append('Dart VM Service: http://127.0.0.1:11111/device=/\n')).toBeUndefined();
-    const candidates = await discoverVmServiceCandidates({ logText: output.text, ports: [] });
-    expect(candidates[0]?.url).toBe('ws://127.0.0.1:22222/forwarded=/ws');
+
     output.clear();
     expect(output.append('Dart VM Service: http://127.0.0.1:33333/restarted=/\n'))
       .toBe('ws://127.0.0.1:33333/restarted=/ws');
@@ -189,6 +101,5 @@ describe('VmServiceDiscovery', () => {
     const output = new VmServiceDebugOutput();
     output.append('Dart VM Service: http://127.0.0.1:22222/current=/\n');
     expect(output.append('application log\n'.repeat(2000))).toBeUndefined();
-    expect(extractVmServiceUrls(output.text)).toEqual(['ws://127.0.0.1:22222/current=/ws']);
   });
 });

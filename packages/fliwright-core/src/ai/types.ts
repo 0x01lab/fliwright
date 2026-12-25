@@ -82,6 +82,8 @@ export interface AiAdapterResponse {
 }
 
 export interface AiInvocationContext {
+  /** Run a CLI advisor outside the project without inherited device or session configuration. */
+  isolated?: boolean;
   callId: string;
   timeoutMs: number;
   signal: AbortSignal;

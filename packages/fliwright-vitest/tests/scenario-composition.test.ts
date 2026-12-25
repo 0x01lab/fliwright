@@ -73,7 +73,7 @@ it('composes named scenarios with lazy project fixtures and retains cleanup fail
       import { createFliwrightTest, extendFliwrightTest } from ${JSON.stringify(integration)};
       import { expect } from 'vitest';
       const log = (value) => appendFileSync(${JSON.stringify(events)}, JSON.stringify(value) + '\\n');
-      const driver = { app: { invoke: async (_capability, method) => {
+      const driver = { sendRequest: async () => ({ operatingSystem: 'iOS' }), app: { invoke: async (_capability, method) => {
         log(method); if (method === 'rejectSetup') throw new Error('scenario preparation rejected');
       } }, getDiagnostics: () => [], healing: { getReports: () => [] }, mock: {}, dispose: async () => {} };
       const base = createFliwrightTest({ vmServiceUrl: 'ws://unused', recording: { mode: 'off' },
@@ -98,6 +98,8 @@ it('composes named scenarios with lazy project fixtures and retains cleanup fail
       } });
       failing.scenario('ready')('cleanup failure', async ({ project }) => { expect(project).toBe('cleanup-value'); });
       test.scenario('rejected')('scenario failure', async () => { log('must-not-run'); expect(true).toBe(true); });
+      test.scenario('ready').platform('android')('wrong OS', async () => { log('must-not-run'); });
+      test.platform('android')('wrong OS without fixtures', async () => { log('must-not-run'); });
     `);
     const child = spawn(process.execPath, [fileURLToPath(new URL('../../../node_modules/vitest/vitest.mjs', import.meta.url)),
       'run', '--config', join(root, 'vitest.config.mjs')], {
@@ -116,6 +118,7 @@ it('composes named scenarios with lazy project fixtures and retains cleanup fail
     expect(results.map((result) => [result.testName, result.testOutcome]), output).toEqual([
       ['project body', 'passed'], ['without project', 'passed'], ['nested extension', 'passed'],
       ['cleanup failure', 'failed'], ['scenario failure', 'failed'],
+      ['wrong OS', 'failed'], ['wrong OS without fixtures', 'failed'],
     ]);
     expect(results[3].runnerErrors).toEqual(expect.arrayContaining([
       expect.objectContaining({ message: 'original project cleanup failure' }),
@@ -124,6 +127,9 @@ it('composes named scenarios with lazy project fixtures and retains cleanup fail
       expect.objectContaining({ message: expect.stringContaining('scenario preparation rejected') }),
     ]));
     const calls = (await readFile(events, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    for (const result of results.slice(5)) {
+      expect(JSON.stringify(result.runnerErrors)).toContain('requires android, connected VM reports ios');
+    }
     expect(calls.filter((call) => call === 'prepare')).toHaveLength(4);
     expect(calls.filter((call) => call === 'project:setup')).toHaveLength(2);
     expect(calls.filter((call) => call === 'project:cleanup')).toHaveLength(2);

@@ -1,0 +1,359 @@
+<!doctype html>
+<!-- Studio prototype · A 页面地图 · App Map v1 data, device inventory and test runs are simulated by default. -->
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fliwright Studio · 功能地图原型</title>
+<style>
+*{box-sizing:border-box}body{--ink:#1b2638;--sub:#596678;--blue:#3154bd;--good:#087454;--bad:#b33635;--paper:#f4f6f9;--line:#dce2ea;--tint:#e6edff;--lift:0 2px 6px #172b4910,0 10px 34px #172b490c;margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}button,input,select{font:inherit;color:inherit}button,select{border:0;cursor:pointer;background:none;padding:8px 12px;border-radius:9px;white-space:nowrap}button:hover,select:hover{background:#1d356410}button:active{transform:translateY(1px)}button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}button svg,span svg{width:17px;height:17px;vertical-align:-3.5px}b,strong,h2,h3{font-weight:600}small,.sub{color:var(--sub);font-size:13px}h2,h3,p{margin:0}h2{font-size:21px}h3{font-size:16px}.row,header,.dock,.pair,.status,.item,.head{display:flex;align-items:center;gap:10px}.grow{flex:1}.muted{color:var(--sub)}.on,.link{color:var(--blue)}.ok{color:var(--good)}.fail{color:var(--bad)}.primary,.primary:hover{background:var(--blue);color:white;font-weight:550}.primary:hover{filter:brightness(1.1)}.soft{background:var(--tint);color:var(--blue)}.flat{background:var(--paper)}.float,.dock{background:white;box-shadow:var(--lift);border-radius:15px}header{position:absolute;inset:18px 24px auto;justify-content:space-between;z-index:3;pointer-events:none}header>*{pointer-events:auto}.brand{gap:9px;font-size:15px}.brand svg{width:26px;height:26px}.brand small{margin-left:4px}.scope.on{background:var(--tint)}.canvas{position:absolute;inset:0;background-image:radial-gradient(#cfd6e2 .75px,transparent .9px);background-size:19px 19px;overflow:hidden}.viewport{position:absolute;inset:78px 0 106px;overflow:auto;scrollbar-width:thin;cursor:grab;display:flex;touch-action:pan-x pan-y}.viewport.drag{cursor:grabbing;user-select:none}.sheet{margin:auto;flex:none;position:relative}.graph{position:absolute;transform-origin:0 0}.wire{position:absolute;inset:0;overflow:visible}.node{padding:0;position:absolute;white-space:normal;text-align:left;transition:opacity .15s}.node.dim{opacity:.24}.node:hover,.node.selected{background:transparent;opacity:1}.node:hover .screen,.node.selected .screen{box-shadow:0 8px 28px #19326726}.node.selected .caption{color:var(--blue)}.caption{display:flex;justify-content:space-between;align-items:center;margin:10px 0 3px;font-size:15px}.metric{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--sub);gap:3px}.metric strong{font-size:13px}.metric svg{height:14px;width:14px;vertical-align:-3px}.screen{width:100%;aspect-ratio: .72;background:white;overflow:hidden;box-shadow:0 1px 4px #172b4915,0 7px 17px #172b4909;border-radius:1em;position:relative;display:flex;flex-direction:column;padding:1em;gap:.76em;color:#222c32;text-align:left;line-height:1.35;font-size:10px}.screen .row{gap:.5em}.screen h3{font-size:1.3em}.screen .hero{height:47%;border-radius:.6em;background:#e5eee9;display:grid;place-items:center;position:relative;overflow:hidden;flex:none}.hero svg{height:100%;width:100%;position:absolute;inset:0}.screen .buy{font-size:.95em;background:#21483f;color:white;padding:.65em;text-align:center;border-radius:.6em;margin-top:auto}.line{height:1px;background:#ebedef}.screen .fine{color:#60716e;font-size:.9em}.screen .prod{display:flex;align-items:center;gap:.65em}.prod .hero{width:32%;aspect-ratio:1;height:auto}.screen .ticket{padding:.8em;background:#e6f2e9;border-radius:.55em}.screen .ticket b{font-size:1.48em}.screen .check{text-align:center;color:#206451;font-size:2.5em}.screen .money{font-size:1.8em;font-weight:650;text-align:center}.screen .mini{display:flex;gap:.6em;height:26%}.mini .hero{height:100%;flex:1}.screen .banner{display:flex;align-items:center;background:#dceae2;border-radius:.6em;overflow:hidden;height:38%;padding-left:.8em}.banner .hero{flex:1;height:100%;background:transparent}.screen svg.icon{width:1.25em;height:1.25em;vertical-align:-.2em}.dock{position:absolute;left:50%;bottom:62px;transform:translateX(-50%);padding:6px;z-index:4;gap:5px}.dock .sep{height:21px;width:1px;background:var(--line)}.dock b{padding:0 9px}.zoom{position:absolute;left:22px;bottom:68px;display:flex;align-items:center;font-size:12px;padding:2px}.zoom button{padding:6px 9px}.popover{position:absolute;z-index:6;width:min(370px,calc(100% - 24px));right:20px;top:78px;padding:20px;max-height:calc(100dvh - 145px);overflow:auto;box-shadow:0 8px 50px #263b6030}.item{padding:11px 0;gap:9px;border-bottom:1px solid #ebeff4}.item:last-child{border:0}.item input{accent-color:var(--blue);width:16px;height:16px;margin:0}.item>button{padding:5px}.section{margin:21px 0 4px;color:var(--sub);font-size:13px}.popover .primary{margin-top:18px;width:100%}.head{margin:8px 0 18px;flex-wrap:wrap}.head input{border:0;border-radius:8px;padding:8px 10px;background:white;width:175px}.caseTitle{flex:1;text-align:left;cursor:pointer}.duration{width:70px;text-align:right}.wall{display:flex;gap:2.5vw;align-items:stretch;margin:auto;max-width:100%;padding:10px 0;overflow:auto;flex-shrink:0}.station{width:clamp(460px,45vw,710px);padding:8px;flex:none}.station:only-child{width:min(800px,90vw)}.station+.station{border-left:1px solid var(--line);padding-left:2.5vw}.pair{gap:1.4vw;align-items:center}.phone{width:min(45%,30vh);flex:none}.station:only-child .phone{width:min(43%,32vh)}.phone .screen{aspect-ratio:.51;border:.32em solid #243041;border-radius:1.95em;padding:.7em .95em 1em;gap:.95em;font-size:1em;box-shadow:var(--lift)}.phone .hero{max-height:40%}.phone .screen .banner{height:32%}.phone .statusbar{font-size:.73em;display:flex;align-items:center;justify-content:space-between;margin:0 .5em}.phone .statusbar i{display:block;width:5em;background:#243041;height:1.15em;border-radius:1em}.feed{flex:1;min-width:0}@media(min-width:921px){.feed{align-self:flex-start;padding-top:min(3vh,32px)}}.liveaction{font-size:13px;color:var(--sub);margin:6px 0 18px;min-height:39px}.ticker{overflow:auto;height:clamp(144px,calc(round(down, 31vh, 36px)),216px);scrollbar-width:thin;scroll-behavior:auto}.ticker .item{border:none;gap:6px;font-size:13px;padding:8px;border-radius:8px}.ticker .active{background:var(--tint);color:var(--blue)}.ticker small{font-size:12px}.error{margin-top:12px;padding:12px;background:#fbe9e9;border-radius:10px;font-size:13px}.error button{padding:5px 6px 0 0}.station .head{margin-bottom:15px}.blank{margin:auto;text-align:center}.blank p{margin:10px 0 18px}.scope{background:#fff}.count{font-size:12px;font-weight:600}.close{padding:4px 7px}.wrap{flex-wrap:wrap}.noMotion{scroll-behavior:auto}.node .screen>.hero{height:35%}.station+.station{padding-left:8px;border:0}.station{position:relative}.station+.station:before{content:'';position:absolute;left:-1.25vw;top:0;bottom:0;border-left:1px solid var(--line)}.phone .prod .hero{max-height:none}.feed .status{gap:4px}.status{white-space:nowrap}.node .caption .status{font-size:12px;gap:2px}.phone .screen .hero{flex-shrink:1}.phone .screen .prod .hero{flex-shrink:0}.ticker .item{min-height:36px}.node .metric .status{gap:2px}.node .metric{gap:1px}.node .metric .ok{color:var(--sub)}.node .caption .status svg{width:13px}.node .screen .buy{flex:none}
+@media(max-width:920px){.zoom{bottom:12px;left:8px}.wall{flex-direction:column;align-items:center;margin:0 auto;overflow:visible;max-width:100%}.station,.station:only-child{width:min(630px,94vw)}.station+.station{border:none;border-top:1px solid var(--line);padding:20px 8px}.pair{gap:18px}.head{gap:6px}}
+@media(max-width:700px){header{inset:10px 12px auto}.brand{font-size:14px}.viewport{top:108px}.popover{top:106px;right:12px;max-height:calc(100dvh - 165px)}.dock{font-size:13px}.dock button{padding:8px}.zoom{display:none}.pair{align-items:flex-start;gap:10px}.ticker .item{padding:6px 2px;font-size:12px}.ticker small{display:none}.phone{margin-top:8px}.head button{padding:6px}.feed h3{font-size:14px}.error{padding:7px}.scope{font-size:13px}.screen{font-size:10px}.brand small{display:inline}.wall{overflow:visible}.station .head small{font-size:12px}.dock b{padding:0 4px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+/* The runner stays mounted independently of the two workspace views. */
+body{--rail:clamp(380px,32vw,470px);--occupied:0px}
+body[data-pane=side],body[data-pane=full]{--occupied:var(--rail)}
+#app{position:absolute;inset:0 var(--occupied) 0 0;container-type:inline-size}
+#runner{position:absolute;inset:0 0 0 auto;z-index:7;width:var(--rail);display:flex;flex-direction:column;background:white;box-shadow:-1px 0 var(--line),-8px 0 28px #152b4906}
+#runner[hidden]{display:none}
+body[data-pane=full] #runner{width:100%;background:var(--paper)}
+body[data-pane=full] #app{visibility:hidden}
+.runnerHead,.runnerTools,.machineTabs{display:flex;align-items:center;gap:6px;flex:none}
+.runnerHead{padding:14px 15px 10px;min-height:63px}
+.runnerHead button,.runnerTools button{font-size:13px;padding:7px 9px}
+.runnerHead h3{padding-left:4px}.runnerHead button:last-child{padding:7px}
+.runnerHead .mode{background:var(--paper)}.runnerHead .mode:hover{background:var(--tint)}
+.runnerTools{min-height:48px;padding:0 18px 10px;font-size:13px;border-bottom:1px solid var(--line)}
+#total{white-space:nowrap}.runnerTools .fail{padding-left:5px}.runnerTools .stop{color:var(--bad);background:#fff0ef}
+.machineTabs{padding:12px 14px 6px;overflow:auto;scrollbar-width:thin}
+.machineTabs:empty,.runnerTools:empty{display:none}
+.machineTabs button{flex:1;text-align:left;border-radius:10px;min-width:max-content;font-size:13px;padding:7px 10px}
+.machineTabs button.on{background:var(--tint)}.machineTabs small{display:block;font-size:12px}
+#runnerBody{flex:1;min-height:0;display:flex;overflow:auto;scrollbar-width:thin}
+#runnerBody .wall{width:100%;justify-content:safe center}
+#runnerBody .blank{padding:16px}
+body[data-pane=side] .wall{padding:0 18px 14px;overflow:visible;display:block;margin:auto 0}
+body[data-pane=side] .station:only-child{width:100%;padding:0}
+body[data-pane=side] .station>.head{display:none}
+body[data-pane=side] .pair{flex-direction:column;gap:12px;align-items:center}
+body[data-pane=side] .station .phone{width:clamp(138px,calc((100dvh - 456px)*.49),236px);margin:5px auto 0}
+body[data-pane=side] .feed{width:100%;padding:0}
+body[data-pane=side] .feed h3{font-size:15px}
+body[data-pane=side] .liveaction{min-height:auto;margin:3px 0 10px;font-size:12px}
+body[data-pane=side] .liveaction br{display:none}
+body[data-pane=side] .ticker{height:144px}
+body[data-pane=side] .ticker .item{font-size:13px;min-height:36px;padding:7px}
+body[data-pane=side] .error{margin-top:7px;padding:9px;display:flex;align-items:center;gap:4px;flex-wrap:wrap;font-size:12px}
+body[data-pane=side] .error br{display:none}
+body[data-pane=side] .error button{padding:0 3px}
+body[data-pane=full] .runnerHead{padding:16px 3vw 6px}
+body[data-pane=full] .runnerHead h3{font-size:20px}
+body[data-pane=full] .runnerTools{padding:4px 3vw 12px}
+body[data-pane=full] .runnerHead .mode{background:white}
+#liveNav{background:white;box-shadow:var(--lift);display:flex;align-items:center;gap:6px}
+#liveNav small{font-size:12px}
+body[data-pane=side] #liveNav{display:none}
+.popover .item>.icon{width:16px;height:16px;flex:none;color:var(--sub)}
+body[data-pane=side] .liveaction br+span{margin-left:10px}
+body[data-pane=side] .machineTabs button{flex:1 0 auto}
+body[data-pane=side] .runnerTools{flex-wrap:wrap}
+body[data-pane=side] .station .phone{margin-top:0}
+
+
+body[data-pane=side] #app .viewport{bottom:106px}
+body[data-pane=side] #app .zoom{bottom:63px}
+@container (max-width:880px){.zoom{bottom:12px;left:8px}}
+@container (max-width:620px){#app header{inset:12px 15px auto}.viewport{top:113px}.zoom{display:none}}
+@media(max-height:740px) and (min-width:561px){body[data-pane=side] .pair{flex-direction:row;gap:12px}body[data-pane=side] .station .phone{width:42%}body[data-pane=side] .ticker small{display:none}body[data-pane=side] .ticker .item{font-size:12px;gap:4px;padding:5px 2px}body[data-pane=side] .wall{padding-inline:12px}}
+@media(max-width:920px){body[data-pane=side],body[data-pane=full]{--occupied:0px}#runner{max-width:100vw;box-shadow:-10px 0 36px #172b4920}}
+@media(max-width:560px){body{--rail:100vw}.runnerTools{padding-inline:10px}.runnerTools button{padding-inline:6px}.runnerHead{padding-inline:10px}body[data-pane=side] .ticker small{display:block}}
+/* The map is the workspace. Only transient surfaces float above it. */
+#app .viewport{top:62px}
+#app header{inset:15px 22px auto;min-height:36px}
+.casePanel{position:absolute;inset:64px auto 60px 18px;max-height:720px;width:min(455px,calc(100% - 36px));padding:16px 18px 0;z-index:5;display:flex;flex-direction:column;box-shadow:0 12px 52px #21314f21,0 1px 4px #21314f12}
+.casePanel .head{gap:4px;margin:10px 0 3px}
+.casePanel .head input{width:100%;background:var(--paper);order:-1;margin-bottom:4px;font-size:14px}
+.casePanel .scope,.casePanel select{font-size:13px;padding:6px 9px}.casePanel .scope.on{background:var(--tint)}
+.casePanel .pageName{font-size:12px}.casePanel .duration{display:none}
+#caseFoot{padding:12px 0;border-top:1px solid var(--line)}
+#cases{min-height:0;flex:1;overflow:auto;scrollbar-width:thin}
+#cases .item{gap:8px;padding:11px 2px;font-size:13px;cursor:pointer}
+#cases .item:first-child{position:sticky;top:0;background:white;z-index:1}
+#cases .item:hover{background:var(--paper)}#cases .item:first-child:hover{background:white}
+#cases .status{font-size:12px;gap:4px;min-width:63px}
+#cases .item button{font-size:13px}#cases .item input{flex:none}
+#app .popover{top:64px}
+#app .dock{bottom:60px}
+#app .zoom{bottom:62px}
+@container(max-width:780px){#app .zoom{bottom:11px;left:10px}.brand small{display:none}}
+@container(max-width:530px){#app header{inset:10px 10px auto}#app .dock{padding:4px;gap:1px;font-size:12px}#app .dock button{padding:8px}#cases .pageName{display:none}#app .casePanel{inset:57px 10px 54px;width:auto;padding-inline:12px}#app #liveNav{padding:7px;font-size:12px}}
+
+/* The destination menu is anchored to the center of the workspace. */
+#app header{z-index:8;height:44px;inset:14px 20px auto}
+#app .viewport{inset:76px 0 89px}#app .dock{bottom:20px}#app .zoom{bottom:26px}
+#app .casePanel,#app .popover{top:76px;bottom:auto;max-height:calc(100dvh - 94px)}
+#app .casePanel{height:min(720px,calc(100dvh - 96px))}
+.brand{gap:7px;white-space:nowrap}.brand small{font-size:12px}.brand button{padding:6px;color:var(--sub)}
+.caption b,.destination span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.placeholder{align-items:center;justify-content:center;overflow-wrap:anywhere;font-size:13px}.placeholder svg{width:28px;height:28px;color:var(--sub)}
+.emptyMap{margin-top:30vh}.popover{overflow-wrap:anywhere}.popover button.link{white-space:normal}
+.target{position:absolute;left:50%;transform:translateX(-50%);max-width:calc(100% - 12px)}
+.destination{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:26px;padding:9px 15px;font-weight:550;background:#fffffff2;box-shadow:0 1px 4px #13273a13,0 5px 20px #13273a0c;max-width:100%}
+.destination[aria-expanded=true],.destination:hover{background:#e6ebf1}.destination svg{width:19px;height:19px;flex:none}.destination svg:first-child{color:#28507f;fill:#91caff}.destination svg:last-child{width:13px;color:var(--sub)}
+#destMenu{position:absolute;left:50%;top:calc(100% + 14px);transform:translateX(-50%);width:min(430px,calc(100cqw - 24px));max-height:calc(100dvh - 88px);display:flex;flex-direction:column;gap:6px;padding:9px;border-radius:21px;background:linear-gradient(160deg,#f4fcfff5,#fffffff2 48%,#f9fbfdf5);box-shadow:0 0 0 1px #0e263622,0 6px 25px #1b314329,0 16px 48px #1b314312;backdrop-filter:blur(26px) saturate(150%)}
+#destMenu[hidden]{display:none}#destMenu:before{content:'';position:absolute;left:calc(50% - 8px);top:-7px;transform:rotate(45deg);width:16px;height:16px;background:#f6fcff;border-radius:4px 0;box-shadow:-1px -1px 1px #0e26361a}
+.filterBar{position:relative;display:flex;align-items:center;gap:5px;background:#233c5310;padding:7px 11px;border-radius:20px;box-shadow:inset 0 1px 3px #1c384517;flex:none}
+.filterBar svg{width:17px;height:17px;color:#6d7881}.filterBar input{flex:1;border:none;outline:none;background:none;min-width:0;caret-color:#007aff;padding:0}.filterBar:focus-within{background:#d7e6efaa}
+#destList{overflow:auto;scrollbar-width:thin;min-height:0;padding:0 4px;overscroll-behavior:contain}
+.groupLabel{font-size:12px;font-weight:550;color:#707984;margin:9px 12px 4px}
+.deviceRow{width:100%;display:grid;grid-template-columns:15px 18px 1fr auto;gap:6px;align-items:center;text-align:left;padding:5px 11px;border-radius:8px;font-weight:500}
+.deviceRow span{overflow:hidden;text-overflow:ellipsis}.deviceRow svg{height:16px;width:16px}.deviceRow small{font-weight:400;color:#68717e}
+.deviceRow[aria-selected=true]{color:#0767ca}.deviceRow.hovered{background:#0877ee;color:white}.deviceRow.hovered small{color:#e0efff}
+.deviceFoot{flex:none;display:flex;gap:6px;align-items:center;border-top:1px solid #233c5318;padding:7px 3px 0 10px;font-size:13px}
+.deviceFoot button{padding:5px 10px}.noDevice{padding:24px 0;text-align:center;color:var(--sub)}
+@container(max-width:920px){.brand small{display:none}}
+@container(max-width:700px){#app header{inset:8px 10px auto;height:84px;align-items:flex-start}.target{top:43px}#destMenu{max-height:calc(100dvh - 119px)}#app .viewport,#app .casePanel,#app .popover{top:108px}#app .casePanel,#app .popover{max-height:calc(100dvh - 125px)}#app .zoom{display:none}.deviceRow{padding-inline:6px;gap:4px;font-size:13px}.deviceRow small{font-size:11px}.brand{gap:3px}#liveNav{font-size:12px;gap:3px;padding-inline:5px}}
+</style>
+<body><main id="app"></main><aside id="runner" aria-label="实时运行" hidden></aside>
+<script>
+const app=document.querySelector('#app'),$=s=>document.querySelector(s);
+const paths={map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16m6-14v16',tests:'M9 6h12M9 12h12M9 18h12M2 5l2 2 3-4M2 11l2 2 3-4M2 18h3',run:'M5 4l15 8-15 8z',phone:'M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M10 19h4',ok:'M4 12l5 5L20 6',fail:'M6 6l12 12M6 18L18 6',idle:'M5 12h14',clock:'M12 3a9 9 0 1 0 .01 0M12 7v5l3 2',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',fit:'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6',down:'M5 9l7 7 7-7',up:'M5 15l7-7 7 7',plus:'M4 12h16M12 4v16',bag:'M4 7h16l1 14H3zM8 9V6a4 4 0 0 1 8 0v3',heart:'M12 21L3 12C-2 5 7 0 12 6C17 0 26 5 21 12z',stop:'M6 6h12v12H6z'};
+const ic=n=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[n]}"/></svg>`;
+// The demo mirrors LivingAppMap. Layout and thumbnails belong to the canvas.
+const samplePages=['首页','商品详情','购物车','确认订单','支付结果','收藏夹','优惠券','收货地址'];
+const sampleActions=[['打开推荐商品','搜索耳机','切换商品分类'],['选择雾绿色','收藏商品','加入购物车','查看规格','打开收藏夹'],['修改商品数量','取消勾选商品','使用优惠券','校验购物车小计','删除商品','移入收藏','去结算'],['选择收货地址','确认实付金额','提交订单','修改发票信息'],['检查支付结果','查看订单详情'],['从收藏夹加入购物车','取消收藏'],['领取新人券','切换优惠券','取消用券'],['新增收货地址','切换默认地址','删除地址']];
+const sampleMap={schemaVersion:1,entities:[
+  ...samplePages.map((name,i)=>({kind:'surface',id:`p${i}`,name})),
+  ...sampleActions.flatMap((names,i)=>names.map((targetId,j)=>({kind:'interaction',surfaceId:`p${i}`,id:`a${i}-${j}`,targetId,action:'tap'}))),
+  ...[[0,0,1],[1,2,2],[2,6,3],[3,2,4],[1,4,5],[2,2,6],[3,0,7]].map(([i,j,k])=>({kind:'transition',id:`t${i}-${k}`,surfaceId:`p${i}`,toSurfaceId:`p${k}`,actionId:`a${i}-${j}`,steps:[]}))
+]};
+function projectMap(map){
+  const snapshot=Array.isArray(map?.surfaces)&&Array.isArray(map.transitions);
+  if(snapshot)map={schemaVersion:1,entities:[...map.surfaces,...map.transitions]};
+  if(map?.schemaVersion!==1||!Array.isArray(map.entities))throw Error();
+  const live=map.entities.filter(e=>!e.retired),pages=live.filter(e=>e.kind==='surface');
+  const ids=new Map(pages.map((p,i)=>[p.id,i]));
+  const actions=pages.map(()=>[]),edges=[];
+  for(const e of live){
+    const from=ids.get(e.surfaceId),to=ids.get(e.toSurfaceId);
+    if(from===undefined)continue;
+    if(e.kind==='interaction')actions[from].push(e);
+    if(e.kind==='transition'&&to!==undefined)edges.push({from,to,actionId:e.actionId});
+  }
+  return {pages,actions,edges,snapshot,sample:map===sampleMap};
+}
+let discovery=projectMap(sampleMap);
+const escapeText=text=>String(text).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+// Separate runner fixtures. Executions never infer links to the discovery map.
+const tests=[['打开推荐商品','搜索耳机','切换商品分类'],['选择雾绿色','收藏商品','加入购物车'],['修改商品数量','取消勾选商品','使用优惠券','校验购物车小计'],['选择收货地址','确认实付金额','提交订单'],['检查支付结果','查看订单详情'],['从收藏夹加入购物车'],['领取新人券'],['新增收货地址']].flatMap((titles,p)=>titles.map((title,j)=>({title,p,id:`${p}-${j}`,last:p===2&&j===3?'fail':p===7||p===5?'idle':'ok',duration:(1.1+(p+j*3)%7*.52).toFixed(1)+'s'})));
+const devices=[
+  ['Leo’s phone','iOS 27.2','真机'],['Pixel 9','Android 16','真机'],
+  ['iPhone 17','iOS 27.2','iOS 模拟器'],['iPhone 18 Pro Max','iOS 27.2','iOS 模拟器'],['iPhone Air','iOS 27.2','iOS 模拟器'],['iPad mini','iPadOS 27.2','iOS 模拟器'],
+  ['Pixel 10 Pro','Android 17 · API 37','Android 模拟器'],['Pixel 9 Pro','Android 16 · API 36','Android 模拟器'],['Pixel Tablet','Android 15 · API 35','Android 模拟器']
+];
+let casesOpen=false,detail=null,selected=new Set([0]),recent=[0],chosen=new Set(tests),filter='all',search='',zoom=0,scroll=[],jobs=[],timer=null,follow=true;
+const status={ok:'通过',fail:'失败',idle:'未运行',run:'执行中',clock:'等待中',stop:'已停止'};
+function badge(s,label=status[s]){return `<span class="status ${s==='run'?'on':s}">${ic(s)}${label}</span>`}
+function button(fn,text,cls='',extra=''){return `<button class="${cls}" onclick="${fn}" ${extra}>${text}</button>`}
+const closeBtn=()=>button('closePanel()',ic('fail'),'close','aria-label="关闭"');
+function art(n=0){return `<div class="hero" style="${n===1?'background:#efe6d9':n===2?'background:#dee8f7':''}"><svg viewBox="0 0 128 100"><ellipse cx="65" cy="90" rx="38" ry="4" fill="#192937" opacity=".09"/>${n===1?'<path d="M31 33h66l6 54H25Z" fill="#bf885d"/><path d="M47 42V26a17 17 0 0 1 34 0v16" fill="none" stroke="#8a5c39" stroke-width="5"/><path d="M45 55h38v22H45Z" fill="#d5a77e"/>':n===2?'<rect x="47" y="5" width="34" height="86" rx="10" fill="#7588b8"/><rect x="38" y="24" width="52" height="50" rx="14" fill="#273d5c"/><circle cx="64" cy="49" r="17" fill="none" stroke="#c7dafa" stroke-width="4"/><path d="M64 36v13l10 4" stroke="white" stroke-width="2" fill="none"/>':'<g transform="rotate(-14 64 50)"><path d="M26 61V46a38 38 0 1 1 76 0v15" stroke="#344f49" stroke-width="7" fill="none"/><path d="M31 27Q63 -10 97 27" stroke="#799a8c" stroke-width="10" fill="none" stroke-linecap="round"/><g fill="#425f57"><rect x="18" y="48" width="24" height="34" rx="11"/><rect x="86" y="48" width="24" height="34" rx="11"/></g><g fill="#8cae9f"><rect x="30" y="44" width="17" height="42" rx="8"/><rect x="81" y="44" width="17" height="42" rx="8"/></g></g>'}</svg></div>`}
+function screen(p,live=false,err=false,step=''){
+const product=`<div class="prod">${art()}<div><b>Air 头戴耳机</b><div class="fine">雾绿色　× 1</div><b>¥ 399</b></div></div>`,addr='<div class="ticket"><strong>家　上海市</strong><br>静安区 云杉路 16 号</div>',row=(k,v)=>`<div class="row">${k}<i class="grow"></i><strong>${v}</strong></div>`,tile=(a,b)=>`<div class="ticket"><b>¥ ${a}</b>　${b}<div class="fine">满 299 可用</div></div>`;
+const bodies=[`<div class="banner"><strong>随心听<br>新品上市</strong>${art()}</div><strong>为你推荐</strong><div class="mini">${art(1)}${art(2)}</div>${row('轻便托特包','运动腕表')}`,`${art()}${row('<b>Air 头戴耳机</b>',ic('heart'))}<strong>¥ 399</strong><div class="fine">● 雾绿色　○ 云白色</div>`,`${product}<div class="line"></div>${row('数量','−　1　＋')}${row('优惠券','选择 ›')}${row('小计',err?'¥ 0':'¥ 399')}`,`${addr}${product}${row('运费','免运费')}${row('实付','¥ 399')}`,'<div class="grow"></div><div style="text-align:center"><div class="check">✓</div><strong>支付成功</strong></div><div class="money">¥ 399</div><div class="grow"></div>',`${product}<div class="line"></div><div class="prod">${art(2)}<div>运动腕表<br>¥ 269</div></div>`,tile(20,'新人专享')+tile(15,'周末好礼'),addr+'<div class="line"></div><strong>公司　上海市</strong><div class="fine">徐汇区 香樟路 8 号</div>'];
+return `<div class="screen">${live?'<div class="statusbar">9:41<i></i>▮▮▮</div>':''}<div class="row"><h3>${p?ic('back')+' '+samplePages[p]:'Mori'}</h3><i class="grow"></i>${p===0?ic('bag'):''}</div>${bodies[p]}${live&&step?`<div class="fine">${step}</div>`:''}<div class="buy">${['浏览全部','加入购物车','去结算','提交订单','查看订单','去购物车','立即领取','新增地址'][p]}</div></div>`}
+let pane='hidden',focusedDevice=0,wallX=0,collapsedView=null;
+const runner=$('#runner');
+Object.assign(paths,{expand:'M4 10V4h6m4 16h6v-6M4 14v6h6m4-16h6v6',side:'M3 4h18v16H3zM14 4v16',shrink:'M10 4v6H4m16 4h-6v6M4 14h6v6m4-16v6h6',import:'M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6',filter:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M6 9h12m-10 3h8m-6 3h4',tablet:'M5 2h14q2 0 2 2v16q0 2-2 2H5q-2 0-2-2V4q0-2 2-2M11 19h2'});
+function graph(){
+  const {pages,actions,edges,sample}=discovery;
+  if(!pages.length)return '<div class="blank emptyMap">探索快照中暂无页面</div>';
+  const points=sample?[[29,16],[248,16],[467,16],[686,16],[905,16],[248,356],[467,356],[686,356]]:pages.map((_,i)=>[29+i%5*219,16+Math.floor(i/5)*340]);
+  const w=1080,h=sample?630:Math.ceil(pages.length/5)*340;
+  const lines=edges.map(({from,to})=>{
+    const [x,y]=points[from],[xx,yy]=points[to];
+    let d;
+    if(from===to)d=`M${x+146} ${y+60}c45 -30 45 80 5 50`;
+    else if(y===yy&&Math.abs(x-xx)===219)d=`M${x<xx?x+150:x-4} ${y+101}H${x<xx?xx-8:xx+154}`;
+    else if(x===xx&&Math.abs(y-yy)===340)d=`M${x+73} ${y<yy?y+258:y-4}V${y<yy?yy-9:yy+264}`;
+    else d=`M${x+73} ${y+258}V${y+286}H${xx-19}V${yy+101}H${xx-7}`;
+    return `<path d="${d}" stroke="${detail===from||detail===to?'#3154bd':'#8898ad'}" stroke-width="1.7" fill="none" marker-end="url(#arrow)"/>`;
+  }).join('');
+  const nodes=pages.map(({name},i)=>{
+    const [x,y]=points[i],linked=edges.some(e=>e.from===detail&&e.to===i||e.to===detail&&e.from===i);
+    return `<button class="node ${detail===i?'selected':detail!==null&&!linked?'dim':''}" style="left:${x}px;top:${y}px;width:146px" onclick="inspect(${i})">${sample?screen(i):`<div class="screen placeholder">${ic('map')}<b>${escapeText(name)}</b></div>`}<div class="caption"><b>${escapeText(name)}</b></div><div class="metric">${discovery.snapshot?'已发现':actions[i].length+' 个交互'}<span>${edges.filter(e=>e.from===i).length} 个跳转</span></div></button>`;
+  }).join('');
+  return `<div class="viewport"><div class="sheet"><div class="graph" data-w="${w}" data-h="${h}"><svg class="wire" width="${w}" height="${h}"><defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1L8 5 1 9" fill="none" stroke="#8898ad" stroke-width="1.6"/></marker></defs>${lines}</svg>${nodes}</div></div></div><div class="zoom float">${button('scaleBy(-.12)',ic('idle'),'','aria-label="缩小"')}<span id="percent"></span>${button('scaleBy(.12)',ic('plus'),'','aria-label="放大"')}${button('zoom=0;scroll=[];fit()',ic('fit'),'','aria-label="适合窗口"')}</div>`;
+}
+async function loadSnapshot(file){
+  if(!file)return;
+  try{
+    const raw=JSON.parse(await file.text()),data=raw.result??raw;
+    discovery=projectMap(data.map??data.view?.map??data);
+    zoom=0;scroll=[];collapsedView=null;$('.viewport')?.scrollTo(0,0);closePanel();
+  }catch{alert('无法读取探索快照，请选择探索引擎的快照或 App Map v1 JSON 文件。')}
+}
+function fit(){let g=$('.graph'),v=$('.viewport');if(!g)return;let w=+g.dataset.w,h=+g.dataset.h,s=zoom||Math.max(.72,Math.min(1.28,v.clientWidth/w,v.clientHeight/h));g.style.transform=`scale(${s})`;g.parentNode.style.cssText=`width:${w*s}px;height:${h*s}px`;$('#percent').textContent=Math.round(s*100)+'%';v.scrollLeft=scroll[0]||0;v.scrollTop=scroll[1]||0;let start;v.onpointerdown=e=>{if(e.target.closest('button')||e.pointerType==='touch')return;start=[e.clientX+v.scrollLeft,e.clientY+v.scrollTop];v.setPointerCapture(e.pointerId);v.classList.add('drag')};v.onpointermove=e=>{if(start){v.scrollLeft=start[0]-e.clientX;v.scrollTop=start[1]-e.clientY}};v.onlostpointercapture=()=>{start=null;v.classList.remove('drag')}}
+function scaleBy(d){const v=$('.viewport');scroll=[v.scrollLeft,v.scrollTop];zoom=Math.max(.55,Math.min(1.9,parseInt($('#percent').textContent)/100+d));fit()}
+function inspect(p){casesOpen=false;detail=detail===p?null:p;render()}
+function popover(p){
+  const {pages,actions,edges,sample}=discovery;
+  const items=actions[p].map(a=>`<div class="item">${ic('ok')}<span class="grow">${escapeText(a.targetId)}</span>${sample?'':`<small>${escapeText(a.action)}</small>`}</div>`);
+  const links=edges.filter(e=>e.from===p).map(e=>button(`inspect(${e.to})`,escapeText(pages[e.to].name)+' '+ic('next'),'link'));
+  return `<aside class="popover float"><div class="row"><h2 class="grow">${escapeText(pages[p].name)}</h2>${closeBtn()}</div>${discovery.snapshot?'':`<div class="section">探索引擎发现的交互 · ${items.length}</div>${items.join('')||'<small>暂无交互</small>'}`}<div class="section">页面跳转 · ${links.length}</div>${links.join('')||'<small>暂无跳转</small>'}</aside>`;
+}
+function visible(){return tests.filter(t=>(filter==='all'||t.last===filter)&&t.title.includes(search))}
+function listView(){return `<aside class="casePanel float" aria-label="测试用例集"><div class="row"><h3 class="grow">测试用例集</h3>${closeBtn()}</div><div class="head">${['all','fail','idle'].map(k=>button(`filter='${k}';render()`,{all:'全部',fail:'失败',idle:'未运行'}[k],`scope ${filter===k?'on':''}`)).join('')}<span class="grow"></span><input type="search" placeholder="查找用例" oninput="search=this.value;refreshList()"></div><div id="cases"></div><div id="caseFoot" class="row"></div></aside>`}
+function refreshList(){let rows=visible();$('#cases').innerHTML=`<div class="item"><input aria-label="全选当前列表" type="checkbox" ${rows.length&&rows.every(t=>chosen.has(t))?'checked':''} onchange="chooseAll(this.checked)"><small class="grow">当前 ${rows.length} 条</small>${button('chosen=new Set(visible());refreshList()','只选当前列表','link')}${button('chosen.clear();refreshList()','清空选择','muted')}</div>`+rows.map(t=>`<label class="item"><input type="checkbox" ${chosen.has(t)?'checked':''} onchange="choose('${t.id}',this.checked)"><span class="caseTitle">${t.title}</span>${badge(activeCase(t)?'run':t.last)}<small class="duration">${t.last==='idle'?'—':t.duration}</small></label>`).join('');$('#caseFoot').innerHTML=`<span class="grow">已选 ${chosen.size} 条</span>${running()?button('closePanel()','返回地图','soft'):button('startRun()',ic('run')+' 运行所选','primary',chosen.size?'':'disabled')}`;syncButtons()}
+function activeCase(t){return jobs.some(j=>j.active&&j.seq[j.i]===t)}
+function choose(id,v){let t=tests.find(t=>t.id===id);v?chosen.add(t):chosen.delete(t);refreshList()}
+function chooseAll(v){visible().forEach(t=>v?chosen.add(t):chosen.delete(t));refreshList()}
+function running(){return jobs.some(j=>j.active)}
+function closePanel(){detail=null;casesOpen=false;render()}
+function openCases(){if(pane==='full'||innerWidth<=920)changePane('hidden');casesOpen=true;detail=null;render()}
+function returnToList(){changePane(innerWidth<=920?'hidden':'side');filter='fail';search='';openCases()}
+function showRunner(){changePane('side');render()}
+function changePane(next){
+  const v=$('.viewport'),prev=pane;
+  let position=v?[v.scrollLeft,v.scrollTop]:[0,0];
+  // A wider canvas may clamp scrollLeft. Restore only if the user hasn't moved it.
+  if(prev==='hidden'&&collapsedView&&zoom===collapsedView.zoom&&
+     position.every((n,i)=>n===collapsedView.clamped[i]))position=collapsedView.position;
+  if(v?.matches('.viewport'))scroll=position;
+  saveFeeds();pane=next;document.body.dataset.pane=pane;
+  app.inert=pane==='full';runner.hidden=pane==='hidden';
+  fit();
+  collapsedView=next==='hidden'&&v?{position,zoom,clamped:[v.scrollLeft,v.scrollTop]}:null;
+  drawRunner();syncButtons();
+}
+function saveFeeds(){
+  document.querySelectorAll('#runner .ticker').forEach(el=>{const job=jobs.find(j=>j.d===Number(el.dataset.device));if(job)job.offset=el.scrollTop});
+  if(pane==='full'&&$('#runner .wall'))wallX=$('#runner .wall').scrollLeft;
+}
+function focusDevice(d){saveFeeds();focusedDevice=d;drawRunner()}
+function totalText(){return jobs.reduce((a,j)=>a+j.i,0)+' / '+jobs.reduce((a,j)=>a+j.seq.length,0)}
+function syncButtons(){
+  const nav=$('#liveNav');if(nav){nav.innerHTML=runnerLabel();nav.setAttribute('aria-expanded',pane!=='hidden')}
+
+}
+function escapePanel(){if(pane==='full')changePane('side');else if(casesOpen||detail!==null)closePanel();else if(pane==='side')changePane('hidden')}
+
+function startRun(retry=false){if(running()||(!retry&&!chosen.size))return;clearInterval(timer);let seq=tests.filter(t=>chosen.has(t));let plan=retry?jobs.map(j=>[j.d,j.seq.filter((t,i)=>j.results[i]==='fail')]).filter(([,s])=>s.length):[...selected].map(d=>[d,seq]);jobs=plan.map(([d,s])=>({d,seq:s,i:0,active:true,phase:0,results:[],next:Date.now()+900+d*180}));follow=true;focusedDevice=jobs[0].d;wallX=0;casesOpen=false;detail=null;changePane(retry&&pane==='full'?'full':'side');render();timer=setInterval(tick,220)}
+function tick(){let change=false;for(let j of jobs){if(!j.active||Date.now()<j.next)continue;change=true;j.next=Date.now()+690+45*j.d;j.phase++;if(j.phase===2){j.phase=0;let t=j.seq[j.i];let result=devices[j.d][1].startsWith('Android')&&t.id==='2-3'?'fail':'ok';j.results.push(result);j.i++;j.active=j.i<j.seq.length;t.last=jobs.some(k=>k.results[k.seq.indexOf(t)]==='fail')?'fail':result}}
+if(!running())clearInterval(timer);if(change)updateLive()}
+function stop(){clearInterval(timer);jobs.forEach(j=>{if(j.active){j.active=false;j.stopped=true}});updateLive()}
+function updateLive(){
+  saveFeeds();drawRunner();syncButtons();
+  if(casesOpen)refreshList();
+}
+function alignFeeds(){
+  document.querySelectorAll('#runner .ticker').forEach(el=>{
+    const job=jobs.find(j=>j.d===Number(el.dataset.device));
+    el.scrollTop=follow?Math.max(0,(job.i-2)*36):job.offset||0;
+    el.onwheel=()=>{if(follow&&running()&&el.scrollHeight>el.clientHeight){follow=false;$('#follow').textContent='跟随进度'}};
+  })
+}
+function sizePhones(){document.querySelectorAll('.phone').forEach(p=>p.style.fontSize=p.clientWidth/15+'px')}
+function failCount(){return jobs.reduce((s,j)=>s+j.results.filter(r=>r==='fail').length,0)}
+function station(j){let t=j.seq[Math.min(j.i,j.seq.length-1)],fail=j.results.includes('fail'),done=!j.active&&!j.stopped,s=j.stopped?'stop':j.active?'run':fail?'fail':'ok';let liveStep=j.phase?'等待断言':'执行操作';let p=t.p;return `<div class="station"><div class="head"><h3>${devices[j.d][0]}</h3><small>${devices[j.d][1]}</small><span class="grow"></span>${badge(s,`${j.i} / ${j.seq.length}`)}</div><div class="pair"><div class="phone">${screen(p,true,t.id==='2-3'&&devices[j.d][1].startsWith('Android'))}</div><div class="feed"><h3>${done?(fail?'完成，1 条失败':'全部通过'):j.stopped?'运行已停止':t.title}</h3><div class="liveaction">${samplePages[p]}　${j.active?liveStep:'最后画面'}${j.active?`<br><span>第 ${j.i+1} 条，共 ${j.seq.length} 条</span>`:''}</div><div class="ticker" data-device="${j.d}">${j.seq.map((c,i)=>{let st=j.results[i]||(i===j.i&&j.active?'run':j.stopped?'stop':'clock');return `<div class="item ${st==='run'?'active':''}"><span class="${st==='run'?'on':st}" title="${status[st]}">${ic(st)}</span><span class="grow">${c.title}</span><small>${j.results[i]?c.duration:''}</small></div>`}).join('')}</div>${fail?`<div class="error"><strong class="fail">× 购物车小计</strong><br>预期 ¥399，实际 ¥0<br>${button('returnToList()','查看用例','link')}</div>`:''}</div></div></div>`}
+function drawRunner(){
+  if(pane==='hidden'){runner.replaceChildren();return}
+  const full=pane==='full', shown=full?jobs:jobs.filter(j=>j.d===focusedDevice);
+  const name=running()||!jobs.length?'实时运行':jobs.some(j=>j.stopped)?'已停止':'运行完成';
+  const mode=full?button("changePane('side')",ic('shrink')+' 返回右栏','mode'):button("changePane('full')",ic('expand')+' 铺满画布','mode');
+  const title=`<div class="runnerHead"><h3 class="grow">${name}</h3>${mode}${button("changePane('hidden')",ic('fail'),'','aria-label="收起运行面板" title="收起运行面板，不停止测试"')}</div>`;
+  const tools=jobs.length?`<div class="runnerTools"><span class="grow" id="total">${totalText()} 次执行${failCount()?`<b class="fail">× ${failCount()} 失败</b>`:''}</span>${running()?button('follow=!follow;updateLive()',follow?'暂停跟随':'跟随进度','flat','id="follow"')+button('stop()',ic('stop')+' 停止','stop'):(failCount()?button('startRun(true)','仅重跑失败','soft'):'')+button('openCases()','选择用例','soft')+button('chooseDestination()','选择设备','primary')}</div>`:'';
+  const tabs=full?'':jobs.map(j=>button(`focusDevice(${j.d})`,`<b>${devices[j.d][0]}</b><small>${j.i} / ${j.seq.length}　${j.results.includes('fail')?'<strong class="fail">× 1 失败</strong>':j.active?'执行中':j.stopped?'已停止':'✓ 通过'}</small>`,j.d===focusedDevice?'on':'',`aria-pressed="${j.d===focusedDevice}" title="${devices[j.d][1]}"`)).join('');
+  const content=jobs.length?`<div class="wall">${shown.map(station).join('')}</div>`:`<div class="blank"><h2>${destinationLabel()}</h2><p class="sub">已选 ${chosen.size} 条用例</p>${button('openCases()',ic('tests')+' 选择用例','soft')+button('startRun()',ic('run')+' 开始运行','primary',chosen.size?'':'disabled')}</div>`;
+  const key=[pane,name,jobs.length,!!failCount(),focusedDevice,chosen.size].join('/');
+  if(!$('#runnerBody')||runner.dataset.state!==key){
+    runner.dataset.state=key;runner.innerHTML=title+tools+`<div class="machineTabs">${tabs}</div><div id="runnerBody">${content}</div>`;
+    $('#runner .machineTabs .on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  }else{
+    if($('#total'))$('#total').innerHTML=totalText()+' 次执行'+(failCount()?`<b class="fail">× ${failCount()} 失败</b>`:'');
+    if($('#follow'))$('#follow').textContent=follow?'暂停跟随':'跟随进度';
+    if(!full){const tabsNode=$('.machineTabs'),left=tabsNode.scrollLeft;tabsNode.innerHTML=tabs;tabsNode.scrollLeft=left}
+    const body=$('#runnerBody'),y=body.scrollTop;body.innerHTML=content;body.scrollTop=y;
+  }
+  if(full&&$('.wall'))$('.wall').scrollLeft=wallX;
+  alignFeeds();sizePhones();
+}
+function runnerLabel(){return `${ic('side')} 实时运行${running()?`<small>${totalText()}</small>`:''}${failCount()?`<b class="fail">× ${failCount()}</b>`:''}`}
+let draft=null,multiple=false,cursor=-1;
+function destinationLabel(){return selected.size===1?devices[[...selected][0]][0]:`${selected.size} 台设备`}
+function deviceIcon(i){return ic(/iPad|Tablet/.test(devices[i][0])?'tablet':'phone')}
+function destinationContent(){return deviceIcon([...selected][0])+`<span>${destinationLabel()}</span>`+ic('down')}
+function chooseDestination(){
+  if(pane==='full'||(pane==='side'&&innerWidth<=920)){changePane('hidden');render()}
+  if(draft)return dismissMenu();
+  draft=new Set(selected);multiple=draft.size>1;
+  $('#destination').setAttribute('aria-expanded','true');$('#destMenu').hidden=false;
+  $('#deviceSearch').value='';drawDevices();$('#deviceSearch').focus();
+}
+function dismissMenu(focus=true){
+  draft=null;$('#destMenu').hidden=true;$('#destination').setAttribute('aria-expanded','false');
+  if(focus)$('#destination').focus();
+}
+function applyDevices(){
+  if(!draft.size)return;
+  selected=new Set(draft);recent=[...new Set([...selected,...recent])].slice(0,3);
+  dismissMenu();$('#destination').innerHTML=destinationContent();
+  $('#destination').title=[...selected].map(i=>devices[i][0]).join('、');
+  if(!jobs.length){runner.dataset.state='';drawRunner()}
+}
+function pickDevice(i){
+  if(!multiple){draft=new Set([i]);applyDevices();return}
+  draft.has(i)?draft.delete(i):draft.add(i);drawDevices(i);$('#deviceSearch').focus();
+}
+function drawDevices(preferred){
+  const query=$('#deviceSearch').value.trim().toLowerCase(),list=$('#destList');
+  const groups=['最近使用','真机','iOS 模拟器','Android 模拟器'];
+  const matches=devices.map((_,i)=>i).filter(i=>devices[i].join(' ').toLowerCase().includes(query));
+  list.innerHTML=groups.map((g,n)=>{
+    const ids=n?matches.filter(i=>devices[i][2]===g&&(query||!recent.includes(i))):query?[]:recent;
+    if(!ids.length)return '';
+    return `<div role="group" aria-label="${g}"><div class="groupLabel">${g}</div>`+ids.map(i=>{
+      const [name,os]=devices[i],checked=draft.has(i);
+      return `<button class="deviceRow" id="dev${i}" data-id="${i}" tabindex="-1" role="option" aria-selected="${checked}" onclick="pickDevice(${i})" onpointermove="markDevice(${i})"><span>${checked?ic('ok'):''}</span>${deviceIcon(i)}<span>${name}</span><small>${os}</small></button>`;
+    }).join('')+'</div>';
+  }).join('')||'<div class="noDevice">没有匹配的设备</div>';
+  list.setAttribute('aria-multiselectable',multiple);
+  $('.deviceFoot').innerHTML=multiple?`<span class="grow">已选 ${draft.size} 台</span>${button('dismissMenu()','取消')}${button('applyDevices()','完成','primary',draft.size?'':'disabled')}`:`<small class="grow">${running()?'下次运行时生效':'运行设备'}</small>${button('multiple=true;drawDevices();$(\'#deviceSearch\').focus()','多选设备','link')}`;
+  const row=preferred!==undefined?$('#dev'+preferred):list.querySelector('[aria-selected=true]')||list.querySelector('button');
+  markDevice(row?Number(row.dataset.id):-1,true);
+}
+function markDevice(i,scrollToRow=false){
+  $('#destList .hovered')?.classList.remove('hovered');cursor=i;
+  const row=$('#dev'+i);row?.classList.add('hovered');
+  if(scrollToRow)row?.scrollIntoView({block:'nearest'});
+  if(row)$('#deviceSearch').setAttribute('aria-activedescendant',row.id);
+  else $('#deviceSearch').removeAttribute('aria-activedescendant');
+}
+function navigateDevices(e){
+  if(e.isComposing)return;
+  if(e.key==='Enter'&&cursor>=0){e.preventDefault();pickDevice(cursor);return}
+  if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();const ids=[...document.querySelectorAll('.deviceRow')].map(row=>Number(row.dataset.id));
+  if(ids.length)markDevice(ids[(ids.indexOf(cursor)+(e.key==='ArrowDown'?1:-1)+ids.length)%ids.length],true);
+}
+function render(){
+  const v=$('.viewport');if(v)scroll=[v.scrollLeft,v.scrollTop];
+  const listTop=$('#cases')?.scrollTop||0,{sample,pages,edges}=discovery;
+  draft=null;
+  app.innerHTML=`<div class="canvas">${graph()}</div>
+    <header><div class="brand row"><svg viewBox="0 0 32 32" fill="#3154bd"><path d="M2 6h28l-5 6H9zM8 15h15l-5 6h-4zm6 9h5l-3 5z"/></svg><b>${sample?'Mori 商店':'功能地图'}</b><small>${sample?'探索示例':'探索快照'} · ${pages.length} 个页面 · ${edges.length} 个跳转</small>
+      <input id="snapshotFile" type="file" accept=".json" hidden onchange="loadSnapshot(this.files[0]);this.value=''">
+      <button title="导入探索快照" aria-label="导入探索快照" onclick="$('#snapshotFile').click()">${ic('import')}</button></div>
+    <div class="target">
+      <button class="destination" id="destination" title="${[...selected].map(i=>devices[i][0]).join('、')}" aria-haspopup="dialog" aria-expanded="false" aria-controls="destMenu" onclick="chooseDestination()">${destinationContent()}</button>
+      <div id="destMenu" role="dialog" aria-label="选择运行设备" hidden>
+        <label class="filterBar">${ic('filter')}<input id="deviceSearch" type="search" role="combobox" aria-label="筛选设备" aria-autocomplete="list" aria-expanded="true" aria-controls="destList" placeholder="筛选设备" autocomplete="off" oninput="drawDevices()" onkeydown="navigateDevices(event)"></label>
+        <div role="listbox" aria-label="设备" id="destList"></div><div class="deviceFoot"></div>
+      </div>
+    </div>
+    ${button('showRunner()',runnerLabel(),'','id="liveNav" aria-controls="runner"')}</header>
+    ${casesOpen?listView():detail!==null?popover(detail):''}`;
+  fit();if(casesOpen){$('.casePanel input[type=search]').value=search;refreshList();$('#cases').scrollTop=listTop}
+  syncButtons();
+}
+document.addEventListener('pointerdown',e=>{if(draft&&!e.target.closest('.target'))dismissMenu(false)});
+document.addEventListener('focusin',e=>{if(draft&&!e.target.closest('.target'))dismissMenu(false)});
+app.addEventListener('click',e=>{if((casesOpen||detail!==null)&&!e.target.closest('button,aside,header,.dock'))closePanel()});
+window.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();draft?dismissMenu():escapePanel()}});
+window.onresize=()=>{const v=$('.viewport');if(v)scroll=[v.scrollLeft,v.scrollTop];fit();sizePhones()};render();
+</script></body></html>

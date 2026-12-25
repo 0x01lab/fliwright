@@ -1,3 +1,4 @@
+import { cliVersion } from './version.js';
 import { Command, CommanderError } from 'commander';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -8,7 +9,15 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 export class CliError extends Error {
   constructor(readonly code: string, message: string, readonly exitCode = 3, readonly data?: unknown) { super(message); }
 }
-export interface CommandContext { cwd: string; signal: AbortSignal; requestId: string; session?: string; waitForInterrupt?: (signal: AbortSignal) => Promise<void>; }
+export interface CommandContext {
+  cwd: string;
+  signal: AbortSignal;
+  requestId: string;
+  session?: string;
+  onProgress?: (event: import('./session/ProjectExecution.js').Progress) => void;
+  onOutput?: (text: string) => void;
+  waitForInterrupt?: (signal: AbortSignal) => Promise<void>;
+}
 export interface CommandDefinition {
   path: string;
   description: string;
@@ -49,7 +58,7 @@ export class CommandRegistry {
       common: { cwd: 'Project root', json: 'One versioned result on stdout', input: 'JSON file or stdin; duplicate fields are rejected', deadline: 'Milliseconds; cancellation waits for owned work to settle', session: 'Explicit CLI connection session' } };
   }
   program(onExecute: (definition: CommandDefinition, input: any, options: Record<string, unknown>) => Promise<void>): Command {
-    const root = new Command().name('fliwright').description('Flutter automation for terminals, coding agents and CI').version('0.1.1');
+    const root = new Command().name('fliwright').description('Flutter automation for terminals, coding agents and CI').version(cliVersion);
     const groups = new Map<string, Command>([['', root]]);
     for (const definition of this.definitions.values()) {
       const parts = definition.path.split('.');
@@ -58,7 +67,7 @@ export class CommandRegistry {
       for (const part of parts.slice(0, -1)) {
         groupPath = groupPath ? `${groupPath}.${part}` : part;
         let group = groups.get(groupPath);
-        if (!group) { group = parent.command(part); groups.set(groupPath, group); }
+        if (!group) { group = parent.command(part).exitOverride(); groups.set(groupPath, group); }
         parent = group;
       }
       const command = parent.command(parts.at(-1)!).description(definition.description);
@@ -130,6 +139,7 @@ async function readStdin(): Promise<string> {
 }
 export function classifyError(error: unknown): CliError {
   if (error instanceof CliError) return error;
+  if (error instanceof Error && error.name === 'DebuggerPausedError') return new CliError('APP_DEBUGGER_PAUSED', error.message, 3);
   if (error instanceof Error && error.name === 'RunFinalizationError' && 'runnerResult' in error && 'runId' in error && 'outputDir' in error) {
     return new CliError('ARTIFACT_FINALIZATION_FAILED', error.message, 3, { runnerResult: error.runnerResult, runId: error.runId, outputDir: error.outputDir });
   }

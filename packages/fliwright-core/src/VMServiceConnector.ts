@@ -3,6 +3,7 @@ import { Protocol } from './Protocol.js';
 import type { VMServiceEvent, ProtocolMessage } from './types.js';
 
 type EventCallback = (event: VMServiceEvent) => void;
+const viewportCaptureTimeoutMs = 15_000;
 
 /** Global debug logger — set by the host application (e.g. VS Code extension). */
 let _debugLog: ((message: string) => void) | undefined;
@@ -26,6 +27,14 @@ export class VMServiceConnector {
   private diagnosticEvents: VMServiceEvent[] = [];
   private diagnosticLimit = 100;
   private mainIsolateId: string | null = null;
+  private vmOperatingSystem?: string;
+
+  get connected(): boolean { return this.ws !== null; }
+
+  /** OS reported by getVM during isolate discovery for this connection. */
+  get operatingSystem(): string | undefined {
+    return this.mainIsolateId ? this.vmOperatingSystem : undefined;
+  }
 
   constructor(protocol?: Protocol) {
     this.protocol = protocol ?? new Protocol();
@@ -37,6 +46,7 @@ export class VMServiceConnector {
         this.rejectAllPending(new Error('VM Service connection replaced'));
         this.ws.close();
       }
+      this.mainIsolateId = null;
       const socket = new WebSocket(url);
       this.ws = socket;
       socket.on('open', () => resolve());
@@ -103,15 +113,62 @@ export class VMServiceConnector {
   private sendProtocolRequest(method: string, params?: Record<string, unknown>): Promise<unknown> {
     if (!this.ws) throw new Error('Not connected. Call connect() first.');
     const msg = this.protocol.createRequest(method, params);
-    const promise = new Promise<unknown>((resolve, reject) => { this.pendingRequests.set(msg.id, { resolve, reject }); });
+    const response = new Promise<unknown>((resolve, reject) => { this.pendingRequests.set(msg.id, { resolve, reject }); });
     this.ws.send(JSON.stringify(msg));
-    return promise;
+    if (typeof params?.isolateId === 'string' &&
+        ['ext.fliwright.resetRouteStack', 'ext.fliwright.settle', 'ext.fliwright.handshake'].includes(method)) {
+      return response.finally(this.watchDebuggerPause(msg.id, params.isolateId));
+    }
+    if (method !== 'ext.fliwright.screenshot' || params?.fullPage === 'true') return response;
+
+    // The raster thread can stall while the VM is still responsive. Expire this
+    // read before the session owner has to abort the entire driver.
+    const settle = params?.waitForAnimations === 'true' ? Number(params.settleTimeout ?? 500) : 0;
+    const timeout = viewportCaptureTimeoutMs + (Number.isFinite(settle) && settle > 0 ? settle : 0);
+    const timer = setTimeout(() => {
+      const pending = this.pendingRequests.get(msg.id);
+      this.pendingRequests.delete(msg.id);
+      pending?.reject(new DOMException('Flutter did not return a screenshot frame in time.', 'TimeoutError'));
+    }, timeout);
+    return response.finally(() => clearTimeout(timer));
+  }
+
+  // VM queries still work while the debugger has suspended the Dart code
+  // serving extension RPCs. Keep the socket open and never resume or replay.
+  private watchDebuggerPause(requestId: string, isolateId: string): () => void {
+    let probeId: string | undefined;
+    const timer = setInterval(() => {
+      if (probeId || !this.ws || !this.pendingRequests.has(requestId)) return;
+      const probe = this.protocol.createRequest('getIsolate', { isolateId });
+      probeId = probe.id;
+      this.pendingRequests.set(probe.id, {
+        resolve: value => {
+          probeId = undefined;
+          const kind = (value as { pauseEvent?: { kind?: string } } | null)?.pauseEvent?.kind;
+          if (!kind?.startsWith('Pause')) return;
+          const request = this.pendingRequests.get(requestId);
+          this.pendingRequests.delete(requestId);
+          const error = new Error(`Dart debugger paused (${kind}). Continue in the debugger before retrying.`);
+          error.name = 'DebuggerPausedError';
+          request?.reject(error);
+        },
+        reject: () => clearInterval(timer),
+      });
+      try { this.ws.send(JSON.stringify(probe)); }
+      catch { this.pendingRequests.delete(probe.id); clearInterval(timer); }
+    }, 1000);
+    timer.unref();
+    return () => {
+      clearInterval(timer);
+      if (probeId) this.pendingRequests.delete(probeId);
+    };
   }
 
   private async getMainIsolateId(): Promise<string> {
     if (this.mainIsolateId) return this.mainIsolateId;
 
     const vm = await this.sendProtocolRequest('getVM') as {
+      operatingSystem?: string;
       isolates?: Array<{ id?: string; isSystemIsolate?: boolean }>;
     };
     const isolate = (vm.isolates ?? []).find((entry) => entry.id && !entry.isSystemIsolate)
@@ -119,6 +176,7 @@ export class VMServiceConnector {
     if (!isolate?.id) {
       throw new Error('No runnable Dart isolate found in VM Service response.');
     }
+    this.vmOperatingSystem = vm.operatingSystem?.toLowerCase();
     this.mainIsolateId = isolate.id;
     return this.mainIsolateId;
   }

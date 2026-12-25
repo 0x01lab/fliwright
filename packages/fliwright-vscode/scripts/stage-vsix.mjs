@@ -8,7 +8,7 @@ const stage = path.join(root, '.vsix-stage');
 await fs.rm(stage, { recursive: true, force: true });
 await fs.mkdir(stage, { recursive: true });
 
-for (const entry of ['dist', 'media', 'README.md', 'CHANGELOG.md', 'LICENSE.md']) {
+for (const entry of ['dist/extension.js', 'dist/webview', 'dist/support', 'media', 'README.md', 'CHANGELOG.md', 'LICENSE.md']) {
   await fs.cp(path.join(root, entry), path.join(stage, entry), { recursive: true });
 }
 

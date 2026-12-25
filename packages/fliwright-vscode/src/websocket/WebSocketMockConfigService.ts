@@ -1,7 +1,8 @@
+import { writeResource, resourceFiles } from '../session/Resources.js';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { getWorkspaceRoot } from '../config.js';
-import { jsonErrorMessage, readJson, writeJson } from '../json.js';
+import { jsonErrorMessage, readJson } from '../json.js';
 import type {
   InvalidFileEntry,
   WebSocketMockDiscoveryResult,
@@ -19,7 +20,7 @@ export class WebSocketMockConfigService {
     const root = vscode.Uri.joinPath(workspaceRoot, MOCK_DIRECTORY);
     const invalid: InvalidFileEntry[] = [];
     const profiles: WebSocketMockProfileEntry[] = [];
-    const files = await vscode.workspace.findFiles(new vscode.RelativePattern(workspaceRoot, `${MOCK_DIRECTORY}/*.json`));
+    const files = await resourceFiles(workspaceRoot,'ws');
 
     for (const uri of files) {
       try {
@@ -43,9 +44,8 @@ export class WebSocketMockConfigService {
 
   async createTemplate(workspaceRoot: vscode.Uri, fileName = 'example-websocket.json'): Promise<vscode.Uri> {
     const root = vscode.Uri.joinPath(workspaceRoot, MOCK_DIRECTORY);
-    await vscode.workspace.fs.createDirectory(root);
     const uri = vscode.Uri.joinPath(root, ensureJsonFileName(fileName));
-    await writeJson(uri, {
+    await writeResource(workspaceRoot, uri, {
       version: 1,
       name: 'Example WebSocket profile',
       description: 'Mock selected subscriptions while the real connection remains active.',
@@ -107,9 +107,8 @@ export class WebSocketMockConfigService {
     profile: WebSocketMockProfileFile,
   ): Promise<vscode.Uri> {
     const root = vscode.Uri.joinPath(workspaceRoot, MOCK_DIRECTORY);
-    await vscode.workspace.fs.createDirectory(root);
     const uri = vscode.Uri.joinPath(root, ensureJsonFileName(fileName));
-    await writeJson(uri, profile);
+    await writeResource(workspaceRoot, uri, profile);
     return uri;
   }
 

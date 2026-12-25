@@ -12,8 +12,8 @@
 
 ## 验收与交接
 
-P4 在共享 Runtime 完成 LM07，CLI 先验证选择、预览、批准、过期拒绝、跨进程串行写入与中断恢复。对照原有编辑和暂存区，确认只有批准的文件发生预期变化。P6 把同一流程交给 07 验收 LM10。
+P4 在共享 Runtime 完成 LM07。2026-12-14 [P6 验收](../../superpowers/plans/2026-12-13-studio-interaction-discovery-engine-todos.md#p6--studio-任务控制独立集成)已通过 B03、PF05、LM10。项目窗口按需启动打包的 Host，初始只读。`projects/runtime.ts` 在进程内转接 Core 地图与 CLI 会话能力。B04 已有周期刷新和批准前检查，继续跟踪文件监听与展示缓存清理。
 
 Swift 和 TypeScript 用同一事件样例覆盖乱序、重复、快照恢复和过期运行 ID。将任务通道与工件读取交给 05–09。核验 IPC 中没有实时画面，任务恢复不会重复执行未确认动作。内置 Node 打包结果回交 01。
 
-与 08 对接 PF04 的无头会话。ID20 通过后执行 PF05：CLI 和 Studio 交替发起、连接和控制同一任务，确保只有一个执行者、一个设备租约和一份有序事件记录。Host 仅转接请求，不复制调度逻辑或为每次操作启动 CLI。
+与 08 复用 PF04 的无头会话。[原生联调](../../../studio/macos/Tests/ProjectRuntimeTests.swift)覆盖 CLI 和 Studio 交替发起、连接和控制同一任务。关闭 Host 保留 worker 及其租约，重连后读取快照，取消后释放租约。Host 不为每步启动 CLI。

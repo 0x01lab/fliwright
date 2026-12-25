@@ -4,7 +4,7 @@ import { ListChecks } from 'lucide-react';
 import type { TestCaseList, TestCaseListEntry } from './api-contracts.js';
 import { CaseDeckSkeleton, CaseLane, CaseTicketContent, caseTitle, matchesCase } from './CaseDeck.js';
 import { useResource } from './query.js';
-import { StatusBadge } from './Projects.js';
+import { StatusBadge } from './StatusBadge.js';
 import { Button } from './components/ui/button.js';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from './components/ui/empty.js';
 

@@ -15,7 +15,7 @@ Use when exploring what to click or fill, rather than checking an exact selector
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - roles is a comma-separated string, for example button,textbox. includeDiagnostics defaults to false.
 - intent is diagnostic annotation only: the current implementation does not rank or filter candidates by natural-language intent. It does not execute that intent.

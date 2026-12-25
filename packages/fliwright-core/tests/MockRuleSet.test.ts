@@ -185,6 +185,23 @@ describe('explicit shared and Item mock rule sets', () => {
     expect(bridge.send.mock.invocationCallOrder.at(-1)).toBeLessThan(app.invoke.mock.invocationCallOrder[0]);
   });
 
+  it('applies a user baseline with a test-specific replacement from its mock source exactly once', async () => {
+    const bridge = flutterBridge();
+    const mock = new MockManager(bridge.send);
+    const resolver = new ScenarioResolver({
+      shared: { name: 'shared', layers: [{ kind: 'mocks', ...config }] },
+      outage: { name: 'outage', layers: [{ kind: 'mocks', sources: [], rules: [
+        { source: 'shared', endpoint: '/user', method: 'GET', rule: 'error', replace: true },
+      ] }] },
+    }, { alice: { name: 'Alice', scenarios: ['shared'] } });
+    const coordinator = new ScenarioCoordinator({ mock });
+    await coordinator.apply(resolver.resolveUser('alice', 'outage'), { mode: 'attach' });
+    expect(bridge.routes.get('GET /user')).toMatchObject({ response: { status: 500 } });
+    await coordinator.apply(resolver.resolveUser('alice'), { mode: 'attach' });
+    expect(bridge.routes.get('GET /user')).toMatchObject({ response: { status: 200 } });
+    expect(bridge.send.mock.calls.filter(([method]) => method.endsWith('.clearRoutes'))).toHaveLength(2);
+  });
+
   it('rejects ambiguous directory/source composition and conflicting network policy', () => {
     for (const layer of [
       { kind: 'mocks' as const, directory: '.fliwright/mocks' },

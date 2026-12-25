@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import {
   AiRuntime,
-  FLIWRIGHT_FLOWS_DIR,
+  resolveFliwrightPath,
   buildFlowAgentSpec,
   buildFlowReviewBundle,
   buildFlowReviewReport,
@@ -116,7 +116,7 @@ export interface FlowReviewReportOptions extends FlowReviewPlanOptions {
 
 export async function flowListCommand(options: FlowCommandOptions = {}): Promise<{ flows: FlowListItem[] }> {
   const cwd = options.cwd ?? process.cwd();
-  const flowsDir = join(cwd, FLIWRIGHT_FLOWS_DIR);
+  const flowsDir = resolveFliwrightPath((await resolveProjectConfig(cwd)).paths.flows,cwd);
   let entries: string[];
   try {
     entries = await readdir(flowsDir);

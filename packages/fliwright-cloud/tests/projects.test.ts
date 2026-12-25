@@ -16,6 +16,15 @@ let root: Root;
 let container: HTMLDivElement;
 let submitted: Record<string, unknown> | undefined;
 const casePanel = 'section[aria-label="用例详情"]';
+const latestToast = () => document.querySelector('[aria-label^="操作通知"] [data-sonner-toast]');
+
+// Sonner renders notifications in a later task, after the form submission resolves.
+async function expectToast(message: string) {
+  await act(async () => {
+    await vi.waitFor(() => expect(latestToast()?.textContent).toBe(message));
+  });
+  return latestToast();
+}
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -64,7 +73,7 @@ it('creates a project from a URL with inferred name and collapsed optional defau
     expect(submitted).not.toHaveProperty(field);
   }
   expect(document.body.querySelector('[role=dialog] form')).toBeNull();
-  expect(document.querySelector('[aria-label^="操作通知"] [data-sonner-toast]')?.textContent).toContain('项目配置已保存。');
+  await expectToast('项目配置已保存。');
 });
 
 it('keeps typed line breaks in Flutter parameters and sends one argument per line', async () => {
@@ -255,6 +264,8 @@ async function showProject(role = 'admin') {
     return { ok: true, json: async () => {
       if (path === '/api/me') return { role };
       if (path === '/api/projects') return [project];
+      if (path === '/api/projects/app/test-plans') return [{ id: 'orders', name: '订单回归', branch: 'develop' }];
+      if (path === '/api/projects/app/deletion-impact') return { plans: 0, cycles: 0, reports: 0, requests: 1 };
       if (path === '/api/workers') return [];
       if (path === '/api/projects/app/workers') return [{ id: 'mac', health: 'healthy', paused: false, bound: workerBound }];
       if (String(path).endsWith('/status')) return { ready: true, blockers: [], latestScan: null };
@@ -275,7 +286,7 @@ async function showProject(role = 'admin') {
 
 it('edits project configuration in the split workspace and returns focus when closed', async () => {
   await showProject();
-  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await openProjectSettings();
   const trigger = [...document.querySelectorAll('button')].find(button => button.textContent === '编辑配置')!;
   const panel = 'section[aria-label="编辑项目"]';
   expect(document.querySelector('[aria-label="调整左右栏宽度"]')).toBeNull();
@@ -297,11 +308,11 @@ it('edits project configuration in the split workspace and returns focus when cl
 
 it('selects and saves Workers from project settings', async () => {
   await showProject();
-  await act(async () => document.body.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await openProjectSettings();
   const tabs = document.querySelector('[role="tablist"][aria-label="项目设置分区"]');
   expect(tabs?.getAttribute('aria-orientation')).toBe('vertical');
   expect([...tabs!.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
-    '仓库与运行配置', '绑定 Worker', '安全文件', 'Push 自动运行', '项目就绪检查', '删除项目',
+    '仓库与运行配置', '绑定 Worker', '安全文件', '发版报告', 'MR 合并自动运行', '项目就绪检查', '归档与删除',
   ]);
   expect(tabs!.querySelector('[aria-selected="true"]')?.textContent).toBe('仓库与运行配置');
   await clickText('编辑配置');
@@ -349,20 +360,20 @@ it('updates cases from a selected branch and starts a scan for an explicit SHA f
   expect(fetch).toHaveBeenCalledWith('/api/projects/app/scans', expect.objectContaining({ method: 'POST' }));
   expect(submitted).toEqual({ branch: 'releases/v1.6.0' });
   expect(document.body.querySelector('.project-page-heading h1')?.textContent).toContain('扫描记录');
-  const toast = document.querySelector('[aria-label^="操作通知"] [data-sonner-toast]');
-  expect(toast?.textContent).toBe('仓库扫描已排队。');
+  const toast = await expectToast('仓库扫描已排队。');
   expect(document.querySelector('main')?.textContent).not.toContain('仓库扫描已排队。');
   expect(toast?.closest('[data-sonner-toaster]')?.matches('[data-x-position="right"][data-y-position="bottom"]')).toBe(true);
   expect(toast?.querySelector('button')).toBeNull();
-  const scanTable = document.body.querySelector('.project-workbody table');
+  const scanHistory = document.body.querySelector('section[aria-label="扫描记录"]')!;
+  const scanTable = scanHistory.querySelector('table')!;
   expect(scanTable?.textContent).toContain('扫描服务未连接');
   expect(scanTable?.textContent).toContain('scan-host');
   expect(scanTable?.textContent).toContain('build-host');
   await selectOption('筛选扫描状态', 'failed');
-  expect(document.body.querySelector('.project-workbody table')?.textContent).toContain('失败');
-  expect(document.body.querySelector('.project-workbody table')?.textContent).not.toContain('运行中');
-  expect(document.body.querySelector('.project-workbody details')?.textContent).toContain('Dependency installation failed');
-  await clickText('新建扫描', document.body.querySelector('.project-workbody')!);
+  expect(scanHistory.querySelector('table')?.textContent).toContain('失败');
+  expect(scanHistory.querySelector('table')?.textContent).not.toContain('运行中');
+  expect(scanHistory.querySelector('details')?.textContent).toContain('Dependency installation failed');
+  await clickText('新建扫描', scanHistory);
   await act(async () => document.body.querySelector<HTMLInputElement>('input[value="commit"]')!.click());
   await fill('完整 Commit SHA', 'short');
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')!.disabled).toBe(true);
@@ -380,11 +391,16 @@ it('preserves dialog input and reports a failed request inside the dialog', asyn
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')?.disabled).toBe(false);
 });
 
+async function openProjectSettings() {
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="更多"]')!.click());
+  await act(async () => document.querySelector<HTMLAnchorElement>('.workspace-more-menu a[href*=settings]')!.click());
+}
+
 it('requires name confirmation before deleting and makes settings read-only for members', async () => {
   await showProject();
-  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await openProjectSettings();
   expect(document.body.querySelector('[aria-label="项目状态"]')).toBeNull();
-  await selectSettingsTab('删除项目');
+  await selectSettingsTab('归档与删除');
   await clickText('删除项目', document.querySelector('[role="tabpanel"]:not([hidden])')!);
   expect(document.body.querySelector<HTMLButtonElement>('[role=dialog] button[type="submit"]')?.disabled).toBe(true);
   await fill('确认项目名称', 'App');
@@ -396,31 +412,35 @@ it('requires name confirmation before deleting and makes settings read-only for 
   expect(document.body.querySelector('button[aria-label="创建项目"]')).toBeNull();
   expect(document.body.querySelector('[aria-label="已扫描版本"]')).not.toBeNull();
   expect(document.body.querySelector('.project-page-heading')?.textContent).not.toContain('更新测试用例');
-  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
+  await openProjectSettings();
   expect(document.body.textContent).toContain('仓库与运行配置');
   expect(document.body.textContent).not.toContain('编辑配置');
   expect(document.body.textContent).not.toContain('删除项目');
 });
 
-it('configures automatic direct runs without selecting a named scenario', async () => {
+it('binds MR auto-run to a matching test plan and target branch', async () => {
   await showProject();
-  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
-  await selectSettingsTab('Push 自动运行');
+  await openProjectSettings();
+  await selectSettingsTab('MR 合并自动运行');
   await clickText('配置自动运行');
-  const choice = [...document.body.querySelectorAll('label')].find(label => label.textContent?.includes('smoke / 直接运行（无场景）'))!;
-  expect(choice).toBeDefined();
-  await act(async () => choice.querySelector<HTMLButtonElement>('[role=checkbox]')!.click());
+  expect(document.body.textContent).toContain('Merge request events');
+  const panel = document.querySelector('section[aria-label="配置自动运行"]')!;
+  await act(async () => panel.querySelector<HTMLButtonElement>('[role=checkbox]')!.click());
+  const select = panel.querySelector<HTMLSelectElement>('select[aria-label="测试计划"]')!;
+  expect(select.querySelector<HTMLOptionElement>('[value="orders"]')!.disabled).toBe(true);
+  await fill('目标分支', 'develop');
+  await act(async () => { select.value = 'orders'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   await clickText('保存策略');
   const call = vi.mocked(fetch).mock.calls.find(([url, options]) => String(url).endsWith('/auto-run') && options?.method === 'PUT')!;
-  expect(JSON.parse(String(call[1]?.body)).selections).toEqual([{ suite: 'smoke' }]);
-  expect(document.querySelector('[aria-label^="操作通知"] [data-sonner-toast]')?.textContent).toBe('自动运行策略已保存。');
+  expect(JSON.parse(String(call[1]?.body))).toEqual({ enabled: true, branch: 'develop', planId: 'orders' });
+  await expectToast('自动运行策略已保存。');
   expect(document.querySelector('section[aria-label="配置自动运行"]')).not.toBeNull();
 });
 
 it('keeps the one-time webhook token visible across project refreshes', async () => {
   await showProject();
-  await act(async () => document.querySelector<HTMLAnchorElement>('.project-sections a[href*=settings]')!.click());
-  await selectSettingsTab('Push 自动运行');
+  await openProjectSettings();
+  await selectSettingsTab('MR 合并自动运行');
   await clickText('配置自动运行');
   await clickText('生成 / 轮换 Secret Token');
   expect(document.body.querySelector<HTMLInputElement>('[aria-label="一次性 Webhook Secret Token"]')?.value).toBe('one-time-test-token');

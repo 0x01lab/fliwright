@@ -1,3 +1,4 @@
+import { resourceFiles } from '../session/Resources.js';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { loadWorkspaceConfig } from '../config.js';
@@ -15,8 +16,9 @@ export class ScriptDiscoveryService {
     const seen = new Set<string>();
     const entries: ScriptFileEntry[] = [];
 
+    const files = await resourceFiles(workspaceRoot, 'script', globs);
     for (const glob of globs) {
-      const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(workspaceRoot, glob));
+      const uris = files.filter(file=>path.matchesGlob(path.relative(workspaceRoot.fsPath,file.fsPath),glob));
       for (const uri of uris) {
         if (seen.has(uri.fsPath)) continue;
         seen.add(uri.fsPath);

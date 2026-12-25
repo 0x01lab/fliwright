@@ -10,14 +10,12 @@ const test = createFliwrightTest(defineConfig({
   },
 }));
 
-test('user can sign in', async ({ page, logger }) => {
-  logger.info('Fill login credentials');
-  await page.getByKey('emailField').fill('alice@example.com');
-  await page.getByKey('passwordField').fill('correct-horse-battery-staple');
-
-  logger.info('Submit login form');
-  await page.getBySemantics({ label: 'Sign in', role: 'button' }).click();
-
-  await expect(page.getByText('Welcome, Alice')).toBeVisible();
-  logger.success('User signed in');
+test('user can sign in', async ({ page, flow }) => {
+  await flow.step('Sign in and check that the welcome message appears', async () => {
+    await page.getByKey('emailField').fill('alice@example.com');
+    await page.getByKey('passwordField').fill('correct-horse-battery-staple');
+    await page.dismissKeyboard();
+    await page.getBySemantics({ label: 'Sign in', role: 'button' }).click();
+    await expect(page.getByText('Welcome, Alice')).toBeVisible();
+  });
 });

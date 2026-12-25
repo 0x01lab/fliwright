@@ -71,7 +71,7 @@ export async function verifyTaskNativeBinding(task: RunnerTestCase, driver: { se
     const pid = vm && typeof vm === 'object' && 'pid' in vm ? vm.pid : undefined;
     await state.owner.verifyAppProcess(pid, { signal });
     if (expected) {
-      const node = attempt.recorder.startNode('step', 'Android app readback');
+      const node = attempt.recorder.startNode('step', 'Android app readback', { metadata: { lifecycle: 'readback' } });
       try {
         if (!state.runtime || state.attemptId !== attemptId || !state.owner.inspectAppState || pid !== expected.pid) {
           throw new NativeError('device_mismatch', 'Android app readback requires independent current process and native observation.');

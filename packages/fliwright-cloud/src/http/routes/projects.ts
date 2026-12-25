@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  autoRunInputSchema,
   catalogScanInputSchema,
   CloudError,
   idSchema,
@@ -18,6 +19,17 @@ import { param, query } from '../request.js';
 export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
   const { store, secureFiles } = ctx;
 
+  app.get('/api/projects/:id/release-pages', req => {
+    ctx.admin(req);
+    const project = store.project(param(req, 'id'));
+    const target = ctx.plans.releases.binding(project.id);
+    if (!target) return { configured: false };
+    return { pages: target.pages, repository: target.repository, configured: (process.env[target.tokenEnv]?.length ?? 0) >= 16 };
+  });
+  app.post('/api/projects/:id/release-pages/check', req => {
+    ctx.admin(req);
+    return ctx.plans.releases.check(store.project(param(req, 'id')).id);
+  });
   app.get('/api/projects', (req) => {
     ctx.team(req);
     return store.projects().map(safeProject);
@@ -38,7 +50,7 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
     const project = projectSchema.parse({
       ...input, id: `project-${randomBytes(12).toString('hex')}`, repository: details.repository,
       name: input.name ?? details.name,
-      autoRun: { enabled: false, branch: input.defaultBranch, selections: [], revision: 1 },
+      autoRun: { enabled: false, branch: input.defaultBranch, revision: 1 },
     });
     const created = store.createProject(project);
     store.event(null, 'project-created', { projectId: created.id, actor: who.name });
@@ -57,6 +69,15 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
     const updated = store.updateProject(id, { ...input, repositoryCredentialRef: credentialRef, autoRun: current.autoRun, webhookSecretDigest: current.webhookSecretDigest, webhookStatus: current.webhookStatus });
     store.event(null, 'project-updated', { projectId: id, revision: updated.configRevision, actor: who.name });
     return safeProject(updated);
+  });
+  app.get('/api/projects/:id/deletion-impact', req => {
+    ctx.admin(req);
+    return store.projectDeletionImpact(param(req, 'id'));
+  });
+  app.put('/api/projects/:id/archive', req => {
+    const who = ctx.admin(req);
+    const { archived } = z.object({ archived: z.boolean() }).strict().parse(req.body);
+    return safeProject(store.setProjectArchived(param(req, 'id'), archived, who.name));
   });
   app.delete('/api/projects/:id', (req) => {
     const who = ctx.admin(req), id = param(req, 'id');
@@ -90,10 +111,17 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
     const input = z.object({ workerIds: ids, expectedWorkerIds: ids }).strict().parse(req.body);
     return store.setProjectWorkers(param(req, 'id'), input.workerIds, input.expectedWorkerIds, who.name);
   });
+  app.get('/api/scan-activity', (req) => {
+    ctx.team(req);
+    const since = z.coerce.number().int().nonnegative().optional().parse(query(req).since);
+    return store.scanActivity(ctx.channel.connectedCatalogWorkers(), since);
+  });
   app.post('/api/projects/:id/scans', (req) => {
-    const who = ctx.operator(req), id = param(req, 'id');
+    const who = ctx.team(req), id = param(req, 'id');
+    if (who.kind !== 'ci') ctx.operator(req);
     const { branch, commit } = catalogScanInputSchema.parse(req.body ?? {});
-    const scan = store.createCatalogScan(id, commit, undefined, branch);
+    if (who.kind === 'ci' && !commit) throw new CloudError(403, 'CI scans require a pinned commit');
+    const scan = who.kind === 'ci' && commit ? store.prepareCiScan(id, commit) : store.createCatalogScan(id, commit, undefined, branch);
     store.event(null, 'catalog-scan-requested', { projectId: id, scanId: scan.scanId, actor: who.name });
     return scan;
   });
@@ -135,10 +163,14 @@ export function registerProjectRoutes(app: FastifyInstance, ctx: RouteContext) {
   });
   app.put('/api/projects/:id/auto-run', (req) => {
     const who = ctx.admin(req), id = param(req, 'id'), current = store.project(id);
-    const autoRun = z.object({ enabled: z.boolean(), branch: z.string().trim().min(1).max(200), selections: z.array(z.object({ suite: z.string().min(1).max(100), scenario: z.string().min(1).max(100) }).strict()).max(100) }).strict().parse(req.body);
+    const autoRun = autoRunInputSchema.parse(req.body);
+    if (autoRun.enabled) {
+      if (!autoRun.planId) throw new CloudError(400, '请选择测试计划');
+      ctx.plans.mergePlan(id, autoRun.planId, autoRun.branch);
+    }
     const updated = store.updateProject(id, { ...current, autoRun: { ...autoRun, revision: current.autoRun.revision } });
     store.event(null, 'project-auto-run-updated', { projectId: id, revision: updated.autoRun.revision, actor: who.name });
-    return { enabled: updated.autoRun.enabled, branch: updated.autoRun.branch, selections: updated.autoRun.selections, revision: updated.autoRun.revision };
+    return updated.autoRun;
   });
   app.post('/api/projects/:id/scans/:scanId/cancel', (req) => {
     ctx.operator(req);

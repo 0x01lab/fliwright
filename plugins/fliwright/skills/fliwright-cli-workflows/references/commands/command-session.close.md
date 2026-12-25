@@ -7,18 +7,18 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright session close
 
-Cancel active work, release owned runtime connections and shut down the worker.
+Release a project session and its owned resources.
 
 ## When to use
 
-Use when exploration or the TDD loop is finished.
+Close a session you created once no other client needs it.
 
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
-- No persistent session required. See usage for finite/session variants.
-- Requires --session. keepAppAlive retains a managed app when requested; otherwise owned app resources are stopped.
-- Operation records remain local evidence. Closing a session does not delete canonical test run artifacts.
+- An explicit connection session is required (--session or FLIWRIGHT_SESSION).
+- Closing affects all clients using this session. Inspect session status first. Active recording, exploration or another controller can block closure with RESOURCE_BUSY.
+- Use keepAppAlive to retain a managed app. The shared server and canonical run artifacts remain available.
 
 ## Input
 
@@ -32,7 +32,7 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
 
-### Close the worker and owned app
+### Close an owned session
 
 ```sh
 fliwright session close --session "$SESSION_ID" --json
@@ -50,7 +50,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| closed | true once host cleanup has completed. |
+| closed | true once session cleanup completes. |
 
 ## Effects and failure handling
 
@@ -77,6 +77,7 @@ Refresh the installed contract with `fliwright schema session.close --json`. Tha
 
 ## Related commands
 
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
-- [session open](./command-session.open.md) — Create a reusable local worker connected to an attached or managed Flutter app.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
+- [session open](./command-session.open.md) — Reuse a project session or connect a Flutter app.
+- [server status](./command-server.status.md) — Probe the shared local server.
 - [Command index](./index.md)

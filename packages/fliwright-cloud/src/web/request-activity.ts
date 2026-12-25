@@ -42,12 +42,14 @@ const finalStates: Record<string, string> = {
   completed: '任务已结束', cancelled: '任务已取消', infrastructure_failed: '执行异常',
 };
 
-export function eventsForAttempt(events: RequestEvent[], attempts: ExecutionAttempt[], attempt: ExecutionAttempt | undefined) {
-  if (!attempt || attempts.length < 2) return events;
-  const index = attempts.indexOf(attempt);
+export function eventsForAttempt(events: RequestEvent[], attempts: ExecutionAttempt[], attemptId?: string) {
+  if (!attemptId) return events;
+  const index = attempts.findIndex(item => item.attemptId === attemptId);
+  const attempt = attempts[index];
   const next = attempts[index + 1];
   return events.filter(({ data, at }) => {
-    if (data.attemptId) return data.attemptId === attempt.attemptId;
+    if (data.attemptId) return data.attemptId === attemptId;
+    if (!attempt) return attempts.length === 0;
     return (index === 0 || at >= (attempt.assignedAt ?? 0)) && at < (next?.assignedAt ?? Infinity);
   });
 }

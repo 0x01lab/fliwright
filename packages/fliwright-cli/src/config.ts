@@ -2,9 +2,21 @@ import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { createJiti } from 'jiti';
 import { mergeFliwrightConfig, readFliwrightEnvironment, resolveFliwrightProjectRoot, resolveFliwrightRunsRoot, resolveFliwrightCacheRoot, resolveFliwrightPath } from '@fliwright/core';
-import type { FliwrightPathsConfig, FliwrightProjectConfig, FliwrightRecordingConfig, ResolvedFliwrightConfig, ScenarioExecutionMode, TestScenario, NativeConfig, SupportSettingsDefinition } from '@fliwright/core';
+import type { FliwrightDriver, FliwrightLogger, MockRuntime, Page } from '@fliwright/core';
+import type { FliwrightPathsConfig, FliwrightProjectConfig, FliwrightRecordingConfig, ResolvedFliwrightConfig, ScenarioExecutionMode, TestScenario, VirtualUser, NativeConfig, SupportSettingsDefinition } from '@fliwright/core';
+
+/** The active app is borrowed for the duration of the hook. */
+export interface GoHomeContext {
+  driver: FliwrightDriver;
+  page: Page;
+  mock: MockRuntime;
+  logger: FliwrightLogger;
+  signal: AbortSignal;
+}
 
 export interface FliwrightCliConfig {
+  /** Project-relative module exporting goHome(context: GoHomeContext). */
+  lifecycle?: { goHome?: string };
   native?: NativeConfig;
   supportSettings?: readonly SupportSettingsDefinition[];
   suites?: Record<string, string>;
@@ -20,6 +32,7 @@ export interface FliwrightCliConfig {
   recording?: Partial<FliwrightRecordingConfig>;
   paths?: Partial<FliwrightPathsConfig>;
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
 }

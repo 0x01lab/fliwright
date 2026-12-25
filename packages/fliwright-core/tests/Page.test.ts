@@ -187,6 +187,18 @@ describe('Page', () => {
     });
   });
 
+  it('pairs tab selection with the captured viewport', async () => {
+    const navigation = { index: 2, count: 4 };
+    const send = vi.fn().mockResolvedValue({ success: true, screenshot: 'cG5n', navigation });
+    const observed = vi.fn();
+    const dimensions = vi.fn();
+    send.mockResolvedValue({ success: true, screenshot: 'cG5n', navigation, width: 440, height: 956, pixelRatio: 1 });
+    await new Page(send).screenshot({ onNavigation: observed, onCapture: dimensions });
+    expect(dimensions).toHaveBeenCalledWith(expect.objectContaining({ viewportWidth: 440, viewportHeight: 956, captureScale: 1 }));
+    expect(observed).toHaveBeenCalledWith(navigation);
+    expect(send).toHaveBeenCalledWith('ext.fliwright.screenshot', expect.objectContaining({ includeNavigation: 'true' }));
+  });
+
   it('screenshot uses the unified fliwright viewport capture extension', async () => {
     const sendRequest = vi.fn().mockResolvedValue({
       success: true,

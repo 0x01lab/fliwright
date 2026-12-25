@@ -6,10 +6,18 @@ import {
   projectSubmissionSchema,
   submissionSchema,
 } from '@fliwright/cloud-protocol';
-import { boardBatch, resultColumns } from '../../request-board.js';
+import { boardBatch, boardColumns, resultColumns } from '../../request-board.js';
 import type { RouteContext } from '../context.js';
 import { param, query } from '../request.js';
 import { deprecated } from './legacy.js';
+
+const runFilters = z.object({
+  lane: z.enum(boardColumns).optional(),
+  branch: z.string().trim().max(200).optional(),
+  commit: z.string().regex(/^[a-f0-9]{40}$/).optional(),
+  source: z.enum(['plan', 'push', 'ci', 'manual']).optional(),
+  cycleId: idSchema.optional(),
+});
 
 export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
   const { store, reports, plans, publicUrl } = ctx;
@@ -19,8 +27,8 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
     if (!body || body.projectId !== id) throw new CloudError(400, 'Project identity mismatch');
     const input = projectSubmissionSchema.parse(body);
     if (!input.catalogId) throw new CloudError(409, 'Scan the selected commit before submitting');
-    if (input.source.kind !== 'manual' || input.autoPolicyRevision) throw new CloudError(400, 'Push metadata is server owned');
-    const request = store.submitProject(input, who.name, String(req.headers['idempotency-key'] ?? ''));
+    if (input.source.kind !== 'manual' || input.autoPolicyRevision) throw new CloudError(400, 'Webhook metadata is server owned');
+    const request = store.submitProject(input, who.name, String(req.headers['idempotency-key'] ?? ''), undefined, undefined, who.kind === 'ci' ? 'ci' : 'manual');
     reply.status(201);
     return { id: request.id, state: request.state, url: new URL(`/requests/${request.id}`, publicUrl).href };
   });
@@ -30,12 +38,28 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
     const { projectId } = z.object({ projectId: idSchema.optional() }).parse(query(req));
     return store.requestBoardTotals(projectId);
   });
+  app.get('/api/overview/run-activity', (req) => {
+    ctx.browser(req, 'Use the submitted request URL');
+    const { projectId } = z.object({ projectId: idSchema.optional() }).parse(query(req));
+    return store.dailyRunActivity(projectId);
+  });
   app.get('/api/board', (req) => {
     ctx.browser(req, 'Use the submitted request URL');
     const size = z.coerce.number().int().positive().default(boardBatch);
-    const options = z.object({ pending: size, running: size, passed: size, failed: size, other: size,
+    const options = runFilters.extend({ pending: size, running: size, passed: size, failed: size, other: size,
       search: z.string().max(200).default(''), projectId: idSchema.optional() }).parse(query(req));
-    return store.requestBoard(options, options.search.trim(), options.projectId ?? '');
+    return store.requestBoard(options, options.search.trim(), options.projectId ?? '', options);
+  });
+  app.post('/api/board/columns/:column/hide', (req) => {
+    const who = ctx.operator(req);
+    const { column } = z.object({ column: z.enum(resultColumns) }).parse(req.params);
+    const options = runFilters.extend({ projectId: idSchema.optional(), search: z.string().trim().max(200).default('') }).parse(req.body);
+    return { hidden: store.hideBoardColumn(column, { ...options, filters: options }, who.name) };
+  });
+  app.post('/api/requests/:id/restore-to-board', req => {
+    const who = ctx.operator(req), id = param(req, 'id');
+    store.restoreBoardRequest(id, who.name);
+    return { id };
   });
   app.delete('/api/board/columns/:column', (req) => {
     const who = ctx.operator(req);
@@ -50,16 +74,18 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
   app.get('/api/requests', (req) => {
     ctx.browser(req, 'Use the submitted request URL');
     const q = query(req);
-    const parsed = z
-      .object({
+    const parsed = runFilters
+      .extend({
         state: z.string().optional(),
         projectId: idSchema.optional(),
         search: z.string().max(200).optional(),
+        selectionQuery: z.string().trim().max(200).optional(),
+        hidden: z.enum(['true', 'false']).optional(),
         offset: z.coerce.number().int().min(0).default(0),
         limit: z.coerce.number().int().min(1).max(100).default(50),
       })
       .parse(q);
-    const result = store.listRequests(parsed);
+    const result = store.listRequests({ ...parsed, filters: parsed, boardHidden: parsed.hidden === undefined ? undefined : parsed.hidden === 'true' });
     return {
       ...result,
       items: result.items.map(({ target, ...r }) => r),
@@ -71,7 +97,7 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
     const who = ctx.team(req);
     deprecated(reply, '/api/projects');
     const input = submissionSchema.parse(req.body);
-    const r = store.submit(input, who.name, String(req.headers['idempotency-key'] ?? ''));
+    const r = store.submit(input, who.name, String(req.headers['idempotency-key'] ?? ''), who.kind === 'ci' ? 'ci' : 'manual');
     reply.status(201);
     return {
       id: r.id,
@@ -85,6 +111,7 @@ export function registerRequestRoutes(app: FastifyInstance, ctx: RouteContext) {
     const { target, ...safe } = request;
     return {
       ...safe,
+      planOrigin: plans.requestOrigin(request),
       attempts: store.attempts(id),
       reports: reports.list(id),
       queuePosition: store.queue().findIndex((r) => r.id === id) + 1,

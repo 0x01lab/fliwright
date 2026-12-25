@@ -146,9 +146,19 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
         ),
       ).toContain('Usage: fliwright-worker');
       const tool = join(root, 'native-tool');
+      // Use the same ADB inventory on Linux and macOS. Pixel_API stays shut down.
+      const emulatorId = 'emulator-5554';
+      const adbDevices = ['List of devices attached'];
+      if (command === 'host') adbDevices.push(`${emulatorId} device model:Test_Phone`);
       writeFileSync(
         tool,
-        `#!${process.execPath}\nconst arg=process.argv[2]; const devices=${JSON.stringify(command === 'host' ? { 'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [{ udid: 'sim-uuid', name: 'iPhone', state: 'Booted', isAvailable: true }] } : {})}; console.log(arg==='-list-avds'?'Pixel_API':arg==='simctl'?JSON.stringify({devices}):arg==='xcdevice'?'[]':'List of devices attached');`,
+        `#!${process.execPath}
+const arg = process.argv[2];
+if (arg === '-list-avds') console.log('Pixel_API');
+else if (arg === '-s') console.log(process.argv[4] === 'emu' ? 'Test_Phone' : '15');
+else if (arg === 'simctl') console.log(JSON.stringify({ devices: {} }));
+else if (arg === 'xcdevice') console.log('[]');
+else console.log(${JSON.stringify(adbDevices.join('\n'))});`,
         { mode: 0o700 },
       );
       const resetMarker = join(root, 'reset-device.txt');
@@ -251,7 +261,8 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
       }
       if (command === 'host') {
         const headers = { 'x-cloud-proxy-secret': 'test-proxy', 'x-cloud-user': 'admin', origin: 'http://localhost' };
-        const sim = store.listDevices().find(device => device.nativeId === 'sim-uuid')!;
+        const sim = store.listDevices().find(device => device.nativeId === emulatorId)!;
+        expect(sim).toMatchObject({ observation: { platform: 'android', kind: 'simulator', state: 'online' } });
         store.setProjectWorkers('app', ['host'], [], 'admin');
         const { settings } = store.updateDevice(sim.id, { ...sim.settings, managed: true, enabled: true, targets: ['app'] }, 'admin');
         const slotId = settings.slotId!;
@@ -261,7 +272,7 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
           expect(store.getDevice(sim.id).ready).toBe(true);
         }, { timeout: 5000 });
         store.submit({ projectId: 'app', commit: 'a'.repeat(40), suite: 'smoke', scenario: 'clean' }, 'admin', 'recovery');
-        const lease = store.claim('host', slotId, 'sim-uuid')!;
+        const lease = store.claim('host', slotId, emulatorId)!;
         store.finish(lease, { verdict: 'failed', cleanup: 'failed', publication: 'unavailable' });
         const recover = async () => {
           const response = await server.inject({ method: 'POST', url: `/api/workers/host/slots/${slotId}/recover`, headers, payload: { generation: lease.generation } });
@@ -282,7 +293,7 @@ it.skipIf(process.platform === 'win32').each(['discover', 'run', 'host'])(
         writeFileSync(resetGate, '');
         await recover();
         await vi.waitFor(async () => expect(await status()).toMatchObject({ slotRecoveries: { [slotId]: { state: 'succeeded' } } }), { timeout: 5000 });
-        expect(readFileSync(resetMarker, 'utf8')).toBe('sim-uuid');
+        expect(readFileSync(resetMarker, 'utf8')).toBe(emulatorId);
         expect(existsSync(resetJournal)).toBe(false);
         expect(store.slot('host', slotId)?.state).toBe('idle');
         await vi.waitFor(() => {

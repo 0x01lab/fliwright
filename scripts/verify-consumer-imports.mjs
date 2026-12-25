@@ -11,11 +11,14 @@ export async function verifyConsumerImports(directory, run = promisify(execFile)
     "import { createNativeSession } from '@fliwright/native';",
     "import { defineConfig } from '@fliwright/cli';",
     "import { runCommand } from '@fliwright/cli/run';",
+    "import { createCloudServer } from '@fliwright/cloud';",
+    "import { runHostWorker } from '@fliwright/cloud-worker';",
+    "import { WorkerControlClient } from '@fliwright/cloud-protocol';",
     "import { TddRuntime } from '@fliwright/tdd';",
     "import { riverpodPlugin } from '@fliwright/plugin-riverpod';",
     "import { createPlaywrightTarget } from '@fliwright/target-playwright';",
     "import { defineParityCase } from '@fliwright/core';",
-    'if (![createPlaywrightTarget, defineParityCase, FliwrightDriver, DeviceDiscovery, createNativeSession, defineConfig, runCommand, TddRuntime, riverpodPlugin].every(Boolean)) throw new Error("missing public export");',
+    'if (![createCloudServer, runHostWorker, WorkerControlClient, createPlaywrightTarget, defineParityCase, FliwrightDriver, DeviceDiscovery, createNativeSession, defineConfig, runCommand, TddRuntime, riverpodPlugin].every(Boolean)) throw new Error("missing public export");',
   ].join('\n')], { cwd: directory });
   await writeFile(join(directory, 'vitest.config.mjs'), [
     "import { fliwrightPreset } from '@fliwright/vitest/preset';",

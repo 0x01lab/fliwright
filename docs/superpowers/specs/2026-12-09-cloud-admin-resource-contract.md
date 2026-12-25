@@ -9,7 +9,7 @@
 | 编号 | 决策 |
 | --- | --- |
 | D1 | `Project` 是唯一项目实体；`ApplicationTarget` 只保留为只读兼容投影，不再新增 `target` 路由。 |
-| D2 | 项目上下文只来自 URL 路径参数 `projectId`；`targetId` 查询参数退出新契约。 |
+| D2 | 项目列表的范围来自 URL 路径参数 `projectId`。保留全局直链的任务和报告详情从已授权的资源解析项目归属。 |
 | D3 | “报告”拆成两个稳定词：`run-reports`（RunBundle 执行证据）与 `plan-reports`（Test Report）。不再用裸 `reports` 指代任一方。 |
 | D4 | 所有列表使用同一种分页包，所有错误使用同一种错误包。 |
 | D5 | 权限判断收敛为一套命名 guard；每条路由在入口处声明一次，不在 handler 内部散落 kind 判断。 |
@@ -292,7 +292,10 @@ Link: </api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026
 | 全局计划列表 | `/test-plans` | 保留 |
 | 计划报告列表 | `/reports`、`/projects/:projectId/reports` | `/plan-reports`、`/projects/:projectId/plan-reports` |
 | 计划报告详情 | `/plan-reports/:reportId` | 保留 |
-| 执行证据列表 | `/execution-reports` | `/run-reports` |
+| 执行证据列表 | `/execution-reports` | `/run-reports`、`/projects/:projectId/run-reports` |
+| 全局运行历史 | — | `/run-history` |
+| 项目概览 | — | `/projects/:projectId/overview` |
+| 回归集列表 | 项目计划中的回归集分区 | `/projects/:projectId/regression-sets` |
 | 执行证据详情 | `/reports/:reportId` | `/run-reports/:reportId` |
 | 分享证据 | `/shared/reports/:reportId` | `/shared/run-reports/:reportId` |
 | 运行详情 | `/requests/:requestId` | 保留 |
@@ -302,7 +305,7 @@ Link: </api/run-reports>; rel="successor-version", </docs/superpowers/specs/2026
 
 ### 4.2 路由规则
 
-- 项目上下文只来自 `$projectId` 路径参数。`targetId` 只允许出现在旧链接重定向逻辑中；新代码、新建链接、新建 query key 不得使用。
+- 项目列表范围从 `$projectId` 路径参数读取。任务及报告详情的资源 ID 保留全局路径，工作区使用已授权资源提供的项目归属。`targetId` 用于现有旧链接重定向。
 - 根路由不得再声明 `view / v / q / state / targetId / createProject / search` 的大杂烩 schema；每个路由在自己的 route module 中声明 `validateSearch`。
 - 一个屏幕一个 route module，路由模块只负责 `validateSearch`、loader、`staticData` 和组件挂载；数据读取放在 feature hook/loader 中。
 - 旧 URL 用 `beforeLoad` 重定向到 canonical 路径，重定向不渲染第二套页面。

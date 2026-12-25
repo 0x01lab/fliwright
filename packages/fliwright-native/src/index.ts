@@ -1,4 +1,4 @@
-export { AdbSession, type AdbSessionOptions } from './android/AdbSession.js';
+export { AdbSession, defaultAdbPath, type AdbSessionOptions } from './android/AdbSession.js';
 export { DeviceLeaseManager, NATIVE_DEVICE_LEASE_ENV, type DeviceLease, type DeviceLeaseOptions, type DeviceLeaseDelegation } from './DeviceLease.js';
 export { inspectDeviceLease, inspectIosRunnerRecovery, type DeviceLeaseInspectionInput, type DeviceLeaseInspection,
   type DeviceLeaseProcessState, type DeviceLeaseRecordState, type IosRunnerRecoveryInspection } from './DeviceRecovery.js';

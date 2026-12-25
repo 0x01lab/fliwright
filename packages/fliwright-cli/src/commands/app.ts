@@ -1,3 +1,4 @@
+import { withNavigation } from './navigation-png.js';
 import { inspectionOutput } from '../InspectionOutput.js';
 import { CliError } from '../CommandRegistry.js';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -48,10 +49,10 @@ export interface AppInteractOptions extends AppSessionOptions, NavigationOptions
 }
 
 export async function appStatusCommand(options: AppSessionOptions, deps: AppSessionDeps = {}) {
-  return withAppSession(options, async ({ driver, vmServiceUrl }) => ({
+  return withAppSession(options, async ({ driver }) => ({
     connected: true,
-    vmServiceUrl,
     dartSdkVersion: driver.sdkVersion,
+    protocolVersion: (await driver.sendRequest('ext.fliwright.handshake', { protocolVersion: '2' }) as {protocolVersion?: number}).protocolVersion,
   }), deps);
 }
 
@@ -60,22 +61,7 @@ export async function appObserveCommand(options: AppObserveOptions, deps: AppSes
 }
 
 export async function appInteractCommand(options: AppInteractOptions, deps: AppSessionDeps = {}): Promise<unknown> {
-  if (!['tap', 'type', 'navigate', 'wait', 'drag', 'action'].includes(options.operation)) {
-    throw new CliError('INVALID_INPUT', `Unknown interaction operation: ${options.operation}`, 2);
-  }
-  if (options.operation === 'type' && typeof options.value !== 'string') throw new CliError('INVALID_INPUT', 'app interact type requires --value', 2);
-  if (options.operation === 'drag' && (options.deltaX === undefined || options.deltaY === undefined)) {
-    throw new CliError('INVALID_INPUT', 'app interact drag requires --delta-x and --delta-y', 2);
-  }
-  if (options.operation === 'action' && !options.action) throw new CliError('INVALID_INPUT', 'app interact action requires --action', 2);
-  const targetCount = [options.ref, options.key, options.text, options.type].filter((value) => value !== undefined).length;
-  const globalAction = options.operation === 'action' && ['dismissModal', 'dismissKeyboard', 'waitForNetworkIdle'].includes(options.action ?? '');
-  const coordinates = (options.operation === 'drag' || options.action === 'drag') && options.x !== undefined && options.y !== undefined;
-  if (options.operation !== 'navigate' && !globalAction && !coordinates && targetCount !== 1) throw new CliError('INVALID_INPUT', 'Choose exactly one target: ref, key, text, or type.', 2);
-  if (options.operation === 'navigate' && (options.navigationAction ?? 'goto') !== 'resetToHome' && !options.path) throw new CliError('INVALID_INPUT', 'Navigation requires path.', 2);
-  if (options.action === 'pressKey' && !options.keyboardKey) throw new CliError('INVALID_INPUT', 'pressKey requires keyboardKey.', 2);
-  if (options.action === 'setCheckbox' && options.checked === undefined) throw new CliError('INVALID_INPUT', 'setCheckbox requires checked.', 2);
-  if (options.action === 'selectOption' && options.value === undefined) throw new CliError('INVALID_INPUT', 'selectOption requires value.', 2);
+  validateInteraction(options);
   return withAppSession(options, async ({ driver }) => {
     const target = {
       ref: options.ref,
@@ -136,9 +122,38 @@ export async function appScreenshotCommand(
 ) {
   return withAppSession(options, async ({ driver }) => {
     const output = await inspectionOutput(options, 'screenshot');
-    const screenshot = await driver.page.screenshot({ pixelRatio: options.pixelRatio, fullPage: options.fullPage, scrollable: options.scrollable, maxHeight: options.maxHeight });
+    let navigation: { index: number; count: number } | undefined;
+    let capture: Record<string, unknown> | undefined;
+    const capturedAt = Date.now();
+    const bytes = await driver.page.screenshot({
+      pixelRatio: options.pixelRatio, fullPage: options.fullPage, scrollable: options.scrollable, maxHeight: options.maxHeight,
+      ...(!options.fullPage && {
+        onCapture: value => { capture = { ...value, capturedAt, kind: 'viewport' }; },
+        onNavigation: selection => { navigation = selection; },
+      }),
+    });
+    const screenshot = navigation ? withNavigation(bytes, navigation) : bytes;
     await mkdir(dirname(output), { recursive: true });
     await writeFile(output, screenshot);
-    return { path: output, bytes: screenshot.byteLength };
+    return { path: output, bytes: screenshot.byteLength, capture: options.fullPage ? { kind: 'fullPage', capturedAt } : capture };
   }, deps);
+}
+
+export function validateInteraction(options: AppInteractOptions) {
+  if (!['tap', 'type', 'navigate', 'wait', 'drag', 'action'].includes(options.operation)) {
+    throw new CliError('INVALID_INPUT', `Unknown interaction operation: ${options.operation}`, 2);
+  }
+  if (options.operation === 'type' && typeof options.value !== 'string') throw new CliError('INVALID_INPUT', 'app interact type requires --value', 2);
+  if (options.operation === 'drag' && (options.deltaX === undefined || options.deltaY === undefined)) {
+    throw new CliError('INVALID_INPUT', 'app interact drag requires --delta-x and --delta-y', 2);
+  }
+  if (options.operation === 'action' && !options.action) throw new CliError('INVALID_INPUT', 'app interact action requires --action', 2);
+  const targetCount = [options.ref, options.key, options.text, options.type].filter((value) => value !== undefined).length;
+  const globalAction = options.operation === 'action' && ['dismissModal', 'dismissKeyboard', 'waitForNetworkIdle'].includes(options.action ?? '');
+  const coordinates = (options.operation === 'drag' || options.action === 'drag') && options.x !== undefined && options.y !== undefined;
+  if (options.operation !== 'navigate' && !globalAction && !coordinates && targetCount !== 1) throw new CliError('INVALID_INPUT', 'Choose exactly one target: ref, key, text, or type.', 2);
+  if (options.operation === 'navigate' && (options.navigationAction ?? 'goto') !== 'resetToHome' && !options.path) throw new CliError('INVALID_INPUT', 'Navigation requires path.', 2);
+  if (options.action === 'pressKey' && !options.keyboardKey) throw new CliError('INVALID_INPUT', 'pressKey requires keyboardKey.', 2);
+  if (options.action === 'setCheckbox' && options.checked === undefined) throw new CliError('INVALID_INPUT', 'setCheckbox requires checked.', 2);
+  if (options.action === 'selectOption' && options.value === undefined) throw new CliError('INVALID_INPUT', 'selectOption requires value.', 2);
 }

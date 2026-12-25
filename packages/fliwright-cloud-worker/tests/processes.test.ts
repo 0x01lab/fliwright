@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, appendFileSync, existsSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -233,3 +233,58 @@ it.skipIf(process.platform === 'win32')(
     ).toBe(42);
   },
 );
+
+it('waits for a short-lived process group to drain after its executor exits without signalling an unidentified group', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cloud-draining-'));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const { pid } = spawnSync(process.execPath, ['-e', '']);
+  const journal = join(root, 'process.json');
+  writeFileSync(journal, JSON.stringify({ pid, start: 'exited leader' }));
+  let probes = 0;
+  const kill = vi.spyOn(process, 'kill').mockImplementation((target, signal) => {
+    if (target !== -pid || signal !== 0) throw new Error('Unexpected signal');
+    if (++probes <= 2) return true;
+    throw Object.assign(new Error('group drained'), { code: 'ESRCH' });
+  });
+  cleanup.push(() => kill.mockRestore());
+  await stopOwnedProcesses(root);
+  expect(kill.mock.calls).toEqual([[-pid, 0], [-pid, 0], [-pid, 0]]);
+  expect(existsSync(journal)).toBe(false);
+});
+
+it('confirms group disappearance after a transient EPERM without sending a termination signal', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cloud-exiting-'));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const journal = join(root, 'process.json');
+  const pid = 481;
+  writeFileSync(journal, JSON.stringify({ pid, start: 'exited leader' }));
+  let probes = 0;
+  const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('probe'), { code: ++probes < 3 ? 'EPERM' : 'ESRCH' });
+  });
+  cleanup.push(() => kill.mockRestore());
+  await stopOwnedProcesses(root);
+  expect(kill.mock.calls).toEqual([[-pid, 0], [-pid, 0], [-pid, 0]]);
+  expect(existsSync(journal)).toBe(false);
+});
+
+it.skipIf(process.platform === 'win32')('waits for confirmed group exit when a probe gets EPERM after SIGTERM', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cloud-terminating-'));
+  cleanup.push(() => rmSync(root, { recursive: true, force: true }));
+  const journal = join(root, 'process.json');
+  const pid = process.pid;
+  const start = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+  writeFileSync(journal, JSON.stringify({ pid, start }));
+  let probes = 0;
+  const kill = vi.spyOn(process, 'kill').mockImplementation((target, signal) => {
+    if (target === pid && signal === 'SIGTERM') return true;
+    if (target !== -pid || signal !== 0) throw new Error('Unexpected signal');
+    if (++probes === 1) return true;
+    expect(existsSync(journal)).toBe(true);
+    throw Object.assign(new Error('probe'), { code: probes === 2 ? 'EPERM' : 'ESRCH' });
+  });
+  cleanup.push(() => kill.mockRestore());
+  await stopOwnedProcesses(root);
+  expect(kill.mock.calls).toEqual([[-pid, 0], [pid, 'SIGTERM'], [-pid, 0], [-pid, 0]]);
+  expect(existsSync(journal)).toBe(false);
+});

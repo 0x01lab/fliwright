@@ -1,0 +1,7 @@
+name: fliwright_source_analysis
+publish_to: none
+environment:
+  sdk: ^3.5.0
+dependencies:
+  analyzer: 10.1.0
+  yaml: 3.1.4

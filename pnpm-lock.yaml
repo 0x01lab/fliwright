@@ -39,6 +39,9 @@ importers:
 
   packages/fliwright-cli:
     dependencies:
+      '@fliwright/client':
+        specifier: workspace:*
+        version: link:../fliwright-client
       '@fliwright/core':
         specifier: workspace:*
         version: link:../fliwright-core
@@ -48,6 +51,15 @@ importers:
       '@fliwright/native':
         specifier: workspace:*
         version: link:../fliwright-native
+      '@fliwright/plugin-riverpod':
+        specifier: workspace:*
+        version: link:../fliwright-plugin-riverpod
+      '@fliwright/protocol':
+        specifier: workspace:*
+        version: link:../fliwright-protocol
+      '@fliwright/server':
+        specifier: workspace:*
+        version: link:../fliwright-server
       '@fliwright/target-playwright':
         specifier: workspace:*
         version: link:../fliwright-target-playwright
@@ -89,11 +101,24 @@ importers:
         specifier: ^8.17.0
         version: 8.21.0
 
+  packages/fliwright-client:
+    dependencies:
+      '@fliwright/protocol':
+        specifier: workspace:*
+        version: link:../fliwright-protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
+
   packages/fliwright-cloud:
     dependencies:
-      '@base-ui/react':
-        specifier: ^1.9.0
-        version: 1.9.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@fliwright/cli':
         specifier: workspace:*
         version: link:../fliwright-cli
@@ -103,6 +128,19 @@ importers:
       '@fliwright/core':
         specifier: workspace:*
         version: link:../fliwright-core
+      fastify:
+        specifier: ^5.6.2
+        version: 5.12.7
+      ws:
+        specifier: ^8.17.0
+        version: 8.21.0
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@base-ui/react':
+        specifier: ^1.9.0
+        version: 1.9.0(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@radix-ui/react-checkbox':
         specifier: ^1.3.3
         version: 1.4.1(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -124,12 +162,30 @@ importers:
       '@radix-ui/react-tabs':
         specifier: ^1.1.15
         version: 1.1.15(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@tailwindcss/vite':
+        specifier: ^4.3.1
+        version: 4.3.3(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
       '@tanstack/react-query':
         specifier: ^5.108.6
         version: 5.108.6(@types/react@18.3.31)(react@18.3.1)
       '@tanstack/react-router':
         specifier: ^1.170.45
         version: 1.170.45(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/d3-scale':
+        specifier: ^4.0.9
+        version: 4.0.9
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      '@types/react':
+        specifier: ^18.3.23
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.31)
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.1
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -139,9 +195,9 @@ importers:
       d3-scale:
         specifier: ^4.0.2
         version: 4.0.2
-      fastify:
-        specifier: ^5.6.2
-        version: 5.12.7
+      happy-dom:
+        specifier: ^21.0.3
+        version: 21.0.3
       lucide-react:
         specifier: ^1.21.0
         version: 1.21.0(react@18.3.1)
@@ -166,34 +222,6 @@ importers:
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.6.0
-      ws:
-        specifier: ^8.17.0
-        version: 8.21.0
-      zod:
-        specifier: ^3.25.76
-        version: 3.25.76
-    devDependencies:
-      '@tailwindcss/vite':
-        specifier: ^4.3.1
-        version: 4.3.3(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
-      '@types/d3-scale':
-        specifier: ^4.0.9
-        version: 4.0.9
-      '@types/node':
-        specifier: ^26.0.1
-        version: 26.0.1
-      '@types/react':
-        specifier: ^18.3.23
-        version: 18.3.31
-      '@types/react-dom':
-        specifier: ^18.3.7
-        version: 18.3.7(@types/react@18.3.31)
-      '@types/ws':
-        specifier: ^8.5.10
-        version: 8.18.1
-      happy-dom:
-        specifier: ^21.0.3
-        version: 21.0.3
       tailwindcss:
         specifier: ^4.3.1
         version: 4.3.1
@@ -341,7 +369,58 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
 
+  packages/fliwright-protocol:
+    dependencies:
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+      zod-to-json-schema:
+        specifier: ^3.25.2
+        version: 3.25.2(zod@3.25.76)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
+
+  packages/fliwright-server:
+    dependencies:
+      '@fliwright/core':
+        specifier: workspace:*
+        version: link:../fliwright-core
+      '@fliwright/protocol':
+        specifier: workspace:*
+        version: link:../fliwright-protocol
+      '@fliwright/tdd':
+        specifier: workspace:*
+        version: link:../fliwright-tdd
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^26.0.1
+        version: 26.0.1
+      typescript:
+        specifier: ^5.5.0
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.0.1)(happy-dom@21.0.3)(vite@8.1.0(@types/node@26.0.1)(esbuild@0.28.1)(jiti@2.7.0))
+
   packages/fliwright-studio-host:
+    dependencies:
+      '@fliwright/cli':
+        specifier: workspace:*
+        version: link:../fliwright-cli
+      '@fliwright/core':
+        specifier: workspace:*
+        version: link:../fliwright-core
     devDependencies:
       '@types/node':
         specifier: ^26.0.1
@@ -419,6 +498,9 @@ importers:
       '@fliwright/cli':
         specifier: workspace:*
         version: link:../fliwright-cli
+      '@fliwright/client':
+        specifier: workspace:*
+        version: link:../fliwright-client
       '@fliwright/core':
         specifier: workspace:*
         version: link:../fliwright-core

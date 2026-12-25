@@ -55,7 +55,7 @@ export const webMcpTools = {
     input: z.strictObject({ ...cycle, status: z.enum(['pending', 'running', 'passed', 'failed', 'blocked', 'skipped', 'interrupted']).optional(), ...page }),
   },
   cloud_get_plan_report: {
-    description: 'Read the published test-plan snapshot and recent review decisions.',
+    description: 'Read the published test-plan snapshot, recent review decisions and verified release Pages URL when available.',
     input: z.strictObject({ ...project, reportId: id, ...page }),
   },
   cloud_prepare_test_run: {

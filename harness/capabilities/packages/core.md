@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/core"
 path: "packages/fliwright-core"
-source_fingerprint: "2033fc4296c36388075566d81047b9d5c3780988b62d75e2b5b92be4e678b380"
+source_fingerprint: "e8ef186d95265314584b729df06cc35d7b0121dba457e6b65f591c626418ae4d"
 generated: true
 ---
 
@@ -103,6 +103,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `AppMapEvidenceRecord`
 - `AppMapFileDiff`
 - `AppMapLifecycle`
+- `AppMapRequest`
 - `appMapRevision`
 - `AppMapSurface`
 - `AppMapVersion`
@@ -119,6 +120,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `AssertRuntimeOptions`
 - `assessRecordingReadiness`
 - `AssessRecordingReadinessOptions`
+- `associateSource`
 - `AuthCapability`
 - `AuthStatus`
 - `AutomationKind`
@@ -182,6 +184,8 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `createNoopLogger`
 - `createParityReport`
 - `createRecordingCheckpointCandidate`
+- `createSourcePlan`
+- `currentSourceRevision`
 - `DartCodeGenerationResult`
 - `DartCodeGenerator`
 - `DartVerificationEvidence`
@@ -209,12 +213,14 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `DiscoveredAction`
 - `DiscoveredTarget`
 - `discoverInteractions`
+- `DiscoveryAccess`
 - `DiscoveryActionKind`
 - `discoveryArtifactRef`
 - `DiscoveryArtifactRef`
 - `DiscoveryCapability`
 - `DiscoveryCatalog`
 - `DiscoveryMode`
+- `discoveryModeAllowed`
 - `DiscoveryObservation`
 - `DiscoveryOverlay`
 - `DiscoveryOverlaySnapshot`
@@ -227,6 +233,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `DiscoveryTaskState`
 - `DiscoveryTrace`
 - `DiscoveryWorkspace`
+- `dispatchDiscoveryAction`
 - `DriverOptions`
 - `EndpointLease`
 - `EndpointLeaseManager`
@@ -246,6 +253,8 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `EvidenceStatus`
 - `evidenceStatusSchema`
 - `explicitEndpointSource`
+- `explorationHandoff`
+- `extendExplorationPath`
 - `FailureCollector`
 - `FailureContext`
 - `FakerGenerator`
@@ -357,6 +366,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `HealingResult`
 - `HealingStrategy`
 - `IconSelector`
+- `indexDiscoverySource`
 - `InferenceEvidence`
 - `InputEvidence`
 - `InteractionAttempt`
@@ -478,6 +488,8 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `PassiveAgent`
 - `PassiveAgentContext`
 - `PassiveAgentOptions`
+- `PlanRun`
+- `PlanScenario`
 - `PluginContext`
 - `PluginRegistry`
 - `PositionFilter`
@@ -493,6 +505,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `projectRunsRootCandidates`
 - `ProjectRunsRootResult`
 - `projectRunTrace`
+- `projectSourcePlan`
 - `Protocol`
 - `ProtocolMessage`
 - `ProviderInfo`
@@ -504,6 +517,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `ReadEventsResult`
 - `readFliwrightEnvironment`
 - `readManagedAppControl`
+- `readSourcePlan`
 - `readSupportSettings`
 - `readWorkspaceConfig`
 - `readWorkspaceConfigSync`
@@ -552,6 +566,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `registerRunSession`
 - `RepairProposal`
 - `RepairResult`
+- `replayDiscoveryStep`
 - `ResetToHomeOptions`
 - `resolveAiConfig`
 - `ResolvedFliwrightConfig`
@@ -567,6 +582,14 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `resolveMockRuleSet`
 - `resolveRecordingArtifact`
 - `restoreRunAttempts`
+- `restrictedNavigation`
+- `reviewExploration`
+- `reviewVision`
+- `RobotDevice`
+- `robotDirectory`
+- `RobotExplorer`
+- `RobotOptions`
+- `runAppMap`
 - `RunArtifactStore`
 - `RunArtifactStoreOptions`
 - `RunError`
@@ -584,6 +607,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `RunStatus`
 - `runStatusSchema`
 - `RuntimeAssertionOptions`
+- `safeNavigationBlocks`
 - `SafeRepairAction`
 - `sanitizeFlowFileId`
 - `sanitizeProjectPathName`
@@ -632,10 +656,19 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `SkillRegistry`
 - `SnapshotStore`
 - `SoftKeyboardState`
+- `SourceAnalysisError`
+- `SourceAssociation`
+- `SourceCandidate`
+- `sourceExcerpts`
+- `sourceImpact`
+- `SourceIndex`
 - `SourceLocation`
 - `SourceMapNode`
 - `SourceMapOptions`
 - `SourceMapResult`
+- `SourcePlan`
+- `SourceReview`
+- `sourceReviewSchema`
 - `stableJsonStringify`
 - `StateAdapter`
 - `StructuredLogger`
@@ -709,6 +742,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `validateScenarioDevicePreparation`
 - `validateSelectorQuery`
 - `verifyVmServiceEndpoint`
+- `VirtualUser`
 - `VmServiceAcquisitionRequest`
 - `VMServiceConnector`
 - `VmServiceEndpoint`
@@ -733,6 +767,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `WidgetInfo`
 - `WidgetMatch`
 - `WidgetSnapshot`
+- `withRuntimeRoot`
 - `workspaceConfigPath`
 - `WorkspaceEndpointOwner`
 - `WorkspaceEndpointOwnerLease`
@@ -746,6 +781,12 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 ## Source Anchors
 
 - `packages/fliwright-core/src/AppInstance.ts`
+- `packages/fliwright-core/src/AppMapCoverage.ts`
+- `packages/fliwright-core/src/AppMapFiles.ts`
+- `packages/fliwright-core/src/AppMapGit.ts`
+- `packages/fliwright-core/src/AppMapReview.ts`
+- `packages/fliwright-core/src/AppMapRuntime.ts`
+- `packages/fliwright-core/src/AppMapTrace.ts`
 - `packages/fliwright-core/src/Assertion.ts`
 - `packages/fliwright-core/src/AssertionSuggester.ts`
 - `packages/fliwright-core/src/BiometricTestController.ts`
@@ -756,11 +797,16 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/DiscoverInteractions.ts`
 - `packages/fliwright-core/src/DiscoveryContracts.ts`
 - `packages/fliwright-core/src/DiscoveryOverlay.ts`
+- `packages/fliwright-core/src/DiscoveryReplay.ts`
 - `packages/fliwright-core/src/DiscoveryStore.ts`
 - `packages/fliwright-core/src/Driver.ts`
 - `packages/fliwright-core/src/EndpointLease.ts`
 - `packages/fliwright-core/src/EventAggregator.ts`
 - `packages/fliwright-core/src/EvidenceCapture.ts`
+- `packages/fliwright-core/src/ExplorationAdvisor.ts`
+- `packages/fliwright-core/src/ExplorationHandoff.ts`
+- `packages/fliwright-core/src/ExplorationReview.ts`
+- `packages/fliwright-core/src/ExplorationVision.ts`
 - `packages/fliwright-core/src/FailureCollector.ts`
 - `packages/fliwright-core/src/FakerGenerator.ts`
 - `packages/fliwright-core/src/FormActionScripts.ts`
@@ -768,6 +814,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/FormHelper.ts`
 - `packages/fliwright-core/src/JsonRuleLoader.ts`
 - `packages/fliwright-core/src/LivingAppMap.ts`
+- `packages/fliwright-core/src/LocalAppMap.ts`
 - `packages/fliwright-core/src/Locator.ts`
 - `packages/fliwright-core/src/ManagedAppLifecycle.ts`
 - `packages/fliwright-core/src/MockManager.ts`
@@ -786,6 +833,9 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/RecordingInputs.ts`
 - `packages/fliwright-core/src/RecordingManifest.ts`
 - `packages/fliwright-core/src/RecordingReadiness.ts`
+- `packages/fliwright-core/src/RobotEvidence.ts`
+- `packages/fliwright-core/src/RobotExplorer.ts`
+- `packages/fliwright-core/src/RobotQueue.ts`
 - `packages/fliwright-core/src/RunArtifactStore.ts`
 - `packages/fliwright-core/src/RunAttemptRecovery.ts`
 - `packages/fliwright-core/src/RunContracts.ts`
@@ -794,6 +844,7 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/RunSession.ts`
 - `packages/fliwright-core/src/RunSessionRegistry.ts`
 - `packages/fliwright-core/src/RunTraceProjection.ts`
+- `packages/fliwright-core/src/SafeNavigation.ts`
 - `packages/fliwright-core/src/Scenario.ts`
 - `packages/fliwright-core/src/ScenarioDevicePreparation.ts`
 - `packages/fliwright-core/src/SelectRecipes.ts`
@@ -804,6 +855,10 @@ Own the reusable TypeScript automation domain, VM-service client protocol, and s
 - `packages/fliwright-core/src/SemanticInferrer.ts`
 - `packages/fliwright-core/src/SkillRegistry.ts`
 - `packages/fliwright-core/src/SnapshotStore.ts`
+- `packages/fliwright-core/src/SourceAnalysis.ts`
+- `packages/fliwright-core/src/SourceImpact.ts`
+- `packages/fliwright-core/src/SourcePlan.ts`
+- `packages/fliwright-core/src/SourcePlanRun.ts`
 - `packages/fliwright-core/src/StorageManager.ts`
 - `packages/fliwright-core/src/SupportSettings.ts`
 - `packages/fliwright-core/src/ToolMockServer.ts`

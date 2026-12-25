@@ -105,6 +105,6 @@ Refresh the installed contract with `fliwright schema flow.generate-test --json`
 ## Related commands
 
 - [flow validate](./command-flow.validate.md) — Validate flow structure and report design/code/runtime binding issues.
-- [generate-test](./command-generate-test.md) — Generate an editable test draft from Flutter source or snapshot candidates.
+- [generate-test](./command-generate-test.md) — Generate a test draft from Flutter source, a snapshot or an observed path.
 - [run](./command-run.md) — Run selected Vitest automation tests and save canonical run evidence.
 - [Command index](./index.md)

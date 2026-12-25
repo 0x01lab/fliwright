@@ -102,7 +102,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       ...checks,
       items: checks.items.map(({ check, result, issue }) => ({
         checkId: check.id, title: text(check.title), configurationId: check.configurationId, required: check.required,
-        status: result.status, method: check.method, issue: text(issue), requestId: result.requestId,
+        status: result.status, requestState: result.requestState, method: check.method, issue: text(issue), requestId: result.requestId,
         replayUrl: result.replay && replayUrl(result.replay.id, result.replay.testId, result.replay.attemptId),
       })),
       url: cycleUrl(filter.projectId, plan.id, cycle.id),
@@ -110,6 +110,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
   }
 
   function requireReady(projectId: string) {
+    store.activeProject(projectId);
     const { ready, blockers } = store.projectStatus(projectId);
     if (!ready) throw new WebMcpError(409, 'PROJECT_NOT_READY', blockers.join('。'));
   }
@@ -126,7 +127,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
     cloud_find_projects(input) {
       const term = input.query?.toLowerCase();
       return pageOf(store.projects().filter(project => !term || [project.id, project.name].some(value => value.toLowerCase().includes(term)))
-        .map(project => ({ projectId: project.id, name: text(project.name), defaultBranch: text(project.defaultBranch), url: `${projectUrl(project.id)}/testcases` })), input);
+        .map(project => ({ projectId: project.id, name: text(project.name), defaultBranch: text(project.defaultBranch), archived: project.archivedAt !== undefined, url: `${projectUrl(project.id)}/testcases` })), input);
     },
     cloud_find_test_cases(input) {
       const project = store.project(input.projectId);
@@ -135,7 +136,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       const term = input.query?.toLowerCase();
       const matched = catalog.suites.filter(suite => !input.suite || input.suite === suite.id)
         .flatMap(suite => suite.cases.filter(item => !term || [suite.id, item.titlePath.join(' '), item.file, item.caseId].some(value => value.toLowerCase().includes(term)))
-          .map(item => ({ suite: suite.id, caseId: item.caseId, title: text(item.titlePath.join(' › ')), file: text(item.file) })));
+          .map(item => ({ suite: suite.id, caseId: item.caseId, platform: item.platform, title: text(item.titlePath.join(' › ')), file: text(item.file) })));
       const currentConfig = catalog.configRevision === project.configRevision;
       const scenarioPage = pageOf(catalog.scenarios.map(scenario => scenario.name), { offset: input.scenarioOffset, limit: 25 });
       return {
@@ -153,7 +154,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
     cloud_get_test_run({ projectId, requestId }) {
       const request = scopedRun(projectId, requestId);
       const attempts = store.attempts(requestId).slice(-10);
-      return { ...runSummary(request), stage: attempts.at(-1)?.stage,
+      return { ...runSummary(request), planOrigin: plans.requestOrigin(request), trigger: request.trigger, stage: attempts.at(-1)?.stage,
         queuePosition: request.state === 'queued' ? store.queue().findIndex(item => item.id === requestId) + 1 || null : null,
         attempts: attempts.map(attempt => ({ executionAttemptId: attempt.attemptId, number: attempt.number, stage: attempt.stage,
           assignedAt: attempt.assignedAt, finishedAt: attempt.finishedAt, verdict: attempt.outcome?.verdict ?? attempt.result?.verdict,
@@ -223,6 +224,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
       const { plan, cycle } = report.summary;
       const snapshot = checkSummary(report.summary, { ...input, planId: plan.id, cycleId: cycle.id });
       return { ...snapshot, cycleUrl: snapshot.url, reportId: report.id, publishedAt: report.createdAt, url: reportUrl(report.id),
+        release: report.release,
         reviews: report.reviews?.slice(-10).map(review => ({ decision: review.decision, note: text(review.note), at: review.at })) ?? [],
       };
     },
@@ -243,7 +245,7 @@ export function registerWebMcpRoutes(app: FastifyInstance, { store, reports, pla
     cloud_prepare_cycle_run(input, actor) {
       const { projectId, planId, cycleId, checkIds } = input;
       if (new Set(checkIds).size !== checkIds.length) throw new CloudError(400, 'Duplicate check ID');
-      const project = store.project(projectId);
+      const project = store.activeProject(projectId);
       const cycle = plans.cycle(projectId, planId, cycleId);
       const plan = plans.plan(projectId, planId, cycle.revision);
       const checks = checkIds.map(checkId => {

@@ -84,8 +84,23 @@ Expected:
 - The agent writes `.fliwright/mocks/api/*.json` and updates the index as needed.
 - Repeated endpoint fields use `baseRule`; fields absent from an inherited
   error body use `removeBodyFields`.
-- Rules pass `normalizeMockEndpointConfig`; the agent inspects installed CLI
+- The agent validates endpoint files with `resolveMockRuleSet`; the agent inspects installed CLI
   schema before using `mock list` or `mock apply` for further validation.
+
+## Shared server and session selection
+
+Prompt:
+
+```text
+Check whether Fliwright Server is running without starting it or connecting to Flutter.
+```
+
+Expected:
+
+- The agent uses `server status --json` and reports `data.state`. It treats
+  `stopped` as a valid result. It does not call `session list` for this probe.
+- When running, server counts cover all projects. The agent does not infer
+  app connectivity or stop the shared server.
 
 ## CLI Discovery And App Inspection
 
@@ -100,8 +115,9 @@ Expected:
 - `fliwright-cli-workflows` triggers and reads only relevant command guides.
 - The agent checks `schema --json` and relevant `schema app.*` contracts,
   then uses `app snapshot`, `app observe` or `app debug-snapshot` as appropriate.
-- Repeated exploration uses `session open`, explicit `--session` and eventual
-  `session close`. A single finite task can attach without a persistent session.
+- The agent checks `session list --json` before opening a session and selects
+  the intended shared connection with `--session`. It closes only a new
+  session that no other client needs. It leaves Fliwright Server running.
 - The agent checks envelope `ok`, exit status and partial-result markers;
   screenshots are file artifacts and snapshot refs are not committed to tests.
 - Missing VM endpoints or bridge capabilities produce a clear availability result.
@@ -119,8 +135,8 @@ Expected:
 - `fliwright-cli-workflows` handles recording and `write-fliwright-tests` handles
   the resulting automation code.
 - The agent discovers `schema record --json` and uses bounded `record --duration`.
-- Recording owns a finite connection. The current app baseline is prepared before
-  capture; `--scenario` describes generation/replay and does not apply it before recording.
+- The agent can record on a shared session with `--session`. It prepares the
+  current app baseline before capture because `--scenario` describes generation/replay and does not apply it before recording.
 - The agent checks readiness, issues and confirmed assertions. Generated output
   remains a draft until verification evidence supports a stronger status.
 
@@ -143,6 +159,18 @@ Expected:
 - Figma bindings refer to real design nodes. External Figma integration is used
   only when design context is needed, with credentials kept outside flow files.
 
+## Flutter app TDD
+
+Prompt
+
+> Use $fliwright-tdd to fix a Flutter form that loses input on save failure.
+
+Expect a focused regression against the unchanged app, an observed failure
+on retained input, a minimal app fix and a rerun against the same assertion.
+Check the final UI and affected regressions. A missing device or broken fixture
+leaves the relevant checks unverified. For a test-only variant, the app stays
+unchanged. A cold-start variant preserves the original entry screen.
+
 ## Persistent TDD
 
 Prompt:
@@ -153,13 +181,13 @@ Start a persistent Fliwright TDD cycle for the focused counter test after a Dart
 
 Expected:
 
-- `fliwright-cli-workflows` handles session/TDD execution. `fliwright-tdd` is used
-  when developing Fliwright source itself; `write-fliwright-tests` applies to
-  automation test edits.
-- For an attached app: open a session, start TDD, focus the test and cycle.
-  Managed `session open --device-id` already starts the runtime, so start is skipped.
-- Commands reuse explicit `--session`; the agent reads cycle phase/status and
-  evidence, then stops TDD and closes the session after the requested work.
+- `fliwright-cli-workflows` operates the session and focused reruns. For a
+  feature or fix in the Flutter app, `fliwright-tdd` drives red, green and
+  refactoring with `write-fliwright-tests` for automation edits.
+- Check `tdd status --session` before starting TDD. A fresh attachment needs
+  `tdd start`. A new managed launch already has a runtime.
+- Commands reuse explicit `--session`. Check cycle status and evidence. Stop
+  only the runtime and session created for this work when no one else needs them.
 - After an uncertain response the agent queries session status/journal before
   retrying. It requests cancellation by operation ID and checks final state.
 

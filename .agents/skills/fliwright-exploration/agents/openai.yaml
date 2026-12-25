@@ -1,0 +1,4 @@
+interface:
+  display_name: "Fliwright 页面探索"
+  short_description: "读源码、点击和截图，记录页面路径并从已有地图续跑"
+  default_prompt: "使用 $fliwright-exploration 从已有地图接着探索，核对源码和现场画面，记录每个新页面和待办分支。"

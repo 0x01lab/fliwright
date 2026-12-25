@@ -7,7 +7,7 @@ vi.mock('../src/device-reporting.js', () => ({ reportWorkerDevices: mocks.invent
 vi.mock('../src/catalog-scanner.js', () => ({ runCatalogScanner: mocks.scanner }));
 vi.mock('@fliwright/cloud-protocol', async original => ({ ...await original<object>(), WorkerControlClient: class {
   connected = true; revision = 0;
-  async ready() {} close() {} onConnected() { return () => {}; }
+  async ready() {} close() {} onConnected() { return () => {}; } onDisconnected() { return () => {}; }
   async request() { return { workerId: 'mac', devices: [] }; }
   waitForWork(_revision: number, signal: AbortSignal) { return new Promise<void>((resolve) => { signal.addEventListener('abort', () => resolve(), { once: true }); if (signal.aborted) resolve(); }); }
 } }));

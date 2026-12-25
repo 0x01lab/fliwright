@@ -63,7 +63,7 @@ export class DevicesTreeProvider implements vscode.TreeDataProvider<DeviceTreeNo
       ? vscode.TreeItemCollapsibleState.Expanded
       : vscode.TreeItemCollapsibleState.None);
     item.description = statusDescription(state);
-    item.tooltip = statusTooltip(state);
+    item.tooltip = state.sessionId ? `${statusTooltip(state)}\nSession ${state.sessionId}` : statusTooltip(state);
     item.contextValue = `device-${state.status}`;
     item.iconPath = new vscode.ThemeIcon(statusIcon(state));
     if (state.status === 'disconnected' || state.status === 'error') {
@@ -77,7 +77,8 @@ export class DevicesTreeProvider implements vscode.TreeDataProvider<DeviceTreeNo
 }
 
 function statusLabel(state: DeviceConnectionState): string {
-  if (state.status === 'connected') return 'Connected';
+  if (state.deviceName && isActiveConnectionState(state)) return state.deviceName;
+  if (state.status === 'connected') return 'Flutter device';
   if (state.status === 'recording') return 'Recording';
   if (state.status === 'running') return 'Running Tests';
   if (state.status === 'scanning') return 'Scanning';
@@ -87,7 +88,8 @@ function statusLabel(state: DeviceConnectionState): string {
 }
 
 function statusDescription(state: DeviceConnectionState): string | undefined {
-  if (state.status === 'connected' || state.status === 'connecting' || state.status === 'recording') return state.url;
+  if (state.status === 'connecting') return 'Connecting to Flutter';
+  if (state.status === 'connected' || state.status === 'recording') return [state.appName, state.platform, state.status === 'connected' ? 'Connected' : 'Recording'].filter(Boolean).join(' · ');
   if (state.status === 'running') return state.label;
   if (state.status === 'scanning') return state.label ?? 'Searching for VM Service';
   if (state.status === 'error') return state.message;
@@ -95,12 +97,12 @@ function statusDescription(state: DeviceConnectionState): string | undefined {
 }
 
 function statusTooltip(state: DeviceConnectionState): string | undefined {
-  if (state.status === 'connected') return `${state.url}\nConnected ${new Date(state.connectedAt).toLocaleString()}`;
-  if (state.status === 'recording') return `${state.url}\nRecording since ${new Date(state.startedAt).toLocaleString()}`;
+  if (state.status === 'connected') return `${state.appName ?? 'Flutter app'}\nConnected ${new Date(state.connectedAt).toLocaleString()}`;
+  if (state.status === 'recording') return `${state.appName ?? 'Flutter app'}\nRecording since ${new Date(state.startedAt).toLocaleString()}`;
   if (state.status === 'running') return `${state.label}\nStarted ${new Date(state.startedAt).toLocaleString()}`;
   if (state.status === 'scanning') return state.label ?? 'Searching local Flutter debug sessions and VM Service ports';
-  if (state.status === 'connecting') return state.url;
-  if (state.status === 'error') return `${state.url ? `${state.url}\n` : ''}${state.message}`;
+  if (state.status === 'connecting') return 'Connecting to Flutter';
+  if (state.status === 'error') return state.message;
   return undefined;
 }
 

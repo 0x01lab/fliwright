@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { chmod, mkdir, mkdtemp, readdir, writeFile, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { collectCatalog, catalogCaseId } from '../src/catalog.js';
+import { collectCatalog, collectTestCases, catalogCaseId } from '../src/catalog.js';
 import { runCommand } from '../src/commands/run.js';
 
 describe('catalog collection and exact selection', () => {
@@ -146,3 +146,44 @@ it('collects multiple test files in one cases-only pass without scanning Mock re
     expect(result.find(file => file.file === 'broken.test.mjs')?.errors).toEqual([expect.stringContaining('invalid fixture')]);
   } finally { await rm(root, { recursive: true, force: true }); }
 }, 15000);
+
+it('collects and runs a virtual user from the project snapshot with a CLI scenario', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'fliwright-catalog-user-'));
+  try {
+    await symlink(resolve('../../node_modules'), join(root, 'node_modules'));
+    await writeFile(join(root, 'fliwright.config.ts'), `export default {
+      users: { alice: { name: 'Alice', description: 'First visit', scenarios: ['guest'] } },
+      scenarios: {
+        guest: { name: 'guest', layers: [{ kind: 'auth', state: 'guest' }] },
+        outage: { name: 'outage', layers: [{ kind: 'app', capability: 'market', method: 'outage' }] },
+      },
+    };`);
+    await writeFile(join(root, 'alice.test.mjs'), `
+      import { createFliwrightTest } from ${JSON.stringify(import.meta.resolve('@fliwright/vitest'))};
+      import { expect } from 'vitest';
+      const calls = [];
+      const driver = { app: { invoke: async (_, method) => { calls.push(method); return { isAuthenticated: false }; } },
+        getDiagnostics: () => [], healing: { getReports: () => [] }, mock: {}, dispose: async () => {} };
+      const test = createFliwrightTest({ vmServiceUrl: 'ws://unused', recording: { mode: 'off' } }, { driverProvider: async () => driver });
+      test.as('alice')('guest sees outage', () => expect(calls).toEqual(['clearSession', 'getStatus', 'outage']));
+    `);
+    const catalog = await collectCatalog({ cwd: root, suites: { smoke: '*.test.mjs' } });
+    expect(catalog.suites[0].cases[0]).not.toHaveProperty('virtualUser');
+    const [file] = await collectTestCases({ cwd: root, patterns: ['*.test.mjs'] });
+    const selected = file.cases[0];
+    expect(selected.titlePath).toEqual(['guest sees outage']);
+    expect(selected.caseId).not.toBe(catalogCaseId(selected.file, selected.titlePath, selected.duplicateIndex));
+    expect(selected.caseId).toBe(catalogCaseId(selected.file, selected.titlePath, selected.duplicateIndex, 'alice'));
+    expect(selected.caseId).not.toBe(catalogCaseId(selected.file, selected.titlePath, selected.duplicateIndex, 'bob'));
+    expect(catalog.suites[0].cases[0].caseId).toBe(selected.caseId);
+    expect(selected.virtualUser).toEqual({ id: 'alice', name: 'Alice' });
+    const runsRoot = join(root, 'runs');
+    const run = await runCommand({ cwd: root, testPattern: selected.file, caseSelection: selected, scenario: 'outage', runsRoot, print: false },
+      { resolveVmUrl: async () => 'ws://unused' });
+    expect(run.passed, JSON.stringify(run)).toBe(true);
+    const runDir = join(runsRoot, run.artifacts!.runId);
+    const manifest = JSON.parse(await readFile(join(runDir, 'run.json'), 'utf8'));
+    const result = JSON.parse(await readFile(join(runDir, manifest.tests[0].attempts[0].resultPath), 'utf8'));
+    expect(result.virtualUser).toEqual({ id: 'alice', name: 'Alice' });
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, 30000);

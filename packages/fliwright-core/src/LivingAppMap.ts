@@ -48,8 +48,8 @@ const entityDirectories = {
   surface: 'surfaces', state: 'states', interaction: 'interactions', transition: 'transitions', annotation: 'annotations',
 } as const;
 
-function stableId(id: string): string {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id) || id.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id)) {
+export function stableId(id: string): string {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(id) || id.endsWith('.') || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(id)) {
     throw new Error(`Invalid App Map ID: ${id}`);
   }
   return id;
@@ -102,7 +102,7 @@ export function validateAppMap(map: AppMap): void {
     const refs = [`surface/${entity.surfaceId}`];
     if (entity.kind === 'transition') refs.push(`surface/${entity.toSurfaceId}`, `interaction/${entity.surfaceId}/${entity.actionId}`);
     if (refs.some(ref => !entities.has(ref) || (entity.origin !== 'whitebox' && entities.get(ref)?.origin === 'whitebox'))) {
-      throw new Error(`Unresolved App Map reference: ${appMapEntityKey(entity)}`);
+      throw new Error(`Unresolved App Map reference: ${appMapEntityKey(entity)} in ${appMapEntityFile(entity)}`);
     }
   }
 }

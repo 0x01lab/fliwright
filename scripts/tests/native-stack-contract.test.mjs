@@ -59,6 +59,39 @@ test('source-only Flutter host fixtures govern imports and reject generated or d
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
+test('native Swift package products and lockfile pins must match the approved contract', () => {
+  const root = mkdtempSync(join(tmpdir(), 'native-swift-packages-'));
+  try {
+    const projectDirectory = join(root, 'studio/Studio.xcodeproj');
+    const swiftpm = join(projectDirectory, 'project.xcworkspace/xcshareddata/swiftpm');
+    mkdirSync(swiftpm, { recursive: true });
+    const url = 'https://example.com/Editor.git';
+    const project = `packageReferences = (package /* Editor */,);
+      package /* Editor */ = { isa = XCRemoteSwiftPackageReference; repositoryURL = "${url}";
+        requirement = { kind = exactVersion; version = 1.2.3; }; };
+      editor = { isa = XCSwiftPackageProductDependency; package = package /* Editor */; productName = Editor; };`;
+    const projectFile = join(projectDirectory, 'project.pbxproj');
+    const lockFile = join(swiftpm, 'Package.resolved');
+    const stack = { nativeProjects: { studio: {
+      sources: [], project: 'Studio.xcodeproj/project.pbxproj', schemes: [], allowedImports: [], requiredBuildSettings: {},
+      swiftPackages: [{ url, version: '1.2.3', products: ['Editor'] }],
+    } } };
+    writeFileSync(projectFile, project);
+    assert.match(validateNativeStack(root, stack).join('\n'), /Package.resolved/);
+    writeFileSync(lockFile, JSON.stringify({ pins: [{ location: url, state: { version: '1.2.3', revision: 'abc' } }] }));
+    assert.deepEqual(validateNativeStack(root, stack), []);
+    for (const modified of [project.replace('exactVersion', 'upToNextMajorVersion'),
+      project.replace('productName = Editor', 'productName = Other'),
+      `${project} local = { isa = XCLocalSwiftPackageReference; relativePath = Editor; };`]) {
+      writeFileSync(projectFile, modified);
+      assert.match(validateNativeStack(root, stack).join('\n'), /Swift packages/);
+    }
+    writeFileSync(projectFile, project);
+    writeFileSync(lockFile, JSON.stringify({ pins: [{ location: url, state: { version: '1.2.4', revision: 'def' } }] }));
+    assert.match(validateNativeStack(root, stack).join('\n'), /pin the approved Swift packages/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('Android source fixtures govern Java/Kotlin imports and refuse generated Gradle projects', () => {
   const root = mkdtempSync(join(tmpdir(), 'android-fixture-stack-'));
   try {

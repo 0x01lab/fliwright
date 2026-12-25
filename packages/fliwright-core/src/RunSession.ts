@@ -46,6 +46,8 @@ export interface RunSessionOperation {
 }
 
 export interface RunSessionResult {
+  /** Public identity only. Scenario layers and user descriptions stay in project configuration. */
+  virtualUser?: { id: string; name: string };
   runId: string;
   testId: string;
   testName: string;
@@ -77,6 +79,7 @@ export interface RunSessionResult {
 }
 
 export interface RunSessionOptions {
+  virtualUser?: RunSessionResult['virtualUser'];
   runId: string;
   testId: string;
   testName: string;
@@ -356,6 +359,7 @@ export class RunSession {
       runId: this.options.runId,
       testId: this.options.testId,
       testName: this.options.testName,
+      ...(this.options.virtualUser ? { virtualUser: { ...this.options.virtualUser } } : {}),
       ...(this.options.testFile ? { testFile: this.options.testFile } : {}),
       ...(this.options.testPath ? { testPath: [...this.options.testPath] } : {}),
       ...(this.options.attemptId ? { attemptId: this.options.attemptId } : {}),

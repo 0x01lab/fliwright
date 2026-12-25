@@ -1,0 +1,17 @@
+default:
+  image: node:26-bookworm-slim
+
+check-archive:
+  stage: test
+  script:
+    - node --test build.test.mjs
+
+deploy-reports:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "api"'
+  resource_group: report-pages
+  script:
+    - node build.mjs
+  pages:
+    publish: public

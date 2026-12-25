@@ -1,12 +1,4 @@
-/**
- * TDD Loop monitor controller: owns the {@link TddLoopPanel}, polls the read-only
- * {@link TddLoopStatusSource}, and registers the panel/take-over commands.
- *
- * Single-driver ownership (design principle 4): the controller is READ-ONLY. It never creates a
- * `FliwrightDriver`, never connects to a VM service, never spawns a flutter daemon. The take-over
- * command is opt-in and disabled by default — it only records a user-confirmed request that the
- * agent/CLI runtime cede the loop. It does NOT start a second driver here.
- */
+/** Monitor the shared TDD runtime and retain control only while its panel is open. */
 import * as vscode from 'vscode';
 import { TddLoopPanel } from './TddLoopPanel.js';
 import type { TddLoopStatusSource } from './TddLoopStatusSource.js';
@@ -20,9 +12,9 @@ export const TDD_LOOP_REFRESH_COMMAND = 'fliwright.refreshTddLoop';
 export const TDD_LOOP_TAKE_OVER_COMMAND = 'fliwright.tddTakeOver';
 
 /** Configuration key gating the take-over command. */
-export const TDD_LOOP_TAKE_OVER_ENABLED_CONFIG = 'fliwright.tddTakeOverEnabled';
+export const TDD_LOOP_TAKE_OVER_ENABLED_CONFIG = 'tddTakeOverEnabled';
 
-/** Auto-refresh interval (ms). Conservative: the source is a file poll. */
+/** Auto-refresh interval (ms). */
 const DEFAULT_AUTO_REFRESH_MS = 3000;
 
 export interface TddLoopControllerOptions {
@@ -48,6 +40,7 @@ export class TddLoopController implements vscode.Disposable {
   ) {
     this.autoRefreshMs = options.autoRefreshMs ?? DEFAULT_AUTO_REFRESH_MS;
     this.panel = new TddLoopPanel(extensionUri, {
+      onClose: () => this.stopMonitoring(),
       onRefresh: async () => { await this.refresh(); },
     });
   }
@@ -58,14 +51,12 @@ export class TddLoopController implements vscode.Disposable {
       vscode.commands.registerCommand(TDD_LOOP_OPEN_COMMAND, async () => {
         const snapshot = await this.refresh();
         this.panel.open(snapshot);
+        this.startAutoRefresh();
       }),
       vscode.commands.registerCommand(TDD_LOOP_REFRESH_COMMAND, async () => {
         const snapshot = await this.refresh();
         this.panel.update(snapshot);
       }),
-      // Take-over is opt-in (design principle 4). Hidden unless the user enables it in settings
-      // AND arms it via this command (which itself prompts for confirmation). It never starts a
-      // second driver locally — it only signals intent to the CLI-owned runtime.
       vscode.commands.registerCommand(TDD_LOOP_TAKE_OVER_COMMAND, async () => {
         if (!this.isTakeOverEnabled()) {
           await vscode.window.showInformationMessage(
@@ -73,12 +64,20 @@ export class TddLoopController implements vscode.Disposable {
           );
           return;
         }
+        if (!this.source.takeOver) return;
+        const snapshot = await this.refresh();
+        if (!snapshot) throw new Error('Open a single active TDD session before taking control.');
+        this.panel.open(snapshot);
+        this.startAutoRefresh();
         const choice = await vscode.window.showWarningMessage(
           'Request TDD loop take-over?',
-          { modal: true, detail: 'This records a take-over request for the running CLI-owned TDD runtime. VS Code remains read-only until the agent/CLI side explicitly stops or hands off the loop.' },
+          { modal: true, detail: 'Other clients will need to wait until this editor releases control before changing the loop.' },
           'Request take-over',
         );
         if (choice !== 'Request take-over') return;
+        if (!this.poll) return;
+        await this.source.takeOver();
+        if (!this.poll) { this.source.release?.(); return; }
         this.takeOverArmed = true;
         // No local driver is created here. The actual hand-off is owned by the CLI runtime side.
         await vscode.commands.executeCommand('fliwright.refreshTddLoop');
@@ -88,7 +87,7 @@ export class TddLoopController implements vscode.Disposable {
 
   /** Read the source once, push to the panel, and return the snapshot. */
   async refresh(): Promise<TddLoopSnapshot | undefined> {
-    const snapshot = await this.source.read();
+    const snapshot = await this.source.read().catch(()=>undefined);
     this.panel.update(snapshot);
     return snapshot;
   }
@@ -107,7 +106,7 @@ export class TddLoopController implements vscode.Disposable {
     return Boolean(cfg.get<boolean>(TDD_LOOP_TAKE_OVER_ENABLED_CONFIG));
   }
 
-  /** Whether a take-over request has been armed (for tests / status). Resets only on dispose. */
+  /** Whether a take-over request has been armed (for tests / status). Resets on panel close. */
   isTakeOverArmed(): boolean {
     return this.takeOverArmed;
   }
@@ -117,11 +116,18 @@ export class TddLoopController implements vscode.Disposable {
     return toTddLoopViewModel(snapshot);
   }
 
-  dispose(): void {
+  private stopMonitoring(): void {
+    this.takeOverArmed = false;
+    this.source.release?.();
     if (this.poll) {
       clearInterval(this.poll);
       this.poll = undefined;
     }
+  }
+
+  dispose(): void {
+    this.stopMonitoring();
+    this.source.dispose?.();
     this.panel.dispose();
     for (const d of this.disposables) d.dispose();
     this.disposables.length = 0;

@@ -16,7 +16,7 @@ describe('configuration snapshots', () => {
   it('round trips large settings through a private absolute path and retains scalar override priority', () => {
     const cacheRoot = temporaryRoot();
     const payload = 'x'.repeat(2 * 1024 * 1024);
-    const config = { recording: { mode: 'full' }, scenarios: {
+    const config = { recording: { mode: 'full' }, users: { alice: { name: 'Alice', avatar: '👩🏻‍🚀', scenarios: ['large'] } }, scenarios: {
       large: { name: 'large', layers: [{ kind: 'storage', seed: { payload } }] },
     } };
     const file = writeFliwrightConfigSnapshot(config, { cacheRoot });

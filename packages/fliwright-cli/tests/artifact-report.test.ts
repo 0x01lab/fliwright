@@ -72,6 +72,45 @@ it('generates a portable HTML report for successful tests with embedded step scr
   expect(html).not.toMatch(/<(?:script|link)[^>]+(?:src|href)=/);
 });
 
+it('uses the Cloud report layout and opens the first failure with its steps and inline evidence', async () => {
+  const f = await fixture();
+  const path = join(f.runDir, 'report.json');
+  const report = JSON.parse(await readFile(path, 'utf8'));
+  report.results.push({ name: '退款', status: 'failed', passed: false, duration: 140, error: '退款超时' },
+    { name: '取消', status: 'skipped', passed: false, duration: 0 });
+  await writeFile(path, JSON.stringify({ ...report, passed: false, status: 'failed', totalTests: 3 }));
+  await writeFile(join(f.runDir, 'run.json'), JSON.stringify({ ...f.manifest, status: 'failed' }));
+  expect((await f.invoke()).exitCode).toBe(0);
+  const html = await readFile(f.output, 'utf8');
+  expect(html).toContain('<strong>33.3%</strong>');
+  expect(html).toContain('<dt>用例总数</dt><dd>3</dd>');
+  expect(html.match(/aria-expanded="(?:true|false)"/g)).toEqual(['aria-expanded="false"', 'aria-expanded="true"', 'aria-expanded="false"']);
+  expect(html).toContain('<table aria-label="执行步骤">');
+  expect(html).toContain('aria-label="查看第 1 步截图"');
+  expect(html).toContain('class="report-images"');
+  expect(html.split(png.toString('base64'))).toHaveLength(2);
+  expect(html).toContain('打印当前筛选和展开的内容');
+  expect(html).not.toContain('未提供测试用例描述');
+});
+
+it('orders nested steps and shares a failure screenshot referenced by multiple steps', async () => {
+  const f = await fixture('failed');
+  const node = f.timeline.nodes[0];
+  await writeFile(join(f.attempt, 'timeline.json'), JSON.stringify({ ...f.timeline, nodes: [
+    { ...node, id: 'check', parentId: 'pay', title: '核对订单金额', artifacts: [], error: {
+      appState: { screenshotPath: 'screen.png' }, message: '金额不一致', expected: 108, actual: 128,
+    } },
+    { ...node, id: 'pay', title: '提交订单' },
+  ] }));
+  expect((await f.invoke()).exitCode).toBe(0);
+  const html = await readFile(f.output, 'utf8');
+  expect(html.indexOf('提交订单')).toBeLessThan(html.indexOf('核对订单金额'));
+  expect(html).toContain('aria-label="查看第 2 步截图" data-image="0"');
+  expect(html).toContain('预期值　108');
+  expect(html).toContain('实际值　128');
+  expect(html.split(png.toString('base64'))).toHaveLength(2);
+});
+
 it('embeds the matching workspace app icon in a headerless offline report', async () => {
   const f = await reviewFixture();
   f.review.release.app = 'Exio App';
@@ -86,7 +125,7 @@ it('embeds the matching workspace app icon in a headerless offline report', asyn
   expect(html).not.toContain('class="topbar"');
   expect(html).not.toContain('class="brand"');
   expect(html).toContain('id="theme"');
-  expect(html).toContain('<footer><span>发版测试审核报告</span><button id="print"');
+  expect(html).toMatch(/<div class="report-controls">[\s\S]*?<button id="print"/);
 });
 
 it('keeps reports qualified when a project has no icon and never uses another app icon', async () => {
@@ -258,7 +297,7 @@ it('presents GitLab issues, case descriptions and results for release review wit
   expect(html).toContain('href="https://gitlab.example.com/mobile/app/-/work_items/128"');
   expect(html.includes('每一次执行，清晰可见')).toBe(false);
   expect(html.includes('AUTOMATION REPORT')).toBe(false);
-  expect(html.includes('通过率')).toBe(false);
+  expect(html).toContain('<strong>100%</strong><span>通过率</span>');
 });
 
 it.each(['failed', 'skipped', 'interrupted', 'running'])('does not qualify a release containing a %s test', async status => {
@@ -673,4 +712,36 @@ it('keeps missing supporting evidence visible and does not claim a passing case'
   expect(response.exitCode).toBe(1);
   expect(JSON.parse(response.stdout).data.blockers).toContain('CHECKOUT-01：部分覆盖的测试本次未执行（another test）。');
   expect(await readFile(f.output, 'utf8')).toContain('data-status="partial"');
+});
+
+it('reports the script step with its child screenshots, raw details and ungrouped evidence', async () => {
+  const f = await fixture();
+  const title = 'toBeVisible text=No <results>';
+  const metadata = { negated: true, text: 'do not print this input' };
+  const node = { ...f.timeline.nodes[0], title, kind: 'assertion', metadata };
+  await writeFile(join(f.attempt, 'setup.png'), png);
+  await writeFile(join(f.attempt, 'second.png'), png);
+  await writeFile(join(f.attempt, 'timeline.json'), JSON.stringify({ ...f.timeline, nodes: [
+    { ...node, id: 'setup', kind: 'action', title: 'tap key=main_nav_markets', artifacts: [{ kind: 'screenshot', path: 'setup.png' }] },
+    { ...node, id: 'group', kind: 'step', title: '搜索「<书籍>」并核对结果', metadata: {}, artifacts: [] },
+    { ...node, parentId: 'group', artifacts: [...node.artifacts, { kind: 'screenshot', path: 'second.png' }] },
+  ] }));
+  expect((await f.invoke()).exitCode).toBe(0);
+  const html = await readFile(f.output, 'utf8');
+  expect(html).toContain('<summary>搜索「&lt;书籍&gt;」并核对结果</summary>');
+  expect(html).toContain('not.toBeVisible text=No &lt;results&gt;');
+  expect(html.match(/alt="放大截图 [^"]+"/g)).toEqual([
+    'alt="放大截图 1.1 · 搜索「&lt;书籍&gt;」并核对结果"',
+    'alt="放大截图 1.2 · 搜索「&lt;书籍&gt;」并核对结果"',
+    'alt="放大截图 其他记录 1"',
+  ]);
+  expect(html).toContain('其他执行记录');
+  expect(html).toContain('tap key=main_nav_markets');
+  expect(html).not.toContain('点击主导航');
+  expect(html).not.toContain('do not print this input');
+  await rm(f.output);
+  await rm(join(f.attempt, 'timeline.json'));
+  await writeFile(join(f.attempt, 'result.json'), JSON.stringify({ ...f.result, evidenceStatus: 'disabled', operations: [{ ...node, outcome: 'passed' }] }));
+  expect((await f.invoke()).exitCode).toBe(0);
+  expect(await readFile(f.output, 'utf8')).toContain('not.toBeVisible text=No &lt;results&gt;');
 });

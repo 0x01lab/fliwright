@@ -139,7 +139,7 @@ export async function executeCatalogScan(lease: CatalogScanLease, root: string, 
     const git = (args: string[], cwd = directory) => command('git', [...gitOptions, ...args], cwd, gitEnv);
     let commit = lease.scan.commit;
     let head: string | undefined;
-    if (lease.scan.branch && (commit === unresolvedCatalogCommit || lease.push || lease.verifyBranch)) {
+    if (lease.scan.branch && (commit === unresolvedCatalogCommit || lease.verifyBranch)) {
       const ref = `refs/heads/${lease.scan.branch}`;
       const output = await git(['ls-remote', '--refs', '--', lease.project.repository, ref]);
       const sha = output.split('\n').map(line => line.split('\t')).find(([, name]) => name === ref)?.[0];
@@ -212,7 +212,7 @@ export async function executeCatalogScan(lease: CatalogScanLease, root: string, 
     signal.throwIfAborted();
     await writeFile(join(workspace, 'ready.json'), JSON.stringify({ projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision }), { flag: 'wx', mode: 0o600 });
     incompleteWorkspace = undefined;
-    return { catalog: { ...collected, catalogId: lease.scan.scanId, projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision, createdAt: Date.now(), status: 'ready' }, ...((lease.push || lease.verifyBranch) && head ? { head } : {}) };
+    return { catalog: { ...collected, catalogId: lease.scan.scanId, projectId: lease.scan.projectId, commit, configRevision: lease.scan.configRevision, createdAt: Date.now(), status: 'ready' }, ...(lease.verifyBranch && head ? { head } : {}) };
   } finally {
     try {
       if (incompleteWorkspace) {

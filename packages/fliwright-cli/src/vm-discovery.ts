@@ -3,7 +3,6 @@ import {
   explicitEndpointSource,
   normalizeVmServiceUrl,
   verifyVmServiceEndpoint,
-  workspaceEndpointSource,
   type VmServiceEndpoint,
   type VmServiceEndpointHealth,
   type VmServiceEndpointSource,
@@ -16,6 +15,9 @@ export interface ResolveOptions {
   configUrl?: string;
   cwd?: string;
   verify?: boolean;
+  pinCliFlag?: boolean;
+  platform?: 'android' | 'ios';
+  signal?: AbortSignal;
   env?: Record<string, string | undefined>;
 }
 
@@ -31,21 +33,25 @@ export async function resolveVmUrl(options: ResolveOptions = {}): Promise<string
   }
   const sources: VmServiceEndpointSource[] = [];
   if (options.cliFlag) sources.push(explicitEndpointSource(options.cliFlag, { source: 'argument' }));
-  const envUrl = env.FLIWRIGHT_VM_URL ?? env.FLIWRIGHT_VM_SERVICE_URL;
-  if (envUrl) sources.push(explicitEndpointSource(envUrl, { source: 'environment' }));
-  if (options.configUrl) sources.push(explicitEndpointSource(options.configUrl, { source: 'project-config' }));
-  sources.push(workspaceEndpointSource({ cwd: options.cwd }));
-  sources.push(portScanEndpointSource());
+  if (!options.cliFlag || !options.pinCliFlag) {
+    const envUrl = env.FLIWRIGHT_VM_URL ?? env.FLIWRIGHT_VM_SERVICE_URL;
+    if (envUrl) sources.push(explicitEndpointSource(envUrl, { source: 'environment' }));
+    if (options.configUrl) sources.push(explicitEndpointSource(options.configUrl, { source: 'project-config' }));
+    sources.push(portScanEndpointSource());
+  }
 
-  const verify = options.verify ? verifyVmServiceEndpoint : acceptEndpoint;
+  const verify = options.verify
+    ? (endpoint: VmServiceEndpoint) => verifyVmServiceEndpoint(endpoint, { signal: options.signal })
+    : acceptEndpoint;
   try {
     const lease = await new VmServiceEndpointResolver(sources, {
       cwd: options.cwd,
       verify,
-      persistWorkspaceCache: options.verify,
-    }).acquire();
+      persistWorkspaceCache: false,
+    }).acquire({ platform: options.platform });
     return lease.url;
   } catch {
+    options.signal?.throwIfAborted();
     return null;
   }
 }

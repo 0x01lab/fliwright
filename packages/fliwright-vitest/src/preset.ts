@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { mergeFliwrightConfig, readFliwrightEnvironment, resolveFliwrightProjectRoot, resolveFliwrightRunsRoot, resolveFliwrightCacheRoot, writeFliwrightConfigSnapshot } from '@fliwright/core';
-import type { FliwrightPathsConfig, FliwrightRecordingConfig, ScenarioExecutionMode, TestScenario, NativeConfig, SupportSettingsDefinition } from '@fliwright/core';
+import type { FliwrightPathsConfig, FliwrightRecordingConfig, ScenarioExecutionMode, TestScenario, VirtualUser, NativeConfig, SupportSettingsDefinition } from '@fliwright/core';
 
 export interface FliwrightVitestPresetOptions {
   native?: NativeConfig;
@@ -13,6 +13,7 @@ export interface FliwrightVitestPresetOptions {
   cacheRoot?: string;
   projectRoot?: string;
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
 }

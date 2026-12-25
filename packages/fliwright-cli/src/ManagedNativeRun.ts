@@ -26,7 +26,7 @@ export async function prepareNativeRun(cwd: string, options: { deviceId: string;
   const launch = options.launch ? { ...options.launch, flutterArgs: [...(options.launch.flutterArgs ?? [])],
     requiredCapabilities: [...(options.launch.requiredCapabilities ?? [])] } : undefined;
   const config = await resolveProjectConfig(cwd);
-  const resolver = new ScenarioResolver(config.scenarios ?? {});
+  const resolver = new ScenarioResolver(config.scenarios ?? {}, config.users);
   const selected = options.scenario === undefined ? config.defaultScenario : options.scenario;
   const scenario = selected ? resolver.resolve(selected) : undefined;
   const deviceLayer = scenario ? validateScenarioDevicePreparation(scenario) : undefined;
@@ -72,7 +72,7 @@ export async function prepareNativeRun(cwd: string, options: { deviceId: string;
       if (closing || quiescing || failed) throw new Error('Managed native preparation is unusable after failed or unconfirmed work.');
       if (active) throw new Error('Managed native preparation is already running.');
       validateAttempt(request);
-      const current = request.scenarioName ? resolver.resolve(request.scenarioName) : undefined;
+      const current = request.scenarioName ? resolver.resolveAttempt(request.scenarioName) : undefined;
       if (current && fingerprintScenario(current) !== request.scenarioFingerprint) throw new Error('Managed native scenario differs from the frozen supervisor configuration.');
       // Destructive declarations remain gated until platform acceptance.
       if (current) validateScenarioDevicePreparation(current);

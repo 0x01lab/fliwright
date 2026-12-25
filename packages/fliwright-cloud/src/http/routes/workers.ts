@@ -11,7 +11,6 @@ import { param, query } from '../request.js';
 
 export function registerWorkerRoutes(app: FastifyInstance, ctx: RouteContext) {
   const { store } = ctx;
-
   app.get('/api/worker-pairings', (req) => {
     ctx.pairingAdmin(req);
     return store.listWorkerPairings();

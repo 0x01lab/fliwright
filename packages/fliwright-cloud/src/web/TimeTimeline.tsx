@@ -1,5 +1,5 @@
 import { Button } from './components/ui/button.js';
-import { Minus, Plus } from 'lucide-react';
+import { Minimize, Minus, Plus } from 'lucide-react';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './ui.js';
 import {
@@ -40,6 +40,7 @@ export function TimeTimeline({
   selectedScreenshotNodeId = selectedId,
   selectedScreenshotIndex = 0,
   controls,
+  onExitFullscreen,
   onContentHeightChange,
   playback,
 }: {
@@ -51,6 +52,7 @@ export function TimeTimeline({
   selectedScreenshotNodeId?: string;
   selectedScreenshotIndex?: number;
   controls?: React.ReactNode;
+  onExitFullscreen?: () => void;
   onContentHeightChange?: (height: number) => void;
   playback?: {
     playing: boolean;
@@ -209,11 +211,7 @@ export function TimeTimeline({
         <div className="flex items-center gap-2 text-xs [&>svg]:size-3.5 [&>svg]:text-muted-foreground [&>span]:text-[11px] [&>span]:text-muted-foreground" data-ui="trace-title">
           <Icon name="clock" />
           <b>执行时间轴</b>
-          <span>
-            {durationLabel(axis.durationMs)}
-            <span className="mx-2 text-border" data-ui="trace-separator">/</span>
-            {axis.entries.length} 个操作
-          </span>
+          <span>{axis.entries.length} 个操作</span>
         </div>
         <div className="flex items-center gap-1 max-sm:ml-auto pointer-coarse:[&>button]:min-h-9" data-ui="trace-tools">
           <span className="mr-2 flex items-center gap-1.5 text-[10px] text-muted-foreground max-sm:hidden [&_i]:size-2 [&_i]:rounded-sm" data-ui="trace-legend">
@@ -254,6 +252,11 @@ export function TimeTimeline({
           >
             <Plus />
           </Button>
+          {onExitFullscreen && (
+            <Button variant="ghost" size="sm" className="ml-1" aria-label="退出全屏" title="退出全屏（Esc）" onClick={onExitFullscreen}>
+              <Minimize /><span className="max-sm:hidden">退出全屏</span>
+            </Button>
+          )}
         </div>
       </div>
       {hasEntries ? (

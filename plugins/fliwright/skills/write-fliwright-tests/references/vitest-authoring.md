@@ -15,17 +15,46 @@
 
 官网可能描述比项目更新的接口；核对版本标记与本地类型，不因示例需要而升级依赖。`test.scenario(name)` 是 Fliwright 扩展，签名以当前 `@fliwright/vitest` 的实现/类型为准，不把它当成 Vitest 原生 API。
 
+## 声明测试平台
+
+通用用例保留 `test(...)` 或 `test.scenario(name)(...)`。依赖 Android 返回键、模拟器传感器或 iOS 专属页面时，在注册阶段声明所需系统。平台值为小写 `android` 或 `ios`。以下片段复用项目的 `test`、`expect` 和 `guest` 场景。
+
+```typescript
+test.platform('ios')('iOS 访客登录方式', async ({ page, flow }) => {
+  await flow.step('确认访客可看到 Apple 登录入口', async () => {
+    await expect(page.getByText('使用 Apple 登录'), 'Apple 登录入口可见').toBeVisible();
+  });
+});
+
+test.scenario('guest').platform('android').for([
+  { route: '/settings', label: '设置页' },
+  { route: '/help', label: '帮助页' },
+])('Android 从 $label 返回首页', async ({ route, label }, { page, flow }) => {
+  await flow.step(`从${label}返回，确认显示首页`, async () => {
+    await page.goto(route);
+    await page.goBack();
+    await expect(page.getByText('首页')).toBeVisible();
+  });
+});
+```
+
+- 按 `scenario` → `platform` → Vitest 修饰符的顺序注册。每行参数继承同一个平台。构建环境等附加条件可用 `.platform('android').skipIf(!enabled)`，让平台信息在收集时可见。
+- 运行 `fliwright catalog --json`，核对 `data.suites[].cases[]` 的 `platform`、`disabled` 和标题。用 `--test-name` 按标题分批执行。平台选择依据用例元数据，静态跳过项不参与设备选择。[运行与验收](../../fliwright-cli-workflows/references/run-lifecycle.md#platform-selection)
+- `.platform(...)` 会自动请求 `driver`，并在场景和测试体执行前校验 VM 的系统。特殊冷启动 fixture 若要等 `aroundEach` 安装并启动 App 后才能提供 VM，可在项目共用的测试 options 中合并 `meta.fliwrightPlatform`，例如 `{ meta: { fliwrightPlatform: 'ios' as const } }`。使用 `--self-managed-app` 或编辑器 `fixture` 模式，并在 App 就绪后获取 Fliwright `driver` 完成系统校验。
+
 ## 参数化与场景
 
 同一个行为、相同基线、不同输入使用标准参数化。需要 Fliwright 或项目 fixtures 时优先 `test.for`：第一参数保留完整数据行，第二参数是测试上下文。
 
 ```typescript
 test.scenario('home.logged-in').for([
-  { target: 'home', key: 'home.balance' },
-  { target: 'assets', key: 'assets.balance' },
-] as const)('$target 显示已登录用户余额', async ({ target, key }, { page }) => {
-  await page.goto(`/${target}`);
-  await expect(page.getByKey(key), '余额可见').toBeVisible();
+  { target: 'home', label: '首页', key: 'home.balance' },
+  { target: 'assets', label: '资产页', key: 'assets.balance' },
+] as const)('$label 显示已登录用户余额', async ({ target, label, key }, { page, flow }) => {
+  await flow.step(`打开${label}，确认显示用户余额`, async () => {
+    await page.goto(`/${target}`);
+    await expect(page.getByKey(key), '余额可见').toBeVisible();
+  });
 });
 ```
 
@@ -49,7 +78,7 @@ for (const target of targets) {
 
 可复用的认证、Mock、storage 和入口状态用命名 `TestScenario`。hooks 用于局部准备、观测或清理，不能用它替代已有场景体系。
 
-本工作流在每个测试脚本中显式声明 hooks：`test.beforeEach` 调用项目 support 中适用的回首页方法（例如 Exio 的 `exio.openHome()`），`test.afterEach` 清除全部 App HTTP Mock 路由。support 封装不同 App 的路由重置、弹层处理与首页就绪逻辑；方法调用及 hook 注册保留在测试脚本中。优先复用已验证的方法，不统一硬编码 `page.goto('/home')`。完整代码及与场景准备、临时状态恢复的顺序见 [脚本内生命周期](./test-templates.md#脚本内生命周期)。
+先检查项目与场景已提供的初始化和清理，按[脚本内生命周期](./test-templates.md#脚本内生命周期)选择适合当前用例的起点和清理范围。
 
 `test.beforeEach` / `test.afterEach` 是 Vitest 标准 API；安装版本支持时，优先在项目导出的扩展 `test` 上注册，继承项目 fixture 类型。Fliwright 顶层导出的 `beforeEach` / `afterEach` 只声明基础 `{ page }` 类型，不能据此假设能访问项目 fixture。`beforeAll` / `afterAll` 没有每条测试的 Fliwright fixture 生命周期，不在其中访问 `page` 或 app fixture。
 
@@ -79,3 +108,5 @@ pnpm exec vitest list .fliwright/tests/example.test.ts --json --staticParse=fals
 核对预期用例 ID、完整名称、数量与唯一性；绑定已有计划时保持绑定一致。编辑器发现相关任务还要核对 Tests 列表或当前插件解析器的输出，不能以 Vitest 收集成功替代静态展开验证。
 
 类型检查必须包含改动的 `.fliwright/tests` 文件，不能只检查接入配置。交付区分：收集/编辑器发现、类型检查、真实 app 执行；未运行 app 时不声称业务通过。
+
+核对新建或修改的业务用例时，单独读一遍各个 [业务步骤](./test-templates.md#业务步骤与报告) 的标题，确认能看出操作、预期及参数行的区别。有本次运行记录时，检查 `timeline.json` 或报告中的主步骤顺序，展开核对关键操作、断言及失败位置。用原生 Vitest 校验的值还要对照脚本和运行结果，不能假设每条原生断言都生成独立节点。未录制时说明仅核查了脚本结构。

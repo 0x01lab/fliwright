@@ -2,15 +2,13 @@ import { it, expect } from 'vitest';
 import { mkdtemp, mkdir, readFile, writeFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Uri } from 'vscode';
 import { ScriptRunner } from '../src/scripts/ScriptRunner.js';
-import { terminalScriptCommand } from '../src/extension.js';
 
 it.each(['editor', 'terminal', 'editor support', 'terminal support'] as const)('runs a project script with the shared preset and configuration through the %s path', async (entry) => {
   const root = await mkdtemp(join(tmpdir(), 'fliwright-script-lifecycle-'));
-  const runId = `script-${entry}`;
+  let runId = `script-${entry}`;
   const runsRoot = join(root, 'runs');
   try {
     await symlink(resolve('../../e2e/node_modules'), join(root, 'node_modules'), 'dir');
@@ -47,15 +45,14 @@ import { script } from '${support ? '../support/app-script.js' : '@fliwright/vit
       expect(manifest.tests).toHaveLength(1);
       expect(report).toMatchObject({ passed: true, artifacts: { runId } });
     } else {
-      const command = await terminalScriptCommand(Uri.file(root), {
-        kind: 'scriptFile', uri: Uri.file(join(root, file)), label: 'proof',
+      const cli = resolve('../fliwright-cli/dist/index.js');
+      const {execFile} = await import('node:child_process');
+      const child = await promisify(execFile)(process.execPath,[cli,'script',file,'--json','--cwd',root,'--runs-root',runsRoot], {
+        cwd:root,env:{...process.env,FLIWRIGHT_RUN_ID:runId},timeout:15000,
       });
-      expect(command).toContain('--config');
-      expect(command.replace(/\\/g, '/')).toContain('vitest/vitest.mjs run qa/tasks/proof.script.ts');
-      const child = await promisify(exec)(command, {
-          cwd: root, env: { ...process.env, FLIWRIGHT_RUN_ID: runId, FLIWRIGHT_RUNS_ROOT: runsRoot }, timeout: 15000,
-        });
-      expect(child.stdout).toContain('1 passed');
+      const data = JSON.parse(child.stdout).data;
+      expect(data.passed).toBe(true);
+      runId = data.runId ?? data.artifacts.runId;
     }
     const files: string[] = [];
     const { glob } = await import('node:fs/promises');

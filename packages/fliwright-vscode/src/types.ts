@@ -239,14 +239,15 @@ export interface FormAnalyzeFieldEntry {
   field: FormAnalyzeResult['fields'][number];
 }
 
-export type DeviceConnectionState =
+export interface DeviceIdentity { sessionId?: string; deviceId?: string; deviceName?: string; appName?: string; platform?: string }
+export type DeviceConnectionState = DeviceIdentity & (
   | { status: 'disconnected' }
   | { status: 'scanning'; label?: string }
-  | { status: 'connecting'; url: string }
-  | { status: 'connected'; url: string; connectedAt: number }
-  | { status: 'recording'; url: string; startedAt: number }
-  | { status: 'running'; url?: string; startedAt: number; label: string }
-  | { status: 'error'; url?: string; message: string };
+  | { status: 'connecting' }
+  | { status: 'connected'; connectedAt: number }
+  | { status: 'recording'; startedAt: number }
+  | { status: 'running'; startedAt: number; label: string }
+  | { status: 'error'; message: string });
 
 export interface TestFileEntry {
   kind: 'testFile';
@@ -281,6 +282,7 @@ export interface TestCaseResult {
 }
 
 export interface RunResult {
+  homeReset?: import('@fliwright/cli/run').CliRunResult['homeReset'];
   /** Canonical run identity supplied by an integrated runner. */
   runId?: string;
   status?: TestCaseResult['status'];

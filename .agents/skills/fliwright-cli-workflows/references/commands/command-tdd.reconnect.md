@@ -65,7 +65,7 @@ Refresh the installed contract with `fliwright schema tdd.reconnect --json`. Tha
 
 ## Related commands
 
-- [session reconnect](./command-session.reconnect.md) — Refresh the host’s app connection after queued work settles.
+- [session reconnect](./command-session.reconnect.md) — Refresh the session’s app connection after queued work settles.
 - [tdd status](./command-tdd.status.md) — Read TDD status from a live session or the saved local status file.
 - [app snapshot](./command-app.snapshot.md) — Capture the app’s readable widget snapshot and opaque interaction refs.
 - [Command index](./index.md)

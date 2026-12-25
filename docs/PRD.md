@@ -14,8 +14,8 @@
 
 Fliwright 是一款针对 Flutter 生态的白盒 E2E 自动化框架。它提供类
 Playwright 的 TypeScript API、测试专用 Bridge、可复现的 CLI、结构化失败
-工件，并可通过 MCP 适配 Codex、Claude Code 等 AI Agent。CLI 是人类、脚本
-和 CI 的主产品入口；MCP 是可选的 Agent 协议适配层。
+工件。CLI、VS Code 和 Studio 通过本机 Fliwright Server 共享会话与任务。
+Codex 等 AI Agent 读取 Skills 后调用项目本地 CLI。
 
 ### 1.2 产品愿景
 成为 Flutter 领域可靠、可诊断、Agent 友好的白盒端到端测试基础设施。
@@ -33,11 +33,11 @@ Playwright 的 TypeScript API、测试专用 Bridge、可复现的 CLI、结构�
 Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + Dart）
 测试框架。它通过测试专用 Dart Bridge 与 VM Service 控制应用，因此是
 **低业务侵入的白盒方案，而不是无需插桩的黑盒方案**。基础能力包括测试
-执行、录制、断言、场景准备、Mock 与失败工件；MCP、AI、Figma 等属于适配
+执行、录制、断言、场景准备、Mock 与失败工件。AI、Figma 等属于适配
 或高级能力。
 
 ### 2.2 核心差异化优势
-- **Agent 友好架构**：稳定行为由 core/CLI 定义，VS Code 与 MCP 作为 adapters；基础测试不依赖 AI。
+- **Agent 友好架构**：CLI 提供可查询的命令契约和 JSON 结果，Agent 根据 Skills 执行任务并核对证据。
 - **低业务侵入**：通过独立测试入口初始化 Bridge，不要求修改业务 Widget；仍属于需要插桩的白盒方案。
 - **智能自愈引擎**：测试因 UI 微调失败时，自动通过多维特征匹配找到目标组件并继续执行，同时生成修复建议。
 - **声明式沙箱**：支持网络 Mock、状态注入，无需修改业务逻辑。
@@ -70,15 +70,15 @@ Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + D
 ### 3.2 AI 生成测试用例 — ✅ 已实现（Labs）
 - **描述**：基于 Flutter 源码或交互规格生成测试骨架；该能力是可选的 Agent/Labs 工作流，不是执行基础测试的前置条件。
 - **输入**：Flutter Dart 源码文件。
-- **技术实现**：生成逻辑由共享的 core/TDD 能力承担；MCP `development` profile 中的 `fliwright_generate_test` 是 Agent adapter，不在默认 `core` profile 内。
+- **技术实现**：共享的 core/TDD 能力负责生成逻辑，Agent 通过 `fliwright generate-test` 创建草稿。
 - **已实现能力**：
   - Dart 源码解析与 Widget 提取
   - 语义类型推断（从 `keyboardType`、`hintText` 等属性推断字段类型）
   - 自动选择器生成
-  - 可选 MCP specialist 工具集成
+  - 通过 `write-fliwright-tests` Skill 审查草稿与断言
 
 ### 3.3 测试失败上下文与 Agent 诊断 — ✅ 已实现
-- **描述**：测试失败时，生成可归档、可机器读取的结构化上下文。CLI/CI 可直接消费工件，AI Agent 可选择通过 MCP resource 或 specialist 工具读取。
+- **描述**：测试失败时，生成可归档、可机器读取的结构化上下文。CLI/CI 可直接消费工件，AI Agent 通过 CLI 查询失败记录和时间线。
 - **反馈内容**：
   - 失败时的屏幕截图（支持自定义像素比）
   - Widget 树 JSON 快照（优先使用 `ext.fliwright.snapshot`，回退到 `ext.fliwright.inspect`）
@@ -88,7 +88,7 @@ Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + D
   - `FailureCollector`：结构化失败上下文收集器，并行采集截图/Widget树/源码
   - `@fliwright/vitest`：自动在测试失败时写入结构化失败上下文和运行工件
   - CLI `fliwright artifacts`：供人类、CI 和其他工具查看或导出工件
-  - MCP `test_report` resource 与 `development` profile 的 `fliwright_get_failure`：供 AI Agent 按需读取
+  - `artifacts failures` 和 `artifacts timeline` 供 Agent 按需读取
 
 ### 3.4 Mock 环境搭建 (Fliwright Sandbox) — 🔄 部分实现
 - **描述**：为 Flutter 应用提供多层 Mock 能力。
@@ -150,7 +150,7 @@ Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + D
   2. 运行失败时，拉取当前屏幕所有可交互组件，进行模糊匹配打分
   3. 使用 `MultiDimensionalHealingStrategy` 多维评分：位置相似度、上下文相似度、文本相似度
   4. 得分超过阈值则重定向操作，生成 `HealingReport`
-  5. 将建议写入结构化报告；CLI/CI 可直接消费，可选 MCP adapter 可将其提供给 AI Agent
+  5. 将建议写入结构化报告；CLI、CI 和 AI Agent 都可以读取
 - **可扩展架构**：
   - `HealingStrategy` 接口：可注册自定义匹配策略
   - `FinderStrategy` 接口：可注册自定义查找策略
@@ -181,8 +181,8 @@ Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + D
 
 | 客户端 | 状态 | 说明 |
 |--------|------|------|
-| **CLI** | ✅ 已实现 | 主产品入口；覆盖 run/init/doctor/record，以及 app、scenario、mock、artifacts、mcp、flow、tdd 命令组 |
-| **MCP Server** | ✅ 已实现 | 默认 `core` profile 正好 8 个意图级工具；`development`、`tdd`、`flow`、`full` 为显式选择的 specialist profiles |
+| **CLI** | ✅ 已实现 | 主产品入口；覆盖 run/init/doctor/record，以及 app、scenario、mock、artifacts、server、session、flow、tdd 命令组 |
+| **Fliwright Server** | ✅ 已实现 | 按用户启动本机服务，协调项目授权、会话复用、任务控制与订阅 |
 | **Vitest 集成** | ✅ 已实现 | `@fliwright/vitest` 开箱即用 |
 | **VS Code 插件** | 🔄 部分实现 | 8 个侧栏视图 + 80 个命令，待 Marketplace 与真实用户验证 |
 | **Electron 桌面应用** | 非目标 | Developer Preview 不新增独立桌面壳 |
@@ -211,14 +211,15 @@ Fliwright 是一个面向 Flutter 应用的跨语言（TypeScript/JavaScript + D
 - `fliwright scenario`：列出、应用和重置命名的确定性测试场景
 - `fliwright mock`：列出、查看、应用、清理 Mock 规则并查询调用记录
 - `fliwright artifacts`：查看或导出结构化运行工件
-- `fliwright mcp`：生成 MCP 主机配置、诊断 MCP 可执行文件或启动 MCP adapter
+- `fliwright server status|start|stop` 检查、启动或停止本机共享服务。
+- `fliwright session list|open|status|close` 选择项目会话、检查活动任务和释放连接。
 
-**MCP Server 产品约束**：
-- MCP 是 `@fliwright/core` 与 CLI capability 的 Agent adapter，不独立拥有测试语义。
-- `core` profile 默认只暴露以下 8 个工具：`fliwright_status`、`fliwright_connect`、`fliwright_observe`、`fliwright_interact`、`fliwright_run`、`fliwright_scenario`、`fliwright_mock`、`fliwright_record`。
-- `development`、`tdd`、`flow`、`full` profiles 控制 specialist 工具暴露面；细粒度工具不会污染默认 agent 上下文。
-- 测试报告等只读数据优先通过 resource/resource template 暴露。
-- 完整实现清单以 `harness/capabilities/packages/mcp.md` 为准。
+**本机共享服务**
+
+- CLI、VS Code 和 Studio 通过 Unix socket 协商协议和能力。项目命令按需启动服务，`server status` 只做探测。
+- 服务按项目和运行目录选择连接。打开会话可能复用现有连接，客户端退出后会话可继续存在。
+- `run` 和 `script` 使用选定会话的端点执行独立任务。录制和探索可以在共享会话上执行。客户端使用任务 ID 查询和控制任务，使用运行 ID 查找测试证据。
+- 详细流程见[本机服务与共享会话](./codex-integration.md#本机服务与共享会话)。
 
 VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-extension-design.md`。
 
@@ -246,14 +247,13 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 
 ### 5.2 各包测试覆盖
 
-| 包 | 测试文件数 | 关键测试 |
-|----|-----------|---------|
-| `fliwright-core` | 80 | Driver、Page、Locator、Assertion、Scenario、SelfHealing、FormHelper、MockManager、Recorder |
-| `fliwright-cli` | 13 | run、init、doctor、record、app、scenario、mock、artifacts、mcp、flow、tdd、config、vm-discovery |
-| `fliwright-mcp` | 26 | intent tools、specialist profiles、package entry、server 与资源契约 |
-| `fliwright-vscode` | 45 | TreeProviders、runner、viewer、编辑器与状态工作流 |
-| `fliwright-vitest` | 3 | fixtures、Scenario 与 lifecycle 集成 |
-| `fliwright-plugin-riverpod` | 3 | Adapter + Plugin + Driver 集成 |
+| 包 | 关键测试 |
+| --- | --- |
+| `fliwright-core` | Driver、Page、Locator、Assertion、Scenario、SelfHealing、FormHelper、MockManager、Recorder |
+| `fliwright-cli` 与本机服务 | 服务探测、跨进程复用、项目隔离、录制接管、任务恢复、CLI 命令路由 |
+| `fliwright-vscode` | TreeProviders、runner、viewer、编辑器与状态工作流 |
+| `fliwright-vitest` | fixtures、Scenario 与 lifecycle 集成 |
+| `fliwright-plugin-riverpod` | Adapter + Plugin + Driver 集成 |
 
 ### 5.3 AI 可消费文档
 
@@ -274,11 +274,13 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 |                        用户 / AI Agent / CI                            |
 +-----------------------------------------------------------------------+
                                     |
-            +-----------+-----------+-----------+
-            |           |           |           |
-      @fliwright/vitest  CLI    MCP Server   (VS Code)
-            |           |           |           |
-            +-----------+-----------+-----------+
+                 CLI             VS Code          Studio
+                  |                 |                |
+                  +-----------------+----------------+
+                                    |
+                         Fliwright Server (本机)
+                                    |
+                      项目会话操作 / 独立任务 (Vitest 等)
                                     |
                         (调用 @fliwright/core SDK 编程式API)
                                     |
@@ -350,9 +352,9 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 - **核心能力**：
   - `createFliwrightTest(config)`：创建 Vitest test fixture，自动管理 Driver 连接和断开
   - 共享 Driver 实例，多个测试用例复用同一连接
-  - 自动在测试失败时写入结构化失败上下文 JSON，供 CLI 工件和可选 MCP adapter 消费
+  - 自动在测试失败时写入结构化失败上下文 JSON，供 CLI 和 Agent 读取
   - `defineConfig()` 辅助函数配置 vmServiceUrl、timeout、screenshot 模式
-  - 环境变量支持：`FLIWRIGHT_VM_URL`、`FLIWRIGHT_MCP_FAILURE_CONTEXT_PATH`
+  - 环境变量支持：`FLIWRIGHT_VM_URL`、`FLIWRIGHT_VM_SERVICE_URL`
   - 自定义 `expect()` 函数集成自愈引擎
 
 #### 6.2.4 插件系统 — ✅ 已实现（PRD 新增章节）
@@ -480,7 +482,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 4. `FailureCollector` 在失败时已并行采集截图、Widget 树快照、源码定位。
 5. 自愈引擎生成 `HealingReport`（原始选择器 → 建议选择器、置信度、各维度评分）。
 6. `@fliwright/vitest` 将结构化失败上下文写入运行工件，CLI/CI 可直接读取。
-7. 如果使用 Agent，MCP Server 可通过 `test_report` resource 或 `development` profile 的 `fliwright_get_failure` 返回证据。
+7. Agent 使用运行 ID 调用 `fliwright artifacts failures` 和 `fliwright artifacts timeline`，核对对应尝试的证据。
 8. AI Agent 根据证据提出或应用选择器修改；该步骤不影响非 AI 的确定性测试流程。
 
 ### 6.4 与 Patrol 的对比
@@ -488,7 +490,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 |------|--------|-----------|----------|
 | 测试语言 | Dart | TypeScript + Dart 双语言 | ✅ |
 | 侵入性 | 需引入库和配置 | 测试入口插桩、无需改业务 Widget | ✅ |
-| AI 亲和度 | 低（Finder 难写） | 高（MCP 协议、结构化反馈） | ✅ |
+| AI 亲和度 | 低（Finder 难写） | 高（Skills、CLI schema 和结构化反馈） | ✅ |
 | 自愈能力 | 无 | 多维模糊匹配自愈 | ✅ |
 | Mock 环境 | 需手工编码 | 声明式网络 Mock + 状态注入 | 🔄 (网络+状态 ✅, 原生 ❌) |
 | 表单助手 | 无 | 内置、可配置、JSON 规则 | ✅ |
@@ -496,7 +498,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 | 录制器 | 无 | 双语言代码生成 + 断言建议 | ✅ |
 | 失败上下文 | 基础截图 | 截图 + Widget 树 + 源码 + 自愈建议 | ✅ |
 | 测试框架集成 | flutter_test | Vitest 原生集成 | ✅ |
-| 客户端形态 | CLI | SDK + CLI + MCP + Vitest + VS Code (部分) | 🔄 |
+| 客户端形态 | CLI | SDK + Vitest + CLI / VS Code / Studio | 🔄 |
 | 插件系统 | 无 | 可扩展插件架构 | ✅ |
 
 ---
@@ -521,7 +523,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 
 ### 8.1 解决的核心痛点
 - **测试编写与维护成本高** ✅：AI 生成代码导致 UI 频繁变更，Fliwright 的自愈和自动等待已降低维护成本。
-- **AI 工作流脱节** ✅：CLI 与结构化工件提供稳定执行合同，可选 MCP adapter 让 AI Agent 运行测试、读取失败证据并参与修复。
+- **AI 工作流脱节** ✅：CLI 与结构化工件提供稳定执行合同，Skills 指导 AI Agent 运行测试、读取失败证据并参与修复。
 - **表单测试低效** ✅：表单助手将表单填写过程智能化、配置化。
 
 ### 8.2 市场定位与商业化潜力
@@ -550,8 +552,8 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 - ✅ 实现基础 HTTP Mock 服务器。
 - ✅ 实现自愈引擎核心功能。
 - ✅ 实现表单助手核心层与 JSON 规则加载。
-- ✅ 实现 MCP Server，并将默认 `core` profile 收敛为 8 个意图级工具。
-- ✅ 实现 CLI 主入口及 app/scenario/mock/artifacts/mcp 等命令组。
+- ✅ 实现 Fliwright Server，统一管理本机项目会话与任务。
+- ✅ 实现 CLI 主入口及 app/scenario/mock/artifacts/server/session 等命令组。
 - ✅ 实现 Vitest 集成包。
 - ✅ 实现 Riverpod 插件。
 - ✅ 实现录制器 + 双语言代码生成 + 断言建议。
@@ -562,7 +564,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 - ✅ 录制器核心逻辑
 - ✅ 集成表单助手核心层与 TS 适配器
 - ✅ 自愈引擎基本功能
-- ✅ MCP Server 对接 Codex、Cursor、Claude Code 等 MCP host；默认 profile 已收敛为 8 个工具
+- ✅ Agent 通过项目本地 CLI 和 Skills 接入 Fliwright Server
 - ✅ CLI-first 产品面：核心能力均有可脚本化命令与 JSON 输出
 - ✅ 真实 generated Flutter desktop E2E smoke 与 registry consumer 校验
 - 🔄 **VS Code 插件**（核心功能已实现，待 VSIX 打包发布、Marketplace 上架和真实用户验证）
@@ -573,7 +575,7 @@ VS Code 插件的详细设计见：`docs/superpowers/specs/2026-05-31-vscode-ext
 ### 10.3 V2.0 及以后
 - 高级性能监控与异常断言
 - 表单助手 Skill 市场
-- 独立桌面壳暂不纳入 Developer Preview；优先完善 VS Code 与 CLI 工件查看
+- Studio 与 VS Code 共用本机服务，持续完善任务和工件查看
 - 支持 Dart 侧集成测试适配器 (`DartIntegrationAdapter`)，让现有 Dart 测试直接复用表单助手和 Mock 能力
 - 原生硬件层 Mock（GPS、相机等，集成 Patrol 内核）
 - Web/Desktop 平台验证与适配
@@ -593,7 +595,9 @@ fliwright/
 ├── packages/
 │   ├── fliwright-core/          # TypeScript SDK 核心 (@fliwright/core)
 │   ├── fliwright-cli/           # CLI 工具 (@fliwright/cli)
-│   ├── fliwright-mcp/           # MCP Server (@fliwright/mcp)
+│   ├── fliwright-client/        # 本机服务发现和连接
+│   ├── fliwright-protocol/      # 本机 RPC 契约
+│   ├── fliwright-server/        # 服务生命周期、项目权限与订阅
 │   ├── fliwright-vitest/        # Vitest 集成 (@fliwright/vitest)
 │   ├── fliwright-plugin-riverpod/ # Riverpod 插件
 │   ├── fliwright-vscode/        # VS Code 扩展
@@ -612,7 +616,7 @@ fliwright/
 ## 12. 结论
 Fliwright 已具备 Flutter 白盒 E2E 的技术内核，但仍处于 Developer
 Preview 发布准备阶段。当前重点不是继续扩张功能，而是完成 registry-only
-安装、真实 Flutter CI smoke、CLI/MCP 单一实现来源、兼容矩阵和外部项目
+安装、真实 Flutter CI smoke、CLI、VS Code 和 Studio 共用本机服务、兼容矩阵和外部项目
 验证。Core 能力稳定后，再逐步提升 Labs 中的 TDD、AI、Flow/Figma 与
 Design QA。
 

@@ -1,3 +1,3 @@
-{"jsonrpc":"2.0","id":"hello-1","method":"host.hello","params":{"protocolVersion":1,"capabilities":[]}}
-{"jsonrpc":"2.0","id":"hello-1","result":{"protocolVersion":1,"capabilities":[],"instanceId":"host-01"}}
-{"jsonrpc":"2.0","method":"task.event","params":{"projectId":"demo","taskId":"explore-01","runId":"run-01","seq":7,"state":"running","kind":"observation","artifactRef":"obs-07"}}
+{"jsonrpc":"2.0","id":"hello-1","method":"server.hello","params":{"protocolVersions":[1],"client":"studio","clientVersion":"1","capabilities":[]}}
+{"jsonrpc":"2.0","id":"hello-1","result":{"protocolVersion":1,"capabilities":[],"instanceId":"server-01","serverVersion":"0.1.2","workerVersion":"1","maxFrameBytes":4194304}}
+{"jsonrpc":"2.0","method":"task.event","params":{"subscriptionId":"sub-01","taskId":"explore-01","runId":"run-01","seq":7,"state":"running","kind":"progress"}}

@@ -61,6 +61,9 @@ export interface TestCycle {
 type Status = 'pending' | 'running' | 'passed' | 'failed' | 'blocked' | 'skipped' | 'interrupted';
 
 export interface PlanResult {
+  requestState?: import('@fliwright/cloud-protocol').RequestState;
+  assignedAt?: number;
+  finishedAt?: number;
   kind: 'automated' | 'manual' | 'carried';
   status: Status;
   author: string;
@@ -81,7 +84,15 @@ export interface CheckResult {
   history: PlanResult[];
 }
 
+export interface ReleaseStatus {
+  version: string;
+  status: 'queued' | 'deploying' | 'verifying' | 'published' | 'failed';
+  error?: string;
+  url?: string;
+}
+
 export interface CycleSummary {
+  release?: { fingerprint: string; reason?: string; pages: string; canPublish: boolean };
   cycle: TestCycle;
   plan: PlanRevision;
   items: CheckResult[];
@@ -98,6 +109,7 @@ export interface PlanReview {
 }
 
 export interface PlanReport {
+  release?: ReleaseStatus;
   id: string;
   author: string;
   createdAt: number;
@@ -108,6 +120,7 @@ export interface PlanReport {
 
 /** One cycle's directory-facing result: conclusion plus pass counts for the list trend. */
 export interface PlanCycleHealth {
+  counts: CycleSummary['counts'];
   id: string;
   conclusion: 'passed' | 'failed' | 'incomplete';
   passed: number;
@@ -150,11 +163,22 @@ export interface TestCaseList {
   items: TestCaseListEntry[];
 }
 
+export interface RunPlanOrigin {
+  planId: string;
+  planName: string;
+  cycleId: string;
+  cycleName: string;
+  checks: Array<{ id: string; title: string; configuration?: string }>;
+}
+
 export interface PlanReportList {
   items: Array<{
+    release?: ReleaseStatus;
     id: string;
     projectId: string;
     projectName: string;
+    planId?: string;
+    review?: 'pending' | 'accepted' | 'deferred' | 'rejected';
     planName: string;
     cycleName: string;
     conclusion: CycleSummary['conclusion'];

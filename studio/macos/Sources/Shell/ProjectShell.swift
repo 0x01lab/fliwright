@@ -1,16 +1,24 @@
 import SwiftUI
 
 enum Resource: String, CaseIterable, Identifiable {
-    case map = "App Map", files = "Project Files", tests = "Tests", history = "History", cloud = "Cloud"
+    case map = "App Map", explore = "Explore", changes = "Changes", files = "Project Files", tests = "Tests", users = "Virtual Users", history = "History", cloud = "Cloud"
+    case data = "Test Data", devices = "Devices", flows = "Flows"
+    static let workspaces: [Resource] = [.files, .map, .explore, .devices, .data, .flows, .tests, .changes, .history, .users]
     var id: Self { self }
 
     var icon: String {
         switch self {
         case .map: "map"
+        case .explore: "figure.walk"
+        case .changes: "doc.badge.plus"
         case .files: "folder"
         case .tests: "diamond"
+        case .users: "person.2"
         case .history: "clock"
         case .cloud: "cloud"
+        case .data: "cylinder"
+        case .devices: "iphone"
+        case .flows: "point.3.connected.trianglepath.dotted"
         }
     }
 }
@@ -18,22 +26,19 @@ enum Resource: String, CaseIterable, Identifiable {
 struct ProjectInfo {
     let name: String
     let branch: String
-    let group: (MapSurface) -> String
 }
 
 @MainActor @Observable
 final class ProjectShell {
-    let project: ProjectInfo
-    let source: any MapSource
+    var project: ProjectInfo
+    private(set) var source: any MapSource
     let canvas: any CanvasSurface
-    let snapshot: MapSnapshot
-    var devices: [String]
-    var device: String?
+    private(set) var snapshot: MapSnapshot
+    private(set) var mapViewMode = MapViewMode.normal
+    let browser = ResourceBrowser()
     var resource = Resource.map {
         didSet { if resource != .map { interactionActive = false } }
     }
-    var filter = ""
-    var collapsed: Set<String> = []
     var actions: [MapAction]
     var notice: String?
     var interactionActive = false {
@@ -66,15 +71,42 @@ final class ProjectShell {
         browsing = viewport
     }
 
+    func setMapViewMode(_ mode: MapViewMode) {
+        guard mapViewMode != mode else { return }
+        mapViewMode = mode
+        needsReveal = false
+        if mode == .spotlight && selectedPage != nil { followingAgent = false }
+        canvas.perform(.viewMode(mode))
+    }
+
     func locateTransition(_ id: String) {
         guard selection.kind == .path || selection.kind == .transition, selection.ids.contains(id),
               let edge = snapshot.transitions.first(where: { $0.id == id }) else { return }
         canvas.perform(.reveal(edge.toId))
     }
 
+    private(set) var inspectorVisible = false
+
+    func showInspector() {
+        guard resource == .map, selection.kind != .none else { return }
+        inspectorVisible = true
+        if mapViewMode == .normal, let page = selectedPage {
+            needsReveal = true
+            canvas.perform(.reveal(page.id))
+        }
+    }
+
+    func closeInspector() {
+        inspectorVisible = false
+        interactionActive = false
+        canvas.view.window?.makeFirstResponder(canvas.view)
+    }
+
     private(set) var selection: SelectionIntent
     private(set) var request: InspectorRequest?
-    private(set) var details: InspectorDetails?
+    private(set) var details: InspectorDetails? {
+        didSet { (canvas as? any PageLabelCanvas)?.selectedRoute = details?.route }
+    }
     private(set) var inspectionError: String?
     private(set) var anchor: SelectionAnchor?
     private(set) var zoomPercent = 100.0
@@ -83,11 +115,10 @@ final class ProjectShell {
     @ObservationIgnored private var needsReveal = false
 
     init(project: ProjectInfo, source: any MapSource, canvas: any CanvasSurface,
-         devices: [String] = [], actions: [MapAction] = []) {
+         actions: [MapAction] = []) {
         self.project = project
         self.source = source
         self.canvas = canvas
-        self.devices = devices
         self.actions = actions
         snapshot = source.snapshot
         selection = source.snapshot.selection(.none)
@@ -98,15 +129,36 @@ final class ProjectShell {
         canvas.update(snapshot: snapshot, selection: selection)
     }
 
-    var groups: [(name: String, pages: [MapSurface])] {
-        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = snapshot.surfaces.filter {
-            query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) ||
-                project.group($0).localizedCaseInsensitiveContains(query)
+    private(set) var followingAgent = false
+    var agentTarget: MapSurface? { snapshot.surfaces.first { $0.exploring == true } }
+    func toggleFollow() {
+        followingAgent.toggle()
+        if followingAgent && mapViewMode == .spotlight { setMapViewMode(.normal) }
+        if followingAgent, let page = agentTarget { canvas.perform(.follow(page.id)) }
+    }
+
+    func restore(_ state: WorkspaceState) {
+        let candidate = snapshot.selection(state.kind, ids: state.ids)
+        guard candidate.isValid(in: snapshot) else { fitMap(); return }
+        selection = candidate
+        inspectorVisible = state.inspector && candidate.kind != .none
+        resetInspection()
+        canvas.update(snapshot: snapshot, selection: candidate)
+        if let position = state.viewport, position.isValid {
+            viewport = position
+            canvas.perform(.restore(position))
         }
-        let grouped = Dictionary(grouping: matches, by: project.group)
-        var seen = Set<String>()
-        return matches.map(project.group).filter { seen.insert($0).inserted }.map { ($0, grouped[$0] ?? []) }
+    }
+
+    func replaceMap(_ next: ProjectMap) {
+        source = next
+        snapshot = next.snapshot
+        let updated = snapshot.selection(selection.kind, ids: selection.ids)
+        selection = updated.isValid(in: snapshot) ? updated : snapshot.selection(.none)
+        anchor = nil
+        resetInspection()
+        canvas.update(snapshot: snapshot, selection: selection)
+        if followingAgent, let page = agentTarget { canvas.perform(.follow(page.id)) }
     }
 
     var selectedPage: MapSurface? {
@@ -122,17 +174,10 @@ final class ProjectShell {
         select(snapshot.selection(.surface, ids: [id]))
     }
 
-    var selectedPageIDs: Set<String> {
-        get { Set(selection.ids).intersection(snapshot.surfaces.map(\.id)) }
-        set {
-            guard !newValue.isEmpty, newValue != selectedPageIDs else { return }
-            let ids = snapshot.surfaces.map(\.id).filter(newValue.contains)
-            select(snapshot.selection(ids.count == 1 ? .surface : .multiple, ids: ids))
-        }
-    }
-
     func select(_ intent: SelectionIntent, reveal: Bool = true) {
         guard resource == .map, intent.isValid(in: snapshot) else { return }
+        let reveal = reveal && mapViewMode == .normal
+        let leavingSpotlight = mapViewMode == .spotlight && selection.kind == .surface && intent.kind != .surface
         if intent == selection {
             if reveal, let page = selectedPage {
                 needsReveal = true
@@ -142,6 +187,7 @@ final class ProjectShell {
         }
         if selection.kind == .none { browsing = viewport }
         selection = intent
+        if mapViewMode == .spotlight && intent.kind == .surface { followingAgent = false }
         notice = nil
         interactionActive = false
         observation = nil
@@ -149,18 +195,17 @@ final class ProjectShell {
         resetInspection()
         needsReveal = reveal && selectedPage != nil
         canvas.update(snapshot: snapshot, selection: selection)
-        if let page = selectedPage {
-            collapsed.remove(project.group(page))
-            if !groups.contains(where: { $0.pages.contains(page) }) { filter = "" }
-            if reveal { canvas.perform(.reveal(page.id)) }
+        if reveal, let page = selectedPage {
+            canvas.perform(.reveal(page.id))
         } else if selection.kind == .none {
-            if let browsing { canvas.perform(.restore(browsing)) }
+            if !leavingSpotlight, mapViewMode == .normal, let browsing { canvas.perform(.restore(browsing)) }
             browsing = nil
             canvas.view.window?.makeFirstResponder(canvas.view)
         }
     }
 
     func resetInspection() {
+        if selection.kind == .none { inspectorVisible = false }
         details = nil
         inspectionError = nil
         request = selection.kind == .none ? nil : InspectorRequest(selection: selection, requestId: UUID().uuidString)
@@ -187,37 +232,49 @@ final class ProjectShell {
         if notice != nil { notice = nil }
         else if resource != .map { resource = .map }
         else if interactionActive { interactionActive = false }
+        else if inspectorVisible { closeInspector() }
         else { select(snapshot.selection(.none)) }
     }
 
     func canvasResized() {
-        if needsReveal, let page = selectedPage { canvas.perform(.reveal(page.id)) }
+        if mapViewMode == .normal, needsReveal, let page = selectedPage { canvas.perform(.reveal(page.id)) }
     }
 
     private func receive(_ event: CanvasEvent) {
         switch event {
         case .select(let intent):
             if intent.kind == .none && (notice != nil || interactionActive) { escape() }
-            else { select(intent) }
+            else { select(intent, reveal: inspectorVisible) }
+        case .inspect(let intent):
+            guard intent.kind != .none, intent.isValid(in: snapshot) else { return }
+            select(intent, reveal: false)
+            showInspector()
         case .selectInteractionTarget(let id):
             selectInteractionTarget(id)
         case .viewport(let position, let userInitiated):
-            guard position.isValid else { return }
-            viewport = position
-            let percent = (position.zoom * 100).rounded()
-            if zoomPercent != percent { zoomPercent = percent }
-            if userInitiated {
-                browsing = position
-                needsReveal = false
-            }
+            updateViewport(position, userInitiated: userInitiated, spotlight: false)
+        case .spotlightViewport(let position, let userInitiated):
+            updateViewport(position, userInitiated: userInitiated, spotlight: true)
         case .anchor(let value):
             guard let value else {
                 if anchor != nil { anchor = nil }
                 return
             }
-            guard selectedPage?.id == value.id else { return }
+            guard selection.ids.first == value.id else { return }
             let visible = value.isVisible ? value : nil
             if anchor != visible { anchor = visible }
+        }
+    }
+
+    private func updateViewport(_ position: Viewport, userInitiated: Bool, spotlight: Bool) {
+        guard position.isValid else { return }
+        if !spotlight { viewport = position }
+        let percent = (position.zoom * 100).rounded()
+        if zoomPercent != percent { zoomPercent = percent }
+        if userInitiated {
+            followingAgent = false
+            if !spotlight { browsing = position }
+            needsReveal = false
         }
     }
 }

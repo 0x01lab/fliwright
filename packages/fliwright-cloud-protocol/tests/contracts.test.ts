@@ -12,11 +12,12 @@ import {
   submissionSchema,
 } from '../src/index.js';
 
-it('allows direct runs without a declared scenario while validating named selections', () => {
+it('allows direct runs without a declared scenario and requires a plan for MR automation', () => {
   const project = { id: 'app', name: 'App', repository: 'https://git.example.com/app.git', suites: { smoke: '*.test.ts' } };
   expect(projectSchema.parse(project).scenarios).toEqual([]);
-  expect(projectSchema.parse({ ...project, autoRun: { enabled: true, selections: [{ suite: 'smoke' }] } }).autoRun.selections).toEqual([{ suite: 'smoke' }]);
-  expect(projectSchema.safeParse({ ...project, autoRun: { selections: [{ suite: 'smoke', scenario: 'missing' }] } }).success).toBe(false);
+  expect(projectSchema.parse({ ...project, autoRun: { enabled: true, planId: 'orders' } }).autoRun.planId).toBe('orders');
+  expect(projectSchema.safeParse({ ...project, autoRun: { enabled: true } }).success).toBe(false);
+  expect(projectSchema.safeParse({ ...project, autoRun: { enabled: true, selections: [{ suite: 'smoke' }] } }).success).toBe(false);
   const input = { commit: 'a'.repeat(40), suite: 'smoke' };
   expect(submissionSchema.parse({ ...input, projectId: 'app' })).not.toHaveProperty('scenario');
   expect(projectSubmissionSchema.parse({ ...input, projectId: 'app', mode: 'suite' })).not.toHaveProperty('scenario');

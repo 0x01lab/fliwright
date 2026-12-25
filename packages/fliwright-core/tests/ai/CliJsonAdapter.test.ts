@@ -132,3 +132,20 @@ describe('CliJsonAdapter', () => {
     await expect(result).rejects.toThrow('AI CLI invocation aborted');
   });
 });
+
+
+it.each(['codex', 'claude'] as const)('delivers native isolated %s attachments and removes temporary images', async provider => {
+  const command = await fakeCli(`#!/usr/bin/env node
+    import {readFileSync} from 'node:fs';
+    const request = JSON.parse(readFileSync(0, 'utf8'));
+    const index = process.argv.indexOf('--image');
+    const path = index > 0 ? process.argv[index + 1] : undefined;
+    const data = path ? readFileSync(path).toString('base64') : request.message.content[0].source.data;
+    console.log(JSON.stringify({json: {data,path}}));`);
+  const adapter = new CliJsonAdapter({ provider, command, args: provider === 'codex' ? ['exec', '--json'] : [] });
+  const response = await adapter.invoke({ prompt: 'test', responseFormat: 'json',
+    images: [{ name: 'current.png', mimeType: 'image/png', data: Buffer.from('image') }] },
+    { isolated: true, callId: 'visual', timeoutMs: 3000, signal: new AbortController().signal, runtime: {} });
+  expect(response.json).toMatchObject({ data: Buffer.from('image').toString('base64') });
+  if (provider === 'codex') await expect(readFile((response.json as {path: string}).path)).rejects.toMatchObject({code: 'ENOENT'});
+});

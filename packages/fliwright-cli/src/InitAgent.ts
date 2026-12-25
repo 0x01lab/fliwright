@@ -4,19 +4,23 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CliError } from './CommandRegistry.js';
 
-const skillNames = ['fliwright-cli-workflows', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules'];
+const skillNames = ['fliwright-tdd', 'fliwright-cli-workflows', 'fliwright-exploration', 'fliwright-agent-memory', 'write-fliwright-tests', 'write-fliwright-mock-rules'];
 const start = '<!-- fliwright:start -->';
 const end = '<!-- fliwright:end -->';
 const instructions = `${start}
 ## Fliwright Flutter automation
 
 - Read .agents/skills/fliwright-cli-workflows/SKILL.md for CLI workflows; read fliwright-agent-memory when exploring or operating the app and reusing UI discoveries; read write-fliwright-tests for tests/scripts and write-fliwright-mock-rules for HTTP mock files.
+- Use fliwright-tdd for test-first Flutter features and fixes. Verify the expected failure before editing the app, rerun after synchronizing, then refactor and check regressions.
+- Use fliwright-exploration to inspect source, navigate the app, and record screenshots and progress with explore notebook.
 - Run the project-local CLI from this Flutter project root: pnpm exec fliwright or npx --no-install fliwright.
 - Discover commands with schema --json and schema <command.path> --json before calling them. Prefer --json; check exit code, ok and command-specific readiness/partial results, including data on failure.
-- Start the bridge entrypoint test_driver/fliwright_app.dart. Repeated exploration uses session open and explicit --session; close sessions when finished. Inspect snapshots before interacting and open screenshot files returned at data.path.
+- CLI, VS Code and Studio share Fliwright Server. Project commands start it on demand. Use server status --json to probe it and session list --json to find existing project sessions.
+- Reuse the intended session with --session. If needed, launch test_driver/fliwright_app.dart and use session open, which can also return an existing session. Close only sessions you created and no one else is using. Leave the shared server running.
+- Inspect snapshots before interacting and open screenshot files returned at data.path.
 - Keep tests in .fliwright/tests and scripts in .fliwright/scripts. Reuse project fixtures, stable Key/semantics/text locators and named composed TestScenario declarations. Never persist snapshot refs.
 - Authenticated business tests seed app-owned auth state through auth.seedLoggedIn; never use real login, CAPTCHA bypass or generic auth provider overrides as setup. run --scenario prepares each attempt, including retries.
-- run/script/record are finite commands and do not reuse --session. Preserve runId and artifact paths, inspect failures/timeline before repairing code, and query operation journals before retrying uncertain mutations.
+- run and script can use --session to select an endpoint for an isolated job. Use record --session <id> --duration <seconds> for a bounded recording. Preserve runId and artifact paths, inspect failures/timeline before repairing code, and query operation journals before retrying uncertain mutations.
 - Do not commit VM Service URLs, credentials or generated run/cache artifacts. Do not claim live verification without a successful App connection and evidence.
 ${end}`;
 

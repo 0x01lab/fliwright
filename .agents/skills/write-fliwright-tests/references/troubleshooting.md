@@ -1,12 +1,27 @@
 # 排错与常见修复
 
-按“症状 → 原因 → 修复”组织。拿不准时，先跑 `fliwright doctor --vm-url …`。
+先区分服务状态、项目会话和 App 的 bridge。只探测本机服务用 `fliwright server status --json`。查看本项目的会话用 `fliwright session list --json`，这一步会按需启动服务。要验证具体 App 的能力，运行 `fliwright doctor --vm-url "$VM_URL" --strict --json`。
+
+## 共享服务与会话
+
+| 症状 | 处理 |
+| --- | --- |
+| `stopped` | 首次使用前或空闲退出后属正常状态。项目命令会启动服务，也可以用 `server start --json` 预启动 |
+| `ready` 但找不到 App | 核对客户端使用的项目目录、`FLIWRIGHT_SERVER_DIR` 和 `FLIWRIGHT_RUNTIME_ROOT`。检查 App 是否启用了 bridge |
+| `SESSION_AMBIGUOUS` | 按设备和应用核对 `data.sessions[]`，明确传入 `--session`。不要同时传 VM URL 或设备 ID |
+| `SESSION_UNAVAILABLE` | 重新列出会话，核对 `FLIWRIGHT_SESSION`。需要时用当前端点连接并重新获取页面快照 |
+| `RESOURCE_BUSY` | 检查 `session status --session "$SESSION_ID" --json` 中的活动任务和操作，等待或与控制端协调 |
+| `SERVER_BUSY` | 实例仍有请求、任务或保留会话。只清理自己创建且无人共用的资源，不强制停服 |
+
+操作结果不确定时，先查[操作记录或任务状态](../../fliwright-cli-workflows/references/commands/common.md#exit-codes-and-recovery)，避免重复提交。
 
 ## 连接 / VM URL
 
+用 `@fliwright/core` 的 `workspaceConfigPath()` 查询实际位置，默认是 `~/.fliwright/<project-path>/runtime/config.json`。`readWorkspaceConfigSync()` 读取本机配置。CLI 还能使用项目配置与端口发现。
+
 | 症状 | 原因 | 修复 |
 | --- | --- | --- |
-| `No VM Service URL provided` | 既没设 `FLIWRIGHT_VM_URL`，也没设 `FLIWRIGHT_VM_SERVICE_URL` | export 该 URL，或 `createFliwrightTest({ vmServiceUrl })` |
+| `No VM Service URL provided` | 当前 fixture 未解析到有效地址 | export 该 URL，或 `createFliwrightTest({ vmServiceUrl })` |
 | 裸 driver 脚本报连接错误 | `flutter run` 打印的是 **HTTP** URL，而 `connect()` 需要 WS | 转换：`url.replace('http://','ws://')` 再追加 `/ws`（fixture 会自动帮你做） |
 | （CLI）`Could not find a running Flutter VM Service` | 没在跑应用、没传 `--vm-url`、自动发现也没找到 | 先启动应用（`flutter run`）再重跑；或传 `--vm-url` |
 | 套件静默什么都没做 | 测试被包在 `describe.skipIf(!vmUrl)` / `test.skipIf(!vmUrl)` 里 | export VM URL 让这个守卫通过 |

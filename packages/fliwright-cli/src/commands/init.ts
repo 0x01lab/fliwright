@@ -1,3 +1,4 @@
+import { cliVersion } from '../version.js';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -5,8 +6,8 @@ import { CliError } from '../CommandRegistry.js';
 import { prepareAgentSetup, type AgentSetupResult } from '../InitAgent.js';
 
 const NODE_DEV_DEPENDENCIES: Record<string, string> = {
-  '@fliwright/cli': '^0.1.1',
-  '@fliwright/vitest': '^0.1.1',
+  '@fliwright/cli': `^${cliVersion}`,
+  '@fliwright/vitest': `^${cliVersion}`,
   '@types/node': '^22.0.0',
   typescript: '^5.5.0',
   vitest: '5.0.5',
@@ -113,6 +114,7 @@ export interface InitResult {
 
 export interface InitDeps {
   log?: (message: string) => void;
+  onOutput?: (text: string) => void;
   runCommand?: (command: string, args: string[], cwd: string) => Promise<void>;
   skillsRoot?: string;
   signal?: AbortSignal;
@@ -358,15 +360,15 @@ async function runAndTrack(
   deps.signal?.throwIfAborted();
   result.commands.push({ command, args, cwd });
   if (deps.runCommand) await deps.runCommand(command, args, cwd);
-  else await runCommand(command, args, cwd, deps.signal);
+  else await runCommand(command, args, cwd, deps.signal, deps.onOutput);
   deps.signal?.throwIfAborted();
 }
 
-function runCommand(command: string, args: string[], cwd: string, signal?: AbortSignal): Promise<void> {
+function runCommand(command: string, args: string[], cwd: string, signal?: AbortSignal, output = (text: string) => { process.stderr.write(text); }): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { cwd, stdio: ['inherit', 'pipe', 'pipe'], shell: process.platform === 'win32', signal });
-    child.stdout?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
-    child.stderr?.on('data', (chunk: Buffer) => process.stderr.write(chunk));
+    child.stdout?.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
+    child.stderr?.on('data', (chunk: Buffer) => output(chunk.toString('utf8')));
     child.on('error', reject);
     child.on('close', (code) => {
       if (code === 0) {

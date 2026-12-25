@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import SwiftUI
 @testable import StudioApp
 
 @MainActor
@@ -47,10 +48,112 @@ private actor DelayedSource: MapSource {
 @MainActor
 final class ProjectShellTests: XCTestCase {
     private func project(_ source: any MapSource, canvas: TestCanvas) -> ProjectShell {
-        let info = ProjectInfo(name: "Demo", branch: "main") { page in
-            ["cart", "product"].contains(page.id) ? "Checkout" : "Storefront"
-        }
+        let info = ProjectInfo(name: "Demo", branch: "main")
         return ProjectShell(project: info, source: source, canvas: canvas, actions: MapAction.offline)
+    }
+
+    func testSpotlightDoesNotPersistItsCameraOrCompeteWithFollow() throws {
+        let canvas = TestCanvas()
+        let shell = project(try OfflineMap.load(), canvas: canvas)
+        let ordinary = Viewport(center: .zero, zoom: 0.5)
+        canvas.onEvent?(.viewport(ordinary, userInitiated: false))
+        shell.toggleFollow()
+        shell.setMapViewMode(.spotlight)
+        XCTAssertTrue(shell.followingAgent)
+        shell.selectPage("product")
+        XCTAssertFalse(shell.followingAgent)
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight)])
+        canvas.onEvent?(.spotlightViewport(Viewport(center: CGPoint(x: 30, y: 12), zoom: 1.2), userInitiated: true))
+        XCTAssertEqual(shell.viewport, ordinary)
+        XCTAssertEqual(shell.zoomPercent, 120)
+        shell.select(shell.snapshot.selection(.none))
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight)])
+        shell.toggleFollow()
+        XCTAssertTrue(shell.followingAgent)
+        XCTAssertEqual(shell.mapViewMode, .normal)
+        XCTAssertEqual(canvas.commands, [.viewMode(.spotlight), .viewMode(.normal)])
+    }
+
+    func testSessionNoticeFloatsOverMapAndDismisses() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let runtime = try ProjectRuntime(root: root)
+        let controller = NSHostingController(rootView: ProjectWindow(shell: runtime.shell, runtime: runtime))
+        let window = NSWindow(contentViewController: controller)
+        window.setContentSize(NSSize(width: 780, height: 520))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+
+        let canvas = runtime.shell.canvas.view
+        let view = try XCTUnwrap(window.contentView)
+        let frameView = try XCTUnwrap(view.superview)
+        func mapFrame() async -> CGRect {
+            await Task.yield()
+            view.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            return canvas.convert(canvas.bounds, to: nil)
+        }
+        func hitsMap(at x: CGFloat) -> Bool {
+            let point = CGPoint(x: x, y: window.contentLayoutRect.maxY - 24)
+            return view.hitTest(frameView.convert(point, from: nil)) === canvas
+        }
+
+        let original = await mapFrame()
+        XCTAssertGreaterThan(original.height, 0)
+        XCTAssertTrue(hitsMap(at: original.midX))
+
+        runtime.notice = "Previous app session ended. Run a test to reconnect to the app."
+        XCTAssertEqual(runtime.sessionNotice?.title, "Previous app session ended")
+        XCTAssertEqual(runtime.sessionNotice?.recovery, "Run a test to reconnect to the app.")
+        let withNotice = await mapFrame()
+        XCTAssertEqual(withNotice, original)
+        XCTAssertTrue(hitsMap(at: original.minX + 24))
+        XCTAssertTrue(hitsMap(at: original.maxX - 24))
+        XCTAssertFalse(hitsMap(at: original.midX))
+
+        runtime.notice = nil
+        let dismissed = await mapFrame()
+        XCTAssertEqual(dismissed, original)
+        XCTAssertTrue(hitsMap(at: original.midX))
+    }
+
+    func testMapToolbarReturnsFromHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let runtime = try ProjectRuntime(root: root)
+        let shell = runtime.shell
+        shell.resource = .history
+        shell.browser.historyRunID = "run-1"
+        let controller = NSHostingController(rootView: ProjectWindow(shell: shell, runtime: runtime))
+        let window = NSWindow(contentViewController: controller)
+        window.setContentSize(NSSize(width: 1100, height: 600))
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        let frame = try XCTUnwrap(window.contentView?.superview)
+        func segments(in view: NSView) -> NSSegmentedControl? {
+            if let control = view as? NSSegmentedControl { return control }
+            return view.subviews.lazy.compactMap { segments(in: $0) }.first
+        }
+        func layoutPicker() async throws -> NSSegmentedControl {
+            await Task.yield()
+            window.layoutIfNeeded()
+            return try XCTUnwrap(segments(in: frame))
+        }
+
+        let picker = try await layoutPicker()
+        XCTAssertNotEqual(picker.selectedSegment, 0)
+        XCTAssertEqual(picker.label(forSegment: picker.selectedSegment), "History")
+        picker.selectedSegment = 0
+        XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+
+        let mapPicker = try await layoutPicker()
+        XCTAssertEqual(shell.resource, .map)
+        XCTAssertTrue(shell.canvas.view.window === window)
+        XCTAssertEqual(shell.browser.historyRunID, "run-1")
+        XCTAssertEqual(mapPicker.selectedSegment, 0)
+        XCTAssertFalse((0..<mapPicker.segmentCount).contains { mapPicker.label(forSegment: $0) == "History" })
+
+        shell.resource = .tests
+        let testsPicker = try await layoutPicker()
+        XCTAssertEqual(testsPicker.label(forSegment: testsPicker.selectedSegment), "Tests")
     }
 
     func testTreeThenCanvasDropsOldProductResponseAndAnchor() async throws {
@@ -83,16 +186,10 @@ final class ProjectShellTests: XCTestCase {
         XCTAssertNil(shell.anchor)
     }
 
-    func testResourceSwitchFilterAndProductDetails() async throws {
+    func testResourceSwitchAndProductDetails() async throws {
         let canvas = TestCanvas()
         let shell = project(try OfflineMap.load(), canvas: canvas)
-        shell.filter = "CHeckout"
-        XCTAssertEqual(shell.groups.first?.pages.map(\.id), ["product", "cart"])
-        shell.filter = "Search"
-        shell.collapsed.insert("Checkout")
         canvas.onEvent?(.select(shell.snapshot.selection(.surface, ids: ["product"])))
-        XCTAssertEqual(shell.filter, "")
-        XCTAssertTrue(shell.collapsed.isEmpty)
         await shell.inspect(try XCTUnwrap(shell.request))
         XCTAssertEqual(shell.details?.incoming.map(\.fromId), ["search", "saved"])
         XCTAssertEqual(shell.details?.outgoing.map(\.toId), ["cart"])
@@ -109,7 +206,7 @@ final class ProjectShellTests: XCTestCase {
             XCTAssertEqual(shell.context, context)
             XCTAssertEqual(shell.viewport, position)
         }
-        XCTAssertEqual(canvas.commands, [.reveal("product")])
+        XCTAssertTrue(canvas.commands.isEmpty, "A canvas click keeps the current viewport")
     }
 
     func testEscapeAndBlankRestoreOnlyAutomaticMovement() throws {
@@ -173,7 +270,7 @@ final class ProjectShellTests: XCTestCase {
         shell.dispatch("replay", in: old)
         XCTAssertNil(shell.notice)
         let current = shell.context
-        shell.device = "Another device"
+        shell.browser.selectDevice("Another device")
         shell.dispatch("replay", in: current)
         XCTAssertNil(shell.notice)
         XCTAssertEqual(shell.availableActions.last?.availability, .disabled(reason: "Connect a live device first"))
@@ -181,34 +278,28 @@ final class ProjectShellTests: XCTestCase {
         XCTAssertNil(shell.notice)
     }
 
-    func testNearEdgesAndNarrowToolbarNeverCoversPage() throws {
-        let size = CGSize(width: 410, height: 444)
-        let toolbar = CGSize(width: 144, height: 36)
-        for target in [CGRect(x: 0, y: 0, width: 110, height: 200),
-                       CGRect(x: 290, y: 220, width: 120, height: 224),
-                       CGRect(x: 0, y: 5, width: 130, height: 430),
-                       CGRect(x: 250, y: 0, width: 160, height: 444)] {
-            let point = try XCTUnwrap(SelectionTools.position(around: target, toolbar: toolbar, within: size))
-            let frame = CGRect(x: point.x - 72, y: point.y - 18, width: 144, height: 36)
-            XCTAssertTrue(CGRect(origin: .zero, size: size).contains(frame))
-            XCTAssertFalse(frame.intersects(target))
-        }
-        XCTAssertNil(SelectionTools.position(around: CGRect(origin: .zero, size: size), toolbar: toolbar, within: size))
-    }
-
-    func testNativeListSelectionTracksPagesWithoutReplacingEdgeSelections() throws {
+    func testInspectorOpensExplicitlyAndKeepsBrowsingIndependent() throws {
         let canvas = TestCanvas()
         let shell = project(try OfflineMap.load(), canvas: canvas)
-        shell.selectedPageIDs = ["product"]
-        XCTAssertEqual(canvas.selection, shell.snapshot.selection(.surface, ids: ["product"]))
-        shell.selectedPageIDs = ["cart", "product"]
-        XCTAssertEqual(canvas.selection, shell.snapshot.selection(.multiple, ids: ["product", "cart"]))
-        canvas.onEvent?(.select(shell.snapshot.selection(.transition, ids: ["product-cart"])))
-        XCTAssertTrue(shell.selectedPageIDs.isEmpty)
-        shell.selectedPageIDs = []
-        XCTAssertEqual(shell.selection.kind, .transition)
-        canvas.onEvent?(.select(shell.snapshot.selection(.surface, ids: ["search"])))
-        XCTAssertEqual(shell.selectedPageIDs, ["search"])
+        let product = shell.snapshot.selection(.surface, ids: ["product"])
+        canvas.onEvent?(.select(product))
+        canvas.anchor("product")
+        XCTAssertFalse(shell.inspectorVisible)
+        XCTAssertTrue(canvas.commands.isEmpty)
+        canvas.onEvent?(.inspect(product))
+        XCTAssertTrue(shell.inspectorVisible)
+        canvas.anchor("product", visible: false)
+        XCTAssertTrue(shell.inspectorVisible)
+        shell.selectPage("cart")
+        XCTAssertTrue(shell.inspectorVisible)
+        shell.escape()
+        XCTAssertFalse(shell.inspectorVisible)
+        XCTAssertEqual(shell.selectedPage?.id, "cart")
+        shell.showInspector()
+        canvas.onEvent?(.select(shell.snapshot.selection(.none)))
+        XCTAssertFalse(shell.inspectorVisible)
+        shell.selectPage("product")
+        XCTAssertFalse(shell.inspectorVisible)
     }
 
     func testDispatchRechecksPermissionWithoutChangingContext() throws {

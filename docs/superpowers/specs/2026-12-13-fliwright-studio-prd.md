@@ -150,13 +150,13 @@ Studio 首次启动先进行环境检查，按需安装缺失组件。用户可�
 
 | 层级 | 检查内容 | 时机 |
 |---|---|---|
-| Studio 运行环境 | 内置 Node、Runtime、系统兼容性 | 首次启动 |
+| Studio 运行环境 | 本机 Node.js 版本、Server 资源、系统兼容性 | 首次启动 |
 | 平台环境 | Xcode、iOS Runtime、Android SDK、Emulator | 首次启动或启用平台 |
 | 项目环境 | lockfile、Vitest、Fliwright 包、Flutter/FVM、Bridge | 打开项目 |
 
 ### 7.2 安装策略
 
-- Node.js 由 Studio 内置，不依赖用户的全局 Node、nvm 或 fnm。
+- Studio 只检测本机 Node.js 环境。缺失或版本不兼容时提示用户自行安装或切换版本，并提供重新检测入口。禁止随应用打包或自动安装 Node.js。
 - Vitest、`@fliwright/vitest` 和业务测试依赖优先使用项目依赖。
 - pnpm / Yarn 等包管理器按项目 lockfile 识别并准备。
 - Flutter 优先复用本地或 FVM，缺失时提供安装引导。
@@ -256,7 +256,7 @@ Fliwright Core / Native / Flutter Bridge
 - 进度、日志、报告和工件收集。
 - 交互发现、探索队列和预算、本地地图索引与覆盖统计。
 
-CLI 可直接执行短命令或启动无头会话。Studio 内置的 Node.js Host 负责连接共享实现、
+CLI 可直接执行短命令或启动无头会话。Studio 使用本机 Node.js 启动 Fliwright Server，负责连接共享实现、
 协商能力和转发请求、事件、工件引用，不独占上述能力。CLI 和 Studio 控制同一任务时
 连接持有该任务的会话，不另建执行队列或抢占租约。CLI 的 `--json` 结果可独立用于 CI，
 缺少设备能力、项目授权或运行上下文时给出机器可读原因，不依赖弹窗。
@@ -554,7 +554,7 @@ macOS 第一版确定采用：
   `NSView` 容器、模拟器显示 surface 和轻量代码编辑器。
 - **Metal**：模拟器画面渲染、App Map 无限画布、节点和路径、截图纹理、选择框、
   缩略图和高频覆盖层。
-- **Studio Host**：内置 Node.js，适配本地 IPC、共享 Runtime 和独立 Cloud 客户端。
+- **Studio Host**：使用本机 Node.js，适配本地 IPC、共享 Runtime 和独立 Cloud 客户端。
 - **跨平台 Runtime**：TypeScript / Node.js 复用 Core、Devices、Native 与 Vitest；
   Dart Bridge 采集运行时证据，Dart Analyzer 按白盒授权提供静态候选。
 
@@ -703,7 +703,7 @@ Diff；Agent 通过共享执行能力提交建议或授权请求，不直接控�
 - macOS 项目窗口。
 - 环境检查和安装引导。
 - 设备发现、启动和 App 连接。
-- 内置 Node Runtime Host。
+- 检测本机 Node.js 环境，提示缺失或不支持的版本。
 - 单条 Vitest 本地运行。
 - 基础设备画面预览。
 

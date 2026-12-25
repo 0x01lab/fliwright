@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceDiscovery } from '../src/index.js';
 import { runTool } from '../src/commands.js';
@@ -9,6 +12,41 @@ const ios = new DeviceDiscovery({ hostPlatform: 'darwin', tools });
 beforeEach(() => { command.mockReset(); });
 
 describe('device discovery', () => {
+  it('limits simulator discovery to virtual devices without querying attached phones', async () => {
+    command.mockImplementation(async (bin, args) => {
+      if (args[0] === 'simctl') return JSON.stringify({ devices: {
+        'com.apple.CoreSimulator.SimRuntime.iOS-26-5': [{ udid: 'ios-id', name: 'QA', state: 'Booted' }],
+      } });
+      if (bin === 'emulator') return 'Pixel\nTablet\n';
+      if (args[0] === 'devices') return 'List of devices attached\nusb device\nemulator-5554 device\n';
+      if (args.includes('emu')) return 'Pixel\nOK\n';
+      return '16\n';
+    });
+    const result = await ios.scan({ simulatorsOnly: true });
+    expect(result.devices.map(device => device.id)).toEqual(['avd:Tablet', 'emulator-5554', 'ios-id']);
+    expect(result.diagnostics).toEqual([]);
+    expect(command.mock.calls.some(([, args]) => args.includes('usb') || args.includes('xcdevice'))).toBe(false);
+  });
+
+  it('excludes a stale AVD registration from boot candidates while accepting relocated AVDs', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'avd-scan-'));
+    const directory = join(root, 'avd');
+    vi.stubEnv('ANDROID_AVD_HOME', directory);
+    try {
+      await mkdir(join(directory, 'Pixel.avd'), { recursive: true });
+      await writeFile(join(directory, 'Pixel.avd', 'config.ini'), '');
+      const missing = `path=${join(root, 'removed')}\n`;
+      await writeFile(join(directory, 'Old.ini'), missing);
+      await writeFile(join(directory, 'Pixel.ini'), `${missing}path.rel=avd/Pixel.avd\n`);
+      command.mockImplementation(async bin => bin === 'emulator' ? 'Old\nPixel\n' : 'List of devices attached\n');
+      const { devices } = await ios.scan({ platforms: ['android'] });
+      expect(devices.map(d => [d.id, d.state])).toEqual([['avd:Old', 'unavailable'], ['avd:Pixel', 'shutdown']]);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('lists booted and stopped iOS simulators and physical iOS devices without macOS or duplicate simulators', async () => {
     command.mockImplementation(async (_bin, args) => {
       if (args[0] === 'simctl') return JSON.stringify({ devices: {

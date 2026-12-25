@@ -18,6 +18,7 @@ export interface CloudServerOptions {
   minFreeBytes?: number;
   maxStorageBytes?: number;
   retentionDays?: number;
+  releasePages?: import('../config.js').ReleasePagesConfig;
   repositoryHosts?: string[];
 }
 

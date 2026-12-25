@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { runTool } from './commands.js';
-import { watchDeviceChanges } from './device-changes.js';
+import { androidAvdDirectory, watchDeviceChanges } from './device-changes.js';
 import type { DeviceDiscoveryOptions, DeviceInventory, DeviceScanOptions, DiscoveredDevice, DiscoverySource } from './types.js';
 
 class InvalidOutput extends Error {}
@@ -22,6 +23,16 @@ function required(value: unknown): string {
   return value;
 }
 function text(value: unknown): string | undefined { return typeof value === 'string' && value ? value : undefined; }
+
+// emulator -list-avds also lists orphaned .ini files after their data directory is removed.
+async function hasMissingAvdTarget(name: string): Promise<boolean> {
+  const directory = androidAvdDirectory();
+  const ini = await readFile(join(directory, `${name}.ini`), 'utf8').catch(() => '');
+  const path = ini.match(/^path\s*=(.+)$/m)?.[1].trim();
+  if (!path || !isAbsolute(path) || existsSync(join(path, 'config.ini'))) return false;
+  const relative = ini.match(/^path\.rel\s*=(.+)$/m)?.[1].trim();
+  return !relative || !existsSync(join(directory, '..', relative, 'config.ini'));
+}
 
 function androidTool(name: 'adb' | 'emulator', host: NodeJS.Platform): string {
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || (host === 'darwin'
@@ -90,7 +101,7 @@ export class DeviceDiscovery {
           }
           return devices;
         }),
-        probe('ios-device', async () => array(json(await run(this.tools.xcrun, ['xcdevice', 'list', '--timeout', '3'])))
+        options.simulatorsOnly ? undefined : probe('ios-device', async () => array(json(await run(this.tools.xcrun, ['xcdevice', 'list', '--timeout', '3'])))
           .map(object).filter((d) => d.platform === 'com.apple.platform.iphoneos' && d.simulator === false && d.ignored !== true)
           .map((d): DiscoveredDevice => ({ id: required(d.identifier), name: required(d.name), platform: 'ios', kind: 'physical',
             state: d.available === true ? 'online' : 'unavailable', osVersion: text(d.operatingSystemVersion), model: text(d.modelName), detail: d.error ? text(object(d.error).description) : undefined }))),
@@ -109,7 +120,7 @@ export class DeviceDiscovery {
               const model = line.match(/\bmodel:(\S+)/)?.[1]?.replaceAll('_', ' ');
               return { id, name: model ?? id, model, platform: 'android', kind: id.startsWith('emulator-') ? 'simulator' : 'physical',
                 state: status === 'device' ? 'online' : status === 'offline' ? 'offline' : status === 'unauthorized' ? 'unauthorized' : status === 'no' ? 'unavailable' : 'unknown' };
-            });
+            }).filter(device => !options.simulatorsOnly || device.kind === 'simulator');
         }),
         probe('android-emulator', async () => {
           const lines = (await run(this.tools.emulator, ['-list-avds'])).split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -132,7 +143,12 @@ export class DeviceDiscovery {
       inventory.devices.push(...(connected ?? []));
       const names = new Set(connected?.map((device) => device.avdName).filter(Boolean));
       const complete = connected !== undefined && !connected.some((device) => device.kind === 'simulator' && !device.avdName);
-      for (const name of avds ?? []) if (!names.has(name)) inventory.devices.push({ id: `avd:${name}`, name, platform: 'android', kind: 'simulator', state: complete ? 'shutdown' : 'unknown', avdName: name });
+      for (const name of avds ?? []) {
+        if (names.has(name)) continue;
+        const state = complete ? 'shutdown' : 'unknown';
+        inventory.devices.push({ id: `avd:${name}`, name, platform: 'android', kind: 'simulator', avdName: name,
+          state: await hasMissingAvdTarget(name) ? 'unavailable' : state });
+      }
     };
     await Promise.all([...(platforms.includes('ios') ? [ios()] : []), ...(platforms.includes('android') ? [android()] : [])]);
     options.signal?.throwIfAborted();

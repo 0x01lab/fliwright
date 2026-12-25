@@ -37,6 +37,9 @@ export class FliwrightDriver {
   private _bridgeProtocolVersion: number | null = null;
 
   /** Dart/Flutter SDK version reported by the bridge handshake, or null if not yet connected. */
+  get connected(): boolean { return this.connector.connected; }
+  get operatingSystem(): string | undefined { return this.connector.operatingSystem; }
+
   get sdkVersion(): string | null { return this._sdkVersion; }
 
   get bridgeProtocolVersion(): number | null { return this._bridgeProtocolVersion; }

@@ -10,6 +10,8 @@ import { test, expect, createFliwrightTest, defineConfig,
          beforeEach, afterEach, beforeAll, afterAll, describe } from '@fliwright/vitest';
 
 // fixture: test('name', async ({ page, driver, flow, mock, assert, agent, aiRuntime, timeline, logger }) => {})
+// test.platform('android')('name', handler)
+// test.scenario('guest').platform('ios').for(rows)('name', handler)
 // fixture: script('name', async ({ page, driver, flow, mock, assert, agent, aiRuntime, timeline, logger }) => {})
 // expect(locator, title?): Assertion    // auto-wait + healing + timeline assertion
 // createFliwrightTest(config, options?): test     // custom config; options.driverProvider? for tests

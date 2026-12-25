@@ -17,7 +17,7 @@ describe('tree providers', () => {
     provider.setState({
       status: 'connected',
       url: 'ws://127.0.0.1:52215/A1QIwGccBzA=/ws',
-      connectedAt: 1,
+      connectedAt: 1, deviceName: 'Test phone', appName: 'Example',
     });
 
     const roots = provider.getChildren();
@@ -25,6 +25,9 @@ describe('tree providers', () => {
     expect(roots[0]).toMatchObject({ kind: 'deviceStatus' });
 
     const rootItem = provider.getTreeItem(roots[0]!);
+    expect(rootItem.label).toBe('Test phone');
+    expect(rootItem.description).toContain('Example');
+    expect(rootItem.tooltip).not.toContain('ws://');
     expect(rootItem.collapsibleState).toBe(2);
 
     const children = provider.getChildren(roots[0]);

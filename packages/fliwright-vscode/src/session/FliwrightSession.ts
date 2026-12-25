@@ -1,20 +1,20 @@
 import * as vscode from 'vscode';
-import { EndpointLeaseManager, FliwrightDriver } from '@fliwright/core';
-import { riverpodPlugin } from '@fliwright/plugin-riverpod';
-import { resolveProjectConfig } from '@fliwright/cli';
+import { ServerSession } from './ServerSession.js';
 import type { DeviceConnectionState } from '../types.js';
-import { resolveVmServiceUrl } from './VmServiceDiscovery.js';
+import { normalizeVmServiceUrl } from './VmServiceDiscovery.js';
 
 export interface FliwrightSessionOptions {
-  createDriver?: () => FliwrightDriver;
+  entry?: string;
+  createDriver?: () => ServerSession;
 }
 
 export class FliwrightSession implements vscode.Disposable {
-  private readonly endpointLeases = new EndpointLeaseManager();
+
   private readonly onDidChangeStateEmitter = new vscode.EventEmitter<DeviceConnectionState>();
   readonly onDidChangeState = this.onDidChangeStateEmitter.event;
 
-  private driver: FliwrightDriver | undefined;
+  private driver: ServerSession | undefined;
+  private pausedDriver: ServerSession | undefined;
   private stateValue: DeviceConnectionState = { status: 'disconnected' };
 
   constructor(private readonly options: FliwrightSessionOptions = {}) {}
@@ -23,54 +23,39 @@ export class FliwrightSession implements vscode.Disposable {
     return this.stateValue;
   }
 
-  get connectedDriver(): FliwrightDriver {
+  get connectedSession(): ServerSession {
     if (!this.driver || !isActiveConnectionState(this.stateValue)) {
       throw new Error('Connect to a Flutter VM Service before using this command.');
     }
     return this.driver;
   }
 
-  get currentUrl(): string | undefined {
-    return 'url' in this.stateValue ? this.stateValue.url : undefined;
+  get sessionId() { return this.driver?.sessionId; }
+  get deviceId() { return this.driver?.identity?.deviceId; }
+
+  notePausedApp(sessionId?: string): void {
+    if (sessionId && this.driver?.sessionId === sessionId) this.pausedDriver = this.driver;
   }
 
-  /** Capture the exact driver before a run in case the editor reconnects during execution. */
-  captureAttachedApp(): { url: string; resetToHome(homeRoute: string): Promise<void> } | undefined {
-    const driver = this.driver;
-    const url = this.currentUrl;
-    if (!driver || !url || !isActiveConnectionState(this.stateValue)) return;
-
-    return { url, resetToHome: async homeRoute => {
-      if (this.driver !== driver) return;
-      const lease = await this.endpointLeases.acquire(url, { signal: AbortSignal.timeout(5000) });
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        if (this.driver !== driver) return;
-        await lease.run(() => Promise.race([
-          driver.page.resetToHome({ homeRoute }),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error('App home reset timed out.')), 8000);
-          }),
-        ]));
-      } finally {
-        clearTimeout(timer);
-        await lease.release();
-      }
-    } };
+  /** After a paused reset, probe the bridge before starting another test. */
+  async ensureTestAppReady(): Promise<void> {
+    const driver = this.pausedDriver;
+    if (!driver || driver !== this.driver) return;
+    await verifyBridge(driver);
+    if (this.pausedDriver === driver) this.pausedDriver = undefined;
   }
 
   setRunning(label: string): DeviceConnectionState {
     const previous = this.stateValue;
-    this.setState({ status: 'running', url: this.currentUrl, startedAt: Date.now(), label });
+    this.setState({ status: 'running', ...this.driver?.identity, sessionId: this.sessionId, startedAt: Date.now(), label });
     return previous;
   }
 
   finishRunning(previous: DeviceConnectionState): void {
     if (this.stateValue.status !== 'running') return;
 
-    const url = this.currentUrl;
-    if (this.driver && url) {
-      this.setState({ status: 'connected', url, connectedAt: Date.now() });
+    if (this.driver) {
+      this.setState({ status: 'connected', ...this.driver.identity, sessionId: this.sessionId, connectedAt: Date.now() });
       return;
     }
 
@@ -78,9 +63,8 @@ export class FliwrightSession implements vscode.Disposable {
   }
 
   setRecording(): void {
-    const url = this.currentUrl;
-    if (url) {
-      this.setState({ status: 'recording', url, startedAt: Date.now() });
+    if (this.driver) {
+      this.setState({ status: 'recording', ...this.driver.identity, sessionId: this.sessionId, startedAt: Date.now() });
     }
   }
 
@@ -91,57 +75,39 @@ export class FliwrightSession implements vscode.Disposable {
   }
 
   setConnectedIdle(): void {
-    const url = this.currentUrl;
-    if (this.driver && url) {
-      this.setState({ status: 'connected', url, connectedAt: Date.now() });
+    if (this.driver) {
+      this.setState({ status: 'connected', ...this.driver.identity, sessionId: this.sessionId, connectedAt: Date.now() });
     }
   }
 
-  async connect(inputUrl?: string): Promise<DeviceConnectionState> {
-    const url = await resolveVmServiceUrl({ userInput: inputUrl });
-    if (!url) {
-      const errorState: DeviceConnectionState = {
-        status: 'error',
-        message: 'No VM Service URL configured or discovered.',
-      };
-      this.setState(errorState);
-      return errorState;
-    }
-
+  async connect(inputUrl?: string, deviceId?: string, sessionId?: string, automatic = false): Promise<DeviceConnectionState> {
+    const url = normalizeVmServiceUrl(inputUrl) ?? undefined;
+    if (inputUrl && !url) throw new Error('Invalid VM Service URL.');
     await this.disconnect(false);
-    this.setState({ status: 'connecting', url });
+    this.setState({ status: 'connecting' });
 
-    let driver: FliwrightDriver | undefined;
+    let driver: ServerSession | undefined;
     try {
-      driver = this.options.createDriver?.() ?? new FliwrightDriver({
-        plugins: [riverpodPlugin()],
-        cacheRoot: (await resolveProjectConfig(vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd())).cacheRoot,
-      });
-      await driver.connect(url);
-      let handshake: { status?: string; compatible?: boolean; initialized?: boolean } | null;
-      try {
-        handshake = await driver.sendRequest('ext.fliwright.handshake', { protocolVersion: '2' }) as typeof handshake;
-      } catch (error) {
-        if (error instanceof Error && /-32601|Unknown method|not registered/i.test(error.message)) {
-          throw new Error('Fliwright bridge is not registered. Call FliwrightBridge.init() in the app entrypoint before connecting.');
-        }
-        throw error;
-      }
-      if (handshake?.status !== 'ok' || handshake.compatible !== true || handshake.initialized !== true) {
-        throw new Error('Fliwright bridge is not ready or uses an incompatible protocol. Initialize a compatible bridge before connecting.');
-      }
+      if (!this.options.createDriver && (!this.options.entry || !vscode.workspace.isTrusted)) throw new Error('Open a trusted workspace to connect.');
+      driver = this.options.createDriver?.() ?? new ServerSession(
+        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? process.cwd(), this.options.entry!,
+      );
+      if (automatic) await driver.connect(url, deviceId, sessionId, true);
+      else await driver.connect(url, deviceId, sessionId);
+      await verifyBridge(driver);
       this.driver = driver;
       const connectedState: DeviceConnectionState = {
         status: 'connected',
-        url,
+        ...driver.identity,
+        sessionId: driver.sessionId,
         connectedAt: Date.now(),
       };
       this.setState(connectedState);
       return connectedState;
     } catch (error) {
       await driver?.dispose().catch(() => undefined);
-      const message = error instanceof Error ? error.message : String(error);
-      const errorState: DeviceConnectionState = { status: 'error', url, message };
+      const message = appConnectionError(error).message;
+      const errorState: DeviceConnectionState = { status: 'error', message };
       this.setState(errorState);
       return errorState;
     }
@@ -150,8 +116,9 @@ export class FliwrightSession implements vscode.Disposable {
   async disconnect(emit = true): Promise<void> {
     const current = this.driver;
     this.driver = undefined;
+    this.pausedDriver = undefined;
     if (current) {
-      await current.dispose();
+      await current.dispose().catch(() => undefined);
     }
     if (emit) {
       this.setState({ status: 'disconnected' });
@@ -162,7 +129,7 @@ export class FliwrightSession implements vscode.Disposable {
     if (!this.driver || !isActiveConnectionState(this.stateValue)) return false;
 
     try {
-      await this.driver.sendRequest('getVM');
+      await this.driver.health();
       return true;
     } catch {
       return false;
@@ -170,9 +137,8 @@ export class FliwrightSession implements vscode.Disposable {
   }
 
   async markConnectionLost(message: string): Promise<void> {
-    const url = this.currentUrl;
     await this.disconnect(false);
-    this.setState({ status: 'error', url, message });
+    this.setState({ status: 'error', message });
   }
 
   dispose(): void {
@@ -184,6 +150,30 @@ export class FliwrightSession implements vscode.Disposable {
     this.stateValue = state;
     this.onDidChangeStateEmitter.fire(state);
   }
+}
+
+async function verifyBridge(driver: ServerSession): Promise<void> {
+  let handshake: { status?: string; compatible?: boolean; initialized?: boolean } | null;
+  try {
+    handshake = await driver.handshake() as typeof handshake;
+  } catch (error) {
+    if (error instanceof Error && /-32601|Unknown method|not registered/i.test(error.message)) {
+      throw new Error('Fliwright bridge is not registered. Call FliwrightBridge.init() in the app entrypoint before connecting.');
+    }
+    throw appConnectionError(error);
+  }
+  if (handshake?.status !== 'ok' || handshake.compatible !== true || handshake.initialized !== true) {
+    throw new Error('Fliwright bridge is not ready or uses an incompatible protocol. Initialize a compatible bridge before connecting.');
+  }
+}
+
+function isDebuggerPaused(error: unknown): boolean {
+  return (error as { code?: string } | null)?.code === 'APP_DEBUGGER_PAUSED';
+}
+
+function appConnectionError(error: unknown): Error {
+  if (isDebuggerPaused(error)) return new Error('Flutter is paused in the debugger. Choose Continue (F5), then retry the test.');
+  return error instanceof Error ? error : new Error(String(error));
 }
 
 function isActiveConnectionState(state: DeviceConnectionState): boolean {

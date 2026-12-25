@@ -95,11 +95,13 @@ function sanitizedTimeline(timeline: JsonObject): JsonObject {
     nodes: Array.isArray(timeline.nodes)
       ? timeline.nodes.map((v: unknown) => {
           const n = record(v);
-          const { interaction: rawInteraction, lifecycle } = record(n.metadata);
+          const { interaction: rawInteraction, lifecycle, negated, expected, scenarioName } = record(n.metadata);
           const interaction = parseScreenshotInteraction(rawInteraction);
           const metadata = {
             ...(interaction ? { interaction } : {}),
-            ...(lifecycle === 'start' || lifecycle === 'finish' ? { lifecycle } : {}),
+            ...(n.kind === 'assertion' && (negated === true || expected === 'not visible') ? { negated: true } : {}),
+            ...(lifecycle === 'start' || lifecycle === 'finish' || lifecycle === 'readback' ? { lifecycle } : {}),
+            ...(n.kind === 'step' && typeof scenarioName === 'string' ? { lifecycle: 'scenario' } : {}),
           };
           return {
             id: n.id,

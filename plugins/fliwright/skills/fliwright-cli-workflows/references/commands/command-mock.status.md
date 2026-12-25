@@ -15,7 +15,7 @@ Use when a request did not receive the expected mocked response.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - endpoint and method filter results. Requires app-side mock support; local files alone do not activate mocking.
 

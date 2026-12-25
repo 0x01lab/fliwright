@@ -1,4 +1,4 @@
 interface:
-  display_name: "Fliwright TDD"
-  short_description: "Use test-driven development for Fliwright changes"
-  default_prompt: "Use $fliwright-tdd to implement this Fliwright change by writing a failing test first."
+  display_name: "Fliwright TDD · Flutter 项目开发"
+  short_description: "在 Flutter 项目中先写失败测试，再实现功能、重构和验证回归"
+  default_prompt: "使用 $fliwright-tdd 在当前 Flutter 项目修复保存失败后输入丢失的问题，先验证失败，再实现并回归。"

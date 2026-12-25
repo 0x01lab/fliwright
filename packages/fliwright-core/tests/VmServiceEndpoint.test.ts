@@ -78,6 +78,19 @@ describe('VmServiceEndpoint', () => {
     });
   });
 
+  it('keeps a healthy workspace VM for another OS while looking for a matching app', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'fliwright-platform-cache-'));
+    await writeWorkspaceVmServiceUrl('ws://apple/ws', { cwd, source: 'previous' });
+    const verify = vi.fn(async (endpoint: VmServiceEndpoint) => ({ status: 'ok' as const, checkedAt: '',
+      operatingSystem: endpoint.url.includes('apple') ? 'ios' : 'android' }));
+    const resolver = new VmServiceEndpointResolver([workspaceEndpointSource({ cwd }), source({
+      url: 'ws://pixel/ws', kind: 'direct-vm', source: 'scan', scope: 'developer-workspace', acquiredAt: '',
+    })], { cwd, verify, persistWorkspaceCache: false });
+    const lease = await resolver.acquire({ platform: 'android' });
+    expect(lease.url).toBe('ws://pixel/ws');
+    expect((await readWorkspaceConfig(cwd)).vmServiceUrl).toBe('ws://apple/ws');
+  });
+
   it('clears an invalid workspace endpoint cache before reporting acquisition failure', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'fliwright-invalid-cache-'));
     await writeWorkspaceVmServiceUrl('ws://stale/token=/ws', { cwd, source: 'previous' });

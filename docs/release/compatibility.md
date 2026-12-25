@@ -1,10 +1,14 @@
 # Fliwright Developer Preview Compatibility
 
 **Status:** Developer Preview
-**Updated:** 2026-10-17
+**Updated:** 2026-12-17
+
+The local Fliwright Server uses Unix domain sockets. The current client
+returns `UNSUPPORTED_TRANSPORT` on Windows hosts. This host requirement is
+separate from the Flutter target platform. See [server troubleshooting](./troubleshooting.md).
 
 Direct Vitest runs using `fliwrightPreset` now include a parent recovery reporter
-alongside project reporters. The editor's direct runner loads it explicitly
+alongside project reporters. The server-side Vitest runner used by the editor loads it explicitly
 alongside its JSON reporter. If worker terminal persistence exhausts its budget,
 the parent restores result/Timeline/Trace from the runner's recovery metadata;
 evidence remains partial and original business errors remain unchanged. CLI

@@ -11,14 +11,18 @@ Run selected Vitest automation tests and save canonical run evidence.
 
 ## When to use
 
-Use for finite verification and CI. Attach to an app with --vm-url, or launch and own one with --device-id.
+Use for finite verification and CI. Leave --vm-url and --device-id unset for automatic selection, or pin an app or device.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- Use a bridge-enabled Flutter app. It may already be running, or the CLI or a test fixture can launch it.
 - No persistent session required. See usage for finite/session variants.
-- For fixtures that manage their own app, use --self-managed-app. It makes an initial VM Service optional and passes --device-id to the test worker via FLIWRIGHT_RUN_DEVICE_ID. An explicit flag overrides the variable inherited from the calling shell. This mode accepts --vm-url alongside --device-id.
-- Regular attach and managed launch accept either vmUrl or deviceId. Configured endpoint resolution and discovery are used when both are absent.
+- Declare test.platform('android') or test.scenario('guest').platform('ios') for OS-specific cases. Check data.suites[].cases[] in catalog for platform and disabled. Select at most one required OS per run with --test or --test-name. Portable cases can join either platform.
+- For an approved path test, supply --build-id and launch Flutter with the same --dart-define=FLIWRIGHT_BUILD_ID=<id>. Replay checks the running app before and after every action. Regenerate older path tests to bind verification to exact trace attempts.
+- For ordinary Flutter runs, prefer a verified matching app, then a free online simulator. Only a selected runnable case with an OS requirement can trigger startup of an existing shutdown simulator. For example, an Android requirement can boot an AVD when only iOS is online. The driver checks the VM operating system before the test body.
+- Use devices list --platform android to inspect the inventory. An Android launch waits for the selected AVD to come online and finish booting. Supply --target and --flutter-args for a custom managed launch. Verify the app flavor when reusing an existing VM.
+- Use --vm-url to pin an app or --device-id to pin a device, including a physical phone. Incompatible targets fail. Regular attach and managed launch accept only one pin.
+- For fixtures that manage their own app, use --self-managed-app. It makes an initial VM Service optional and passes the resolved device ID to the test worker via FLIWRIGHT_RUN_DEVICE_ID. An explicit flag overrides the variable inherited from the calling shell. This mode accepts --vm-url alongside --device-id.
 - The named --scenario is prepared before each attempt, including retries. Strict startup isolation needs a managed app with waiting bootstrap.
 - With native automation enabled, the supervisor waits for the first selected attempt before launching the app; there is no bootstrap launch or initial VM URL requirement. Static skips cause no app launch. Every managed attempt stops and relaunches the app, including retries and tests without a device layer, then uses its new verified endpoint and VM process binding. Attach and ordinary Flutter managed runs still resolve an initial endpoint. Android emulator native runs require native.tools.apkAnalyzer; the first actual attempt builds/installs one Debug APK and later attempts launch the same verified installation without flutter run. This installed path rejects keepAppAlive. Physical Android and iOS keep the existing launcher. Unconfirmed connection/process cleanup fails the run and quarantines the device; ordinary managed keepAppAlive retains the final app.
 - Device scenario requiredCapabilities are checked before managed launch and Bridge connection, and again on every retry. Native automation must be enabled. Device baseline, permission, media and camera-source mutations remain unimplemented and fail setup before platform work.
@@ -26,7 +30,7 @@ Use for finite verification and CI. Attach to an app with --vm-url, or launch an
 - --timeout is the test timeout in milliseconds; --deadline bounds the whole command, including launch and finalization.
 - --output writes a JSON report; --junit-output writes XML independently. --json cannot be combined with a non-JSON --reporter.
 - A finite attach run releases its own connection and leaves the app on its final screen. VS Code test actions have their own home-reset setting. For an explicit CLI home reset, use app interact navigate with navigationAction=resetToHome after the run.
-- Managed apps stop by default. keepAppAlive requests detach after a completed run on supported managed launchers. Resolve the live endpoint again before follow-up interaction. --session does not route run through the connection host.
+- Managed apps stop by default. keepAppAlive requests detach after a completed run on supported managed launchers. Resolve the live endpoint again before follow-up interaction. An isolated run uses the endpoint selected by --session, or a unique eligible project session before automatic selection. Multiple matches require an explicit target.
 - Exit 1 means failed tests; exit 3 means runner/environment/finalization failure. Upload artifacts on every CI outcome.
 
 ## Input
@@ -51,12 +55,28 @@ Use for finite verification and CI. Attach to an app with --vm-url, or launch an
 | `runsRoot` | `--runs-root` | string | no | — | Canonical run directory. Overrides config/FLIWRIGHT_RUNS_ROOT; default ~/.fliwright/<project-path>/runs. Relative paths use the project root. (minLength=1) |
 | `scenario` | `--scenario` | string | no | — | Named composed TestScenario in fliwright.config; resolve it before execution. (minLength=1) |
 | `release` | `--release` | object | no | — | JSON object with confirmed app/version/build/commit/platform/environment for the tested build. Unknown fields may be omitted. Preserved in real run results and exports; never inferred from source or independently attested. |
+| `testAppFinish` | `--test-app-finish` | "reset-home" \| "keep-alive" | no | — | Return a reusable app home after testing or keep its final screen. |
+| `buildId` | `--build-id` | string | no | — | Observed app build identifier for compatible replay evidence. (minLength=1) |
+| `mode` | `--mode` | "blackbox" \| "whitebox" | no | — | Command-specific execution/generation/synchronization mode; see conditions above. |
+| `trustProject` | `--trust-project` | boolean | no | — | Explicitly trust this project for this whitebox request. Repeat with mode whitebox for task controls and map reads. |
 
 Requiredness/defaults above come from the input schema. Conditional requirements and effective implementation defaults are explained above; “—” means no Zod default. Every command also accepts [common options](./common.md#common-options). JSON keys use camelCase; flags use kebab-case. Positional fields are supplied positionally or in --input, not as flags.
 
 ## Examples
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
+
+### Run against a shared session endpoint
+
+```sh
+fliwright run --test '.fliwright/tests/cart.test.ts' --session "$SESSION_ID" --json
+```
+
+### Automatically select a target for a case declared with test.platform('android')
+
+```sh
+fliwright run --test '.fliwright/tests/navigation.test.ts' --test-name 'Android back navigation' --target 'lib/main_fliwright.dart' --json
+```
 
 ### Attach, run a named baseline, retain CI evidence
 
@@ -108,7 +128,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 | failures | Assertion context and evidence. |
 | artifacts | runId, outputDir and report/manifest/screenshot/timeline paths. |
 | release | Explicit tested-build metadata supplied by the caller and saved in canonical report.json, including failed runs and portable exports. This is not binary provenance attestation. |
-| device | Snapshot of the explicitly selected device: id, name, model, platform, kind and osVersion when available. Preserved in report.json and portable exports; attach runs do not guess a device from host inventory. |
+| device | Snapshot of the automatically or explicitly selected device when available, including id, name, model, platform, kind and osVersion. Saved in report.json and portable exports. Attach runs may omit this field. |
 
 ## Effects and failure handling
 
@@ -259,6 +279,28 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
         }
       },
       "additionalProperties": false
+    },
+    "testAppFinish": {
+      "type": "string",
+      "enum": [
+        "reset-home",
+        "keep-alive"
+      ],
+      "description": "Return a reusable app home after testing or keep its final screen."
+    },
+    "buildId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "blackbox",
+        "whitebox"
+      ]
+    },
+    "trustProject": {
+      "type": "boolean"
     }
   },
   "additionalProperties": false,
@@ -270,10 +312,12 @@ Refresh the installed contract with `fliwright schema run --json`. That command 
 
 ## Related commands
 
+- [catalog](./command-catalog.md) — Collect configured suite files, named scenarios and dynamically registered Vitest cases without starting Flutter or running test/hook bodies.
+- [devices list](./command-devices.list.md) — Discover local iOS and Android physical devices and simulators without a running app.
 - [doctor](./command-doctor.md) — Check local tooling, configuration and the Flutter automation connection.
 - [app interact](./command-app.interact.md) — Perform one tap, text entry, navigation, wait, drag or extended action.
 - [scenario list](./command-scenario.list.md) — List named scenarios declared in project configuration.
-- [artifacts report](./command-artifacts.report.md) — Generate an offline App release test review report grouped by GitLab Item.
+- [artifacts report](./command-artifacts.report.md) — Generate an offline HTML test report with optional GitLab release review.
 - [artifacts failures](./command-artifacts.failures.md) — Extract saved assertion failures and runner errors from a run.
 - [artifacts export](./command-artifacts.export.md) — Export a saved run and its referenced evidence to a directory.
 - [Command index](./index.md)

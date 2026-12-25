@@ -5,6 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import path from 'node:path';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const cli = path.dirname(fileURLToPath(import.meta.resolve('@fliwright/cli')));
+const { version } = JSON.parse(readFileSync(path.join(cli, '../package.json'), 'utf8'));
 const cliRequire = createRequire(import.meta.resolve('@fliwright/cli'));
 const jitiManifestPath = cliRequire.resolve('jiti/package.json');
 const jitiManifest = JSON.parse(readFileSync(jitiManifestPath, 'utf8'));
@@ -21,6 +23,15 @@ export function bundleExtension(options = {}) {
     format: 'esm',
     external: ['vscode'],
     alias: { jiti: jitiStatic },
+    // Bundling relocates import.meta.url away from the CLI's package.json.
+    plugins: [{
+      name: 'fliwright-cli-version',
+      setup(build) {
+        build.onLoad({ filter: /\/version\.js$/ }, ({ path: file }) => {
+          if (file === path.join(cli, 'version.js')) return { contents: `export const cliVersion = ${JSON.stringify(version)};` };
+        });
+      },
+    }],
     outfile: 'dist/extension.js',
     sourcemap: true,
     // Bundled CommonJS dependencies inspect
@@ -30,15 +41,6 @@ export function bundleExtension(options = {}) {
   });
 }
 
-export function bundleCatalogWorker(options = {}) {
-  return bundleExtension({
-    entryPoints: ['src/testing/catalog-worker.ts'],
-    outfile: 'dist/catalog-worker.mjs',
-    ...options,
-  });
-}
-
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   await bundleExtension();
-  await bundleCatalogWorker();
 }

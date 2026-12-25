@@ -43,13 +43,13 @@ describe('resolveVmUrl', () => {
     expect(url).toBe('ws://config-url/ws');
   });
 
-  it('returns workspace config value when no CLI flag, env var, or config value', async () => {
+  it('ignores the obsolete workspace VM cache', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'fliwright-cli-config-'));
     await writeWorkspaceVmServiceUrl('ws://workspace-url/ws', { cwd, source: 'test' });
 
     const url = await resolveVmUrl({ cwd });
 
-    expect(url).toBe('ws://workspace-url/ws');
+    expect(url).toBeNull();
   });
 
   it('prefers CLI flag over env var and config', async () => {

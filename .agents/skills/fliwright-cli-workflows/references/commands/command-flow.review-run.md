@@ -15,7 +15,7 @@ Use for one finite review when routed app states and Figma credentials are ready
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Requires a live app and Figma token. Runtime capture navigates routes; it does not replay interactions.
 - Without outputDir, each run creates a separate timestamped directory with a unique suffix, preserving previous evidence. Explicit outputDir reuses the selected directory.

@@ -1,3 +1,4 @@
+import { runCounts } from '../runCounts.js';
 // packages/fliwright-vscode/src/webview/viewer/components/RunStatusBar.tsx
 import type { SerializableRun, ViewerMode } from '../types.js';
 import { Badge } from '../../components/ui/badge.js';
@@ -42,14 +43,7 @@ export function RunStatusBar({ run, onGenerateReport, generatingReport, mode, on
   const tl = run.timeline;
   const status = run.cases?.status ?? tl.status;
   const active = status === 'running';
-  let passed = 0;
-  let failed = 0;
-  let skipped = 0;
-  for (const n of run.cases?.tests ?? tl.nodes) {
-    if (n.status === 'passed') passed++;
-    else if (n.status === 'failed') failed++;
-    else if (n.status === 'skipped') skipped++;
-  }
+  const {passed, failed, skipped} = runCounts(run);
   const dur = durationOf(tl.startedAt, tl.endedAt);
 
   return (

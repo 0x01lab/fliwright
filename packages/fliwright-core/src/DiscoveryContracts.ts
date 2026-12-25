@@ -139,8 +139,8 @@ export interface ObservationFrame {
 }
 
 export type ActionAvailability =
-  | { actionId: string; availability: 'available' }
-  | { actionId: string; availability: 'blocked' | 'unknown'; reason: string };
+  | { actionId: string; parameter?: string; availability: 'available' }
+  | { actionId: string; parameter?: string; availability: 'blocked' | 'unknown'; reason: string };
 
 export interface TargetObservation {
   targetId: string;
@@ -167,11 +167,12 @@ export function observationScreenshotStatus(observation: DiscoveryObservation): 
 }
 
 export interface InteractionAttempt {
+  matchedBranchId?: string;
   id: string;
   actionId: string;
   beforeId: string;
   afterId?: string;
-  outcome: 'transition' | 'state-change' | 'no-change' | 'unknown' | 'blocked';
+  outcome: 'transition' | 'popup' | 'state-change' | 'no-change' | 'unknown' | 'blocked';
 }
 
 export interface DiscoveryTrace {

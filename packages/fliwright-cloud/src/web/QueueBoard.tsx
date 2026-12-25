@@ -1,8 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import {
-  useLocation,
-  useSearch,
-} from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
+import { StatusSlot } from './WorkspaceStatus.js';
 import { Clock3 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -12,7 +10,8 @@ import {
   type TestColumn,
 } from '../request-board.js';
 import { TestBoard } from './TestBoard.js';
-import { useWorkspaceProjectId } from './ProjectNavigation.js';
+import { boardDestination, runHistoryDestination, useWorkspaceProjectId } from './ProjectNavigation.js';
+import { ExecutionStats, runFilterParams, useRunSearch } from './RunWorkspace.js';
 import { api } from './data.js';
 import { useResource } from './query.js';
 import { Button } from './components/ui/button.js';
@@ -30,12 +29,14 @@ function QueueLanes({
   search,
   projectId,
   locationKey,
-  onCleared,
+  canHide,
+  filters,
 }: {
   search: string;
   projectId: string;
   locationKey: string;
-  onCleared?: () => void;
+  canHide: boolean;
+  filters: ReturnType<typeof runFilterParams>;
 }) {
   const [position] = useState<BoardPosition>(
     () => positions.get(locationKey) ?? { depths: {}, left: 0, tops: {} },
@@ -45,6 +46,7 @@ function QueueLanes({
     ...(search && { search }),
     ...(projectId && { projectId }),
   });
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, String(value));
   for (const [lane, size] of Object.entries(depths))
     params.set(lane, String(size));
   const { data, error, reload } = useResource<BoardSnapshot>(
@@ -64,15 +66,15 @@ function QueueLanes({
     if (!clearColumn || clearing) return;
     setClearing(true);
     setClearError('');
-    const scope = new URLSearchParams({ ...(projectId && { projectId }), ...(search && { search }) });
     try {
-      const { deleted } = await api<{ deleted: number }>(`/api/board/columns/${clearColumn.id}?${scope}`, 'DELETE');
+      const { hidden } = await api<{ hidden: number }>(`/api/board/columns/${clearColumn.id}/hide`, 'POST', {
+        projectId: projectId || undefined, search, ...filters,
+      });
       setClearColumn(undefined);
       reload();
-      onCleared?.();
-      toast.success(deleted ? `已清空 ${deleted} 条测试任务记录` : '列表已为空');
+      toast.success(hidden ? `已隐藏 ${hidden} 条任务` : '没有可隐藏的任务');
     } catch (error) {
-      setClearError(error instanceof Error ? error.message : '清空列表失败');
+      setClearError(error instanceof Error ? error.message : '隐藏任务失败');
     } finally {
       setClearing(false);
     }
@@ -153,12 +155,12 @@ function QueueLanes({
         targets={[]}
         loading={!snapshot && !error}
         unavailable={!snapshot && !!error}
-        filtered={!!(search || projectId)}
-        onClear={onCleared && ((id, title, trigger) => {
+        filtered={Boolean(search || projectId || Object.values(filters).some(Boolean))}
+        onClear={canHide ? ((id, title, trigger) => {
           clearTrigger.current = trigger;
           setClearError('');
           setClearColumn({ id, title });
-        })}
+        }) : undefined}
       />
       <Dialog open={!!clearColumn} onOpenChange={open => { if (!open && !clearing) setClearColumn(undefined); }}>
         {clearColumn && <DialogContent onCloseAutoFocus={event => {
@@ -167,34 +169,40 @@ function QueueLanes({
           else host.current?.querySelector<HTMLElement>('[data-ui=test-board-scroll]')?.focus();
         }}>
           <DialogHeader>
-            <DialogTitle>清空「{clearColumn.title}」列表</DialogTitle>
+            <DialogTitle>隐藏「{clearColumn.title}」中的任务</DialogTitle>
             <DialogDescription>
-              将永久删除{projectId ? '当前项目' : '所有项目'}中该列{search.trim() ? '符合当前搜索条件的' : '的全部'}任务记录及其回放证据。此操作无法撤销。
+              将隐藏{projectId ? '当前项目' : '所有项目'}中该列符合当前筛选的任务。任务和回放可继续访问，管理员和操作员可从运行记录恢复。
             </DialogDescription>
           </DialogHeader>
           {clearError && <p role="alert" className="text-destructive">{clearError}</p>}
           <DialogFooter>
             <Button variant="outline" disabled={clearing} onClick={() => setClearColumn(undefined)}>取消</Button>
-            <Button variant="destructive" disabled={clearing} onClick={() => void confirmClear()}>{clearing ? '清空中…' : '确认清空'}</Button>
+            <Button variant="secondary" disabled={clearing} onClick={() => void confirmClear()}>{clearing ? '隐藏中…' : '确认隐藏'}</Button>
           </DialogFooter>
         </DialogContent>}
       </Dialog>
-      <footer className="board-status" aria-label="看板状态">
+      <StatusSlot side="left">
         <span className="sync-state" data-state={error ? 'error' : updatedAt ? 'ready' : 'loading'}>
           <i aria-hidden="true" />{error ? '刷新失败' : updatedAt ? '自动刷新' : '同步中…'}
         </span>
         {updatedAt && <time className="board-updated" dateTime={updatedAt.toISOString()} title="最近更新"><Clock3 />{updatedAt.toLocaleTimeString('zh-CN', { hour12: false })}</time>}
-      </footer>
+      </StatusSlot>
+      <StatusSlot side="right">
+        {Object.values(filters).some(Boolean) && <Link {...boardDestination(projectId || undefined, search || undefined)} className="board-footer-link">清除详细筛选</Link>}
+        <Link {...runHistoryDestination(projectId || undefined, { search: search || undefined, ...filters })} className="board-footer-link">运行记录</Link>
+        <div className="status-stats"><ExecutionStats projectId={projectId || undefined} /></div>
+      </StatusSlot>
     </div>
   );
 }
 
-export function QueueBoard({ onCleared }: { onCleared?: () => void }) {
-  const search = useSearch({ strict: false });
+export function QueueBoard({ canHide }: { canHide: boolean }) {
+  const search = useRunSearch();
   const path = useLocation({ select: (l) => l.pathname });
   const query = search.search ?? '';
   const projectId = useWorkspaceProjectId() ?? '';
-  const key = JSON.stringify([path, query, projectId]);
+  const filters = runFilterParams(search);
+  const key = JSON.stringify([path, query, projectId, filters]);
   return (
     <section className="queue-scene" aria-label={projectId ? '项目执行看板' : '团队执行看板'}>
       <h1 className="sr-only">执行看板</h1>
@@ -203,7 +211,8 @@ export function QueueBoard({ onCleared }: { onCleared?: () => void }) {
         locationKey={key}
         search={query}
         projectId={projectId}
-        onCleared={onCleared}
+        canHide={canHide}
+        filters={filters}
       />
     </section>
   );

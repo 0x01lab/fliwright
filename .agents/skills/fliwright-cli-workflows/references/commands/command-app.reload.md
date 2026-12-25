@@ -15,7 +15,7 @@ Use after a reload-compatible source edit while preserving app state.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - includeScreenshot defaults to false. screenshotPixelRatio controls its scale.
 - Failed reload or captured exceptions exit 3 with partial data. Structural changes may require tdd sync restart with managed ownership.

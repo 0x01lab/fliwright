@@ -1,6 +1,6 @@
 {
   "name": "@fliwright/core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Playwright-style white-box automation runtime for Flutter applications.",
   "license": "MIT",
   "repository": {
@@ -23,7 +23,7 @@
       "import": "./dist/timeline/TimelineTimeAxis.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": ["dist", "pubspec.yaml", "pubspec.lock", "tool/source_index.dart", "tool/source_routes.dart", "README.md", "LICENSE"],
   "engines": { "node": ">=20" },
   "publishConfig": { "access": "public" },
   "scripts": {

@@ -7,7 +7,12 @@ export function parseDaemonLines(line: string): DaemonMessage[] {
 
   try {
     const parsed = JSON.parse(trimmed) as unknown;
-    return Array.isArray(parsed) ? parsed as DaemonMessage[] : [parsed as DaemonMessage];
+    const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+    return messages.filter((item): item is DaemonMessage => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+      if ('params' in item && (!item.params || typeof item.params !== 'object' || Array.isArray(item.params))) return false;
+      return 'id' in item || ('event' in item && typeof item.event === 'string');
+    });
   } catch {
     return [];
   }
@@ -17,6 +22,9 @@ export interface SubprocessDaemonTransportOptions {
   flutterBin?: string;
   cwd?: string;
   extraArgs?: string[];
+  env?: NodeJS.ProcessEnv;
+  onOutput?: (source: 'stdout' | 'stderr', line: string) => void;
+  onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 }
 
 export class SubprocessDaemonTransport implements DaemonTransport {
@@ -50,23 +58,50 @@ export class SubprocessDaemonTransport implements DaemonTransport {
     return new Promise((resolve, reject) => {
       this.starting = { resolve, reject };
       const child = spawn(bin, args, { cwd: typeof params.projectId === 'string' ? params.projectId : this.opts.cwd,
-        stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        env: this.opts.env, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
       this.child = child;
-      this.exited = new Promise(resolve => { child.once('exit', () => resolve()); });
+      // Node emits exit before the final stdout/stderr chunks. A log consumer needs
+      // the streams drained before it publishes the terminal state and clears redactions.
+      const finished = this.opts.onOutput ? 'close' : 'exit';
+      this.exited = new Promise(resolve => { child.once(finished, () => resolve()); });
+      if (this.opts.onOutput) {
+        child.once('exit', () => {
+          // A descendant can inherit a pipe and keep it open after Flutter exits.
+          const timeout = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 1000);
+          timeout.unref();
+          child.once('close', () => clearTimeout(timeout));
+        });
+      }
+      child.stdin.on('error', error => this.rejectAll(error));
       child.stdout.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => {
         this.buffer += chunk;
         let nl: number;
         while ((nl = this.buffer.indexOf('\n')) >= 0) {
           const line = this.buffer.slice(0, nl); this.buffer = this.buffer.slice(nl + 1);
-          for (const message of parseDaemonLines(line)) this.dispatch(message);
+          const messages = parseDaemonLines(line);
+          if (!messages.length && !/^\s*\[?\s*\{/.test(line)) this.opts.onOutput?.('stdout', line);
+          for (const message of messages) this.dispatch(message);
         }
       });
-      child.stderr.on('data', (chunk) => { this.stderr = (this.stderr + String(chunk)).slice(-8192); });
+      let pendingError = '';
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk: string) => {
+        this.stderr = (this.stderr + chunk).slice(-8192);
+        if (!this.opts.onOutput) return;
+        const lines = (pendingError + chunk).split(/\r\n?|\n/);
+        pendingError = lines.pop()!.slice(0, 65536);
+        for (const line of lines) this.opts.onOutput('stderr', line);
+      });
+      child.stderr.on('end', () => { if (pendingError) this.opts.onOutput?.('stderr', pendingError); });
+      child.stdout.on('end', () => {
+        if (this.buffer && !/^\s*\[?\s*\{/.test(this.buffer)) this.opts.onOutput?.('stdout', this.buffer);
+      });
       child.on('error', (error) => this.rejectAll(new Error(`Failed to start ${bin} run --machine: ${error.message}`)));
-      child.on('exit', (code, signal) => {
+      child.once(finished, (code, signal) => {
         if (this.child === child) {
           this.child = undefined;
+          this.opts.onExit?.(code, signal);
           this.rejectAll(new Error(`flutter run --machine exited with code ${code ?? 'null'} signal ${signal ?? 'null'}${this.stderr ? `: ${this.stderr}` : ''}`));
         }
       });
@@ -102,9 +137,20 @@ export class SubprocessDaemonTransport implements DaemonTransport {
   }
 
   private async close(options: { keepAppAlive?: boolean }): Promise<void> {
+    // Flutter assigns the app ID before the build. Cancellation can arrive before
+    // app.started, while the controller is still waiting for a process handle.
+    const appId = this.startingApp?.appId;
+    if (this.child && this.starting && typeof appId === 'string' && !options.keepAppAlive) {
+      let timeout: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([this.request('app.stop', { appId }), new Promise<void>(resolve => {
+          timeout = setTimeout(resolve, 5000);
+        })]);
+      } catch { /* A stopped Flutter tool can close the pipe before acknowledging. */ }
+      finally { clearTimeout(timeout); }
+    }
     const child = this.child;
     this.child = undefined;
-    this.buffer = '';
     this.rejectAll(new Error('SubprocessDaemonTransport disposed'));
     this.connected = false;
     if (child?.pid && child.exitCode === null && child.signalCode === null) {
@@ -129,6 +175,8 @@ export class SubprocessDaemonTransport implements DaemonTransport {
         }
       }
     }
+    if (child && this.opts.onOutput) await this.exited;
+    this.buffer = '';
   }
 
   private dispatch(message: DaemonMessage): void {

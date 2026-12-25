@@ -3,20 +3,22 @@ cloud-e2e:
   stage: test
   tags: [mac-mini-client]
   variables:
-    CLOUD_CLIENT: /ABSOLUTE/PATH/TO/fliwright/packages/fliwright-cloud/dist/main.js
+    CLOUD_CLIENT: /ABSOLUTE/PATH/TO/cloud-release/fliwright-cloud
     CLOUD_CLIENT_CONFIG: /PRIVATE/PATH/TO/client.json
+    CLOUD_PROJECT_ID: app # Use the project ID from the Cloud URL.
+    CLOUD_SUITE: smoke # Must exist in the scanned commit.
   script:
     - |
       node --input-type=module <<'JS'
       import { writeFileSync } from 'node:fs';
       writeFileSync('cloud-request.json', JSON.stringify({
-        targetId: 'app', commit: process.env.CI_COMMIT_SHA,
-        suite: 'smoke', scenario: 'clean',
+        projectId: process.env.CLOUD_PROJECT_ID, commit: process.env.CI_COMMIT_SHA,
+        suite: process.env.CLOUD_SUITE, scenario: process.env.CLOUD_SCENARIO || undefined,
         source: {branch: process.env.CI_COMMIT_REF_NAME,
           pipelineUrl: process.env.CI_PIPELINE_URL, jobUrl: process.env.CI_JOB_URL}
       }));
       JS
-    - node "$CLOUD_CLIENT" submit "$CLOUD_CLIENT_CONFIG" cloud-request.json "$CI_PROJECT_ID:$CI_PIPELINE_ID:smoke" > cloud-submitted.json
+    - node "$CLOUD_CLIENT" submit "$CLOUD_CLIENT_CONFIG" cloud-request.json "${CI_PROJECT_ID}:${CI_PIPELINE_ID}:${CLOUD_PROJECT_ID}:${CLOUD_SUITE}" > cloud-submitted.json
     - |
       CLOUD_REQUEST_ID=$(node -p "JSON.parse(require('fs').readFileSync('cloud-submitted.json','utf8')).id")
       node -p "JSON.parse(require('fs').readFileSync('cloud-submitted.json','utf8')).url"

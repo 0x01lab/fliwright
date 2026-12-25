@@ -30,7 +30,7 @@ it.skipIf(process.platform === 'win32')('bootstraps a clean project using only t
       await chmod(join(bin, name), 0o755);
     }
     const { stdout, stderr } = await exec(process.execPath, [join(packed, 'dist/index.js'), 'init', '--agent', 'codex', '--yes', '--pm', 'npm', '--json'], {
-      cwd: project, env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}` },
+      cwd: project, env: { ...process.env, FLIWRIGHT_SERVER_DIR: join(root, 'server'), PATH: `${bin}${delimiter}${process.env.PATH}` },
     });
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, data: { status: 'configured', runtimeVerified: false } });
     expect(stderr).toContain('installer stdout');
@@ -42,7 +42,7 @@ it.skipIf(process.platform === 'win32')('bootstraps a clean project using only t
     const reference = await readFile(join(project, '.agents/skills/fliwright-cli-workflows/references/commands/command-init.md'), 'utf8');
     expect(reference).toContain('--agent');
     expect(await readFile(join(project, 'AGENTS.md'), 'utf8')).toContain('fliwright:start');
-    const repeated = await exec(process.execPath, [join(packed, 'dist/index.js'), 'init', '--agent', 'codex', '--yes', '--install', 'false', '--json'], { cwd: project });
+    const repeated = await exec(process.execPath, [join(packed, 'dist/index.js'), 'init', '--agent', 'codex', '--yes', '--install', 'false', '--json'], { cwd: project, env: { ...process.env, FLIWRIGHT_SERVER_DIR: join(root,'server') } });
     expect(JSON.parse(repeated.stdout).data.agent.conflicts).toEqual([]);
   } finally {
     await rm(root, { recursive: true, force: true });

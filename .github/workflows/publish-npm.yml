@@ -39,10 +39,10 @@ jobs:
       - name: Verify tag matches the complete public dependency graph
         run: node scripts/release-packages.mjs verify
 
-      - run: pnpm --filter './packages/*' --filter '!@fliwright/cloud*' -r run build
-      - run: pnpm --filter './packages/*' --filter '!@fliwright/cloud*' -r run lint
+      - run: pnpm --filter './packages/*' -r run build
+      - run: pnpm --filter './packages/*' -r run lint
       # Keep package suites from competing for CPU and filesystem budgets.
-      - run: pnpm --workspace-concurrency=1 --filter './packages/*' --filter '!@fliwright/cloud*' -r run test --maxWorkers=2
+      - run: pnpm --workspace-concurrency=1 --filter './packages/*' -r run test --maxWorkers=2
       - run: pnpm package:check
 
       - name: Publish in dependency order with provenance

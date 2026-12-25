@@ -90,7 +90,7 @@ Refresh the installed contract with `fliwright schema artifacts.show --json`. Th
 
 ## Related commands
 
-- [artifacts report](./command-artifacts.report.md) — Generate an offline App release test review report grouped by GitLab Item.
+- [artifacts report](./command-artifacts.report.md) — Generate an offline HTML test report with optional GitLab release review.
 - [artifacts failures](./command-artifacts.failures.md) — Extract saved assertion failures and runner errors from a run.
 - [artifacts timeline](./command-artifacts.timeline.md) — Read a saved attempt timeline or inspect one node and its neighbors.
 - [artifacts export](./command-artifacts.export.md) — Export a saved run and its referenced evidence to a directory.

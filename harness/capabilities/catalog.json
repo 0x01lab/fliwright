@@ -19,7 +19,11 @@
         "@fliwright/vitest",
         "@fliwright/target-playwright",
         "@fliwright/devices",
-        "@fliwright/native"
+        "@fliwright/native",
+        "@fliwright/protocol",
+        "@fliwright/client",
+        "@fliwright/server",
+        "@fliwright/plugin-riverpod"
       ],
       "ownedCapabilities": [
         "command-line workflows",
@@ -42,11 +46,16 @@
         "packages/fliwright-cli/src/RecordingReplay.ts",
         "packages/fliwright-cli/src/ReleaseReview.ts",
         "packages/fliwright-cli/src/ReportProjectIcon.ts",
+        "packages/fliwright-cli/src/ReportSheet.ts",
+        "packages/fliwright-cli/src/ReportSheetStyles.ts",
+        "packages/fliwright-cli/src/ReportStep.ts",
+        "packages/fliwright-cli/src/RunPlatform.ts",
         "packages/fliwright-cli/src/RunWithManagedApp.ts",
         "packages/fliwright-cli/src/VitestProgress.ts",
         "packages/fliwright-cli/src/artifacts.ts",
         "packages/fliwright-cli/src/capabilities/form.ts",
         "packages/fliwright-cli/src/capabilities/interaction.ts",
+        "packages/fliwright-cli/src/capabilities/robot.ts",
         "packages/fliwright-cli/src/capabilities/session.ts",
         "packages/fliwright-cli/src/catalog.ts",
         "packages/fliwright-cli/src/commands/app-discover.ts",
@@ -55,45 +64,91 @@
         "packages/fliwright-cli/src/commands/artifact-query.ts",
         "packages/fliwright-cli/src/commands/artifact-report.ts",
         "packages/fliwright-cli/src/commands/artifacts.ts",
+        "packages/fliwright-cli/src/commands/check-agent.ts",
+        "packages/fliwright-cli/src/commands/codex-delegation.ts",
+        "packages/fliwright-cli/src/commands/discovery-access.ts",
         "packages/fliwright-cli/src/commands/doctor.ts",
+        "packages/fliwright-cli/src/commands/exploration-agent.ts",
+        "packages/fliwright-cli/src/commands/exploration-delegate.ts",
+        "packages/fliwright-cli/src/commands/exploration-path.ts",
+        "packages/fliwright-cli/src/commands/exploration-plan.ts",
         "packages/fliwright-cli/src/commands/flow-runtime.ts",
         "packages/fliwright-cli/src/commands/flow.ts",
         "packages/fliwright-cli/src/commands/generate-test.ts",
         "packages/fliwright-cli/src/commands/init.ts",
         "packages/fliwright-cli/src/commands/mock-management.ts",
         "packages/fliwright-cli/src/commands/mock.ts",
+        "packages/fliwright-cli/src/commands/navigation-png.ts",
+        "packages/fliwright-cli/src/commands/path-test.ts",
         "packages/fliwright-cli/src/commands/record.ts",
         "packages/fliwright-cli/src/commands/run.ts",
         "packages/fliwright-cli/src/commands/scenario.ts",
+        "packages/fliwright-cli/src/commands/service-runtime.ts",
+        "packages/fliwright-cli/src/commands/services.ts",
         "packages/fliwright-cli/src/commands/tdd.ts",
         "packages/fliwright-cli/src/config.ts",
         "packages/fliwright-cli/src/index.ts",
+        "packages/fliwright-cli/src/registry/apps.ts",
         "packages/fliwright-cli/src/registry/devices.ts",
+        "packages/fliwright-cli/src/registry/explore.ts",
         "packages/fliwright-cli/src/registry/finite.ts",
         "packages/fliwright-cli/src/registry/flow-schemas.ts",
         "packages/fliwright-cli/src/registry/flow.ts",
         "packages/fliwright-cli/src/registry/generation-schema.ts",
+        "packages/fliwright-cli/src/registry/map.ts",
         "packages/fliwright-cli/src/registry/native.ts",
+        "packages/fliwright-cli/src/registry/notebook.ts",
+        "packages/fliwright-cli/src/registry/services.ts",
         "packages/fliwright-cli/src/registry/session.ts",
         "packages/fliwright-cli/src/registry/tdd.ts",
         "packages/fliwright-cli/src/reporter.ts",
         "packages/fliwright-cli/src/run.ts",
         "packages/fliwright-cli/src/session/ConnectionHost.ts",
+        "packages/fliwright-cli/src/session/GoHome.ts",
+        "packages/fliwright-cli/src/session/ProfileActions.ts",
+        "packages/fliwright-cli/src/session/ProjectExecution.ts",
+        "packages/fliwright-cli/src/session/RecordingHost.ts",
+        "packages/fliwright-cli/src/session/RecordingStore.ts",
+        "packages/fliwright-cli/src/session/RobotHost.ts",
+        "packages/fliwright-cli/src/session/RobotSession.ts",
+        "packages/fliwright-cli/src/session/RunObservation.ts",
+        "packages/fliwright-cli/src/session/SimulatorIdentity.ts",
+        "packages/fliwright-cli/src/session/TaskControl.ts",
+        "packages/fliwright-cli/src/session/VitestRunner.ts",
+        "packages/fliwright-cli/src/session/VitestScriptConfig.ts",
         "packages/fliwright-cli/src/session/client.ts",
+        "packages/fliwright-cli/src/session/shared/capture.ts",
+        "packages/fliwright-cli/src/session/shared/client.ts",
+        "packages/fliwright-cli/src/session/shared/domain.ts",
+        "packages/fliwright-cli/src/session/shared/job-client.ts",
+        "packages/fliwright-cli/src/session/shared/jobs.ts",
+        "packages/fliwright-cli/src/session/shared/live-map.ts",
+        "packages/fliwright-cli/src/session/shared/operations.ts",
+        "packages/fliwright-cli/src/session/shared/proposal.ts",
+        "packages/fliwright-cli/src/session/shared/recordings.ts",
+        "packages/fliwright-cli/src/session/shared/resources.ts",
+        "packages/fliwright-cli/src/session/shared/robot.ts",
+        "packages/fliwright-cli/src/session/shared/server.ts",
+        "packages/fliwright-cli/src/session/shared/sessions.ts",
         "packages/fliwright-cli/src/session/worker.ts",
+        "packages/fliwright-cli/src/version.ts",
         "packages/fliwright-cli/src/vm-discovery.ts"
       ],
       "publicExports": [
+        "controlRobot",
         "createProgram",
         "createRegistry",
         "createVitestProgressReporter",
         "FlutterAndroidApk",
         "FlutterAndroidBuildOptions",
+        "GoHomeContext",
         "ManagedNativeGrant",
         "ManagedNativeLaunch",
         "ManagedNativeRun",
         "prepareNativeRun",
         "resolveLoadedProjectConfig",
+        "RobotSnapshot",
+        "startRobot",
         "TestProgress",
         "withFlutterAndroidApk"
       ],
@@ -102,6 +157,9 @@
         "./artifacts",
         "./capabilities/form",
         "./capabilities/interaction",
+        "./capabilities/robot",
+        "./report-sheet",
+        "./report-sheet.css",
         "./run"
       ],
       "binaryEntrypoints": [
@@ -114,24 +172,193 @@
         "artifact-query",
         "artifact-report",
         "artifacts",
+        "check-agent",
+        "codex-delegation",
+        "discovery-access",
         "doctor",
+        "exploration-agent",
+        "exploration-delegate",
+        "exploration-path",
+        "exploration-plan",
         "flow-runtime",
         "flow",
         "generate-test",
         "init",
         "mock-management",
         "mock",
+        "navigation-png",
+        "path-test",
         "record",
         "run",
         "scenario",
+        "service-runtime",
+        "services",
         "tdd"
       ],
       "cliCapabilities": [
         "form",
         "interaction",
+        "robot",
         "session"
       ],
-      "sourceFingerprint": "6b72c4972a9f821cb00854a0cd4b804ba35590d47e4b421c574c15cf248f7b9c"
+      "sourceFingerprint": "138da58317313c147e6bb534a708ab02b6c8f4b62b6eb65ae4aebd5d9dea01c1"
+    },
+    {
+      "name": "@fliwright/client",
+      "path": "packages/fliwright-client",
+      "kind": "typescript",
+      "responsibility": "Discover and connect to the shared local server.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": [
+        "@fliwright/protocol"
+      ],
+      "ownedCapabilities": [
+        "local RPC client"
+      ],
+      "sourceFiles": [
+        "packages/fliwright-client/src/activity.ts",
+        "packages/fliwright-client/src/index.ts",
+        "packages/fliwright-client/src/runtime.ts",
+        "packages/fliwright-client/src/transport.ts"
+      ],
+      "publicExports": [
+        "...(process.versions.electron && { ELECTRON_RUN_AS_NODE: '1' })",
+        "...[2",
+        "'..'",
+        "'.fliwright'",
+        "'default');\nexport function serverDirectory() {\n  return resolve(process.env.FLIWRIGHT_SERVER_DIR || (isDevelopmentServer() ? developmentDirectory() : globalDirectory()));\n}\n\nasync function privateRoot(directory: string",
+        "'ECONNREFUSED'].includes(error.code)) throw error;\n      });\n      if (!connection) continue;\n      if (info.instanceId !== connection.hello.instanceId || info.endpoint !== endpoint) {\n        connection.client.close();\n        // A concurrent replacement may publish between reading and connecting.\n        if ((await owner(root))?.instanceId !== info.instanceId) throw new RpcError('SERVER_DISCONNECTED');\n        throw new RpcError('SERVER_UNAVAILABLE');\n      }\n      found.set(info.instanceId",
+        "'instance.json')",
+        "'package.json')",
+        "'rpc.sock');\n    }\n    locations.push({ root",
+        "'rpc.sock');\n    if (Buffer.byteLength(endpoint) > 103) {\n      const key = createHash('sha256').update(root).digest('hex').slice(0",
+        "'server.stop'].every(method => hello.capabilities.includes(method))) return false;\n  const status = await client.call<{ state: string; activeCount: number; retainedCount: number }>('server.status');\n  if (status.state !== 'draining') {\n    if (status.activeCount !== 0 || status.retainedCount !== 0) return false;\n    // The owner rechecks in-flight requests",
+        "'server'",
+        "() => { failed = true; });\n      child.unref();\n    }\n    if (failed || child.signalCode || child.exitCode) throw new RpcError('SERVER_UNAVAILABLE');\n    if (child.exitCode === 0) child = undefined; // Another launch or drain won the lock.\n    await delay(40);\n  }\n  throw new RpcError('SERVER_START_BUSY');\n}\n\n// Coalesce activation races without sharing a socket or project grants.\nconst starting = new Map<string",
+        "() => {}));\n  try { return await pending; }\n  finally { starting.delete(directory); }\n}\n\n\nexport async function restartServer(entry: string",
+        "{\n        detached: true",
+        "{ ...connection",
+        "{ ...params",
+        "{ instanceId: hello.instanceId",
+        "{ path",
+        "{ projectHandle",
+        "{ recursive: true",
+        "{ version: hello.serverVersion",
+        "}",
+        "});\n      child.once('error'",
+        "3",
+        "32);\n      const short = await privateRoot(`/tmp/fw-${process.getuid?.()}-${key}`",
+        "4].map(version => `${globalDirectory()}-v${version}`)] : [directory];\n  const locations: ServerLocation[] = [];\n  for (const path of paths) {\n    const root = await privateRoot(path",
+        "approved: true",
+        "appSessions",
+        "args",
+        "b = local.split('.').map(Number);\n  if ([a",
+        "b].some(parts => !parts.every(Number.isSafeInteger))) return true;\n  return a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));\n}\n\nasync function upgradePending({ hello }: Connection",
+        "challengeId",
+        "compareBuilds",
+        "configureDevelopmentCLI",
+        "Connection>();\n  try {\n    for (const { root",
+        "create: boolean) {\n  if (create) await mkdir(directory",
+        "create: boolean): Promise<ServerLocation[]> {\n  const paths = resolve(directory) === globalDirectory()\n    ? [directory",
+        "create);\n      if (!short) continue;\n      endpoint = join(short",
+        "create);\n    if (!root) continue;\n    let endpoint = join(root",
+        "cwd: root",
+        "developmentDirectory",
+        "directory",
+        "directory = serverDirectory()",
+        "directory = serverDirectory()) {\n  const current = await connectServer(entry",
+        "directory: string",
+        "directory);\n  if (!next) throw new RpcError('SERVER_UNAVAILABLE');\n  try {\n    if (next.hello.instanceId === current?.hello.instanceId) throw new RpcError('SERVER_START_BUSY');\n    return next.hello.instanceId;\n  } finally { next.client.close(); }\n}\n\n/** Call only after local confirmation",
+        "endpoint } = locations[0];\n      const args = [entry",
+        "endpoint } of locations) {\n      const info = await owner(root);\n      if (!info || (info.endpoint === endpoint && found.has(info.instanceId))) continue;\n      const connection = await LocalClient.connect(endpoint).catch(error => {\n        if (!['ENOENT'",
+        "endpoint });\n    }\n    // An owner publishes the primary descriptor first. If it appeared while we\n    // were scanning aliases",
+        "endpoint });\n  }\n  return locations;\n}\n\nasync function owner(root: string) {\n  try { return JSON.parse(await readFile(join(root",
+        "endpoint];\n      if (locations.length > 1) args.push('--global');\n      child = spawn(process.execPath",
+        "entry",
+        "entry: string",
+        "entry: string) {\n  const revision = hello.serverRevision ?? 0;\n  try {\n    const version = await release(entry);\n    if (newer(hello.serverVersion",
+        "entry);\n      if (start && pending) {\n        if (await retire(connection)) continue;\n        if (method && !hello.capabilities.includes(method)) throw new RpcError('SERVER_BUSY');\n      }\n      if (selected) throw new RpcError('SERVER_CONFLICT');\n      selected = { ...connection",
+        "env: {\n          HOME: process.env.HOME",
+        "expiresAt",
+        "false);\n    }\n    return [...found.values()];\n  } catch (error) {\n    for (const { client } of found.values()) client.close();\n    throw error;\n  }\n}\n\n// Both the CLI/Studio and the bundled extension carry the CLI package version.\n// A revision orders builds with the same version. Never replace a newer release.\nasync function release(entry: string) {\n  // Never drain a working Server if this installation has lost its entry.\n  await access(entry);\n  const folder = dirname(entry);\n  const dist = basename(folder) === 'shared' ? dirname(dirname(folder)) : dirname(folder);\n  return JSON.parse(await readFile(join(dist",
+        "false);\n  if (current) {\n    const { client",
+        "false);\n  while (starting.has(directory)) await starting.get(directory);\n  const pending = connect(entry",
+        "FLIWRIGHT_AI_ENABLED: 'false'",
+        "formatBuild",
+        "hello } = connection;\n  if (!['server.status'",
+        "hello } = current;\n    try {\n      const version = await release(entry);\n      const local = await installedBuild(entry);\n      if (!local || local.protocol !== protocolVersion || local.version !== version ||\n          (hello.serverRevision ?? 0) > local.revision || newer(hello.serverVersion",
+        "hello }: Connection) {\n  const deadline = Date.now() + 5000;\n  while ((await owner(root))?.instanceId === hello.instanceId) {\n    if (Date.now() >= deadline) throw new RpcError('SERVER_START_BUSY');\n    await delay(40);\n  }\n}\n\nasync function retire(connection: Connection) {\n  const { client",
+        "installedBuild",
+        "installServer",
+        "isDevelopmentServer",
+        "latestServerVersion",
+        "local: string) {\n  if (remote === local) return false;\n  if (![remote",
+        "local].every(value => /^\\d+\\.\\d+\\.\\d+$/.test(value))) return true;\n  const a = remote.split('.').map(Number)",
+        "LocalClient",
+        "method?: string) {\n  const locations = await serverLocations(directory",
+        "method?: string) {\n  if (process.platform === 'win32') throw new RpcError('UNSUPPORTED_TRANSPORT');\n  if (!start) return connect(entry",
+        "method?: string) {\n  let selected: (Connection & { upgradePending: boolean }) | undefined;\n  try {\n    for (const connection of connections) {\n      const { hello } = connection;\n      const pending = await upgradePending(connection",
+        "method);\n      if (existing || !start) return existing;\n      if (connections.length) child = undefined;\n    } catch (error) {\n      // A concurrent upgrader may drain the old socket during discovery. Only\n      // retry discovery",
+        "method);\n  starting.set(directory",
+        "mode",
+        "mode: 'blackbox' | 'whitebox'",
+        "mode: 0o700 });\n  const info = await lstat(directory).catch(error => {\n    if (error.code !== 'ENOENT') throw error;\n  });\n  if (!info) return;\n  if (!info.isDirectory() || info.uid !== process.getuid?.() || (info.mode & 0o077)) throw new RpcError('INVALID_SERVER_DIRECTORY');\n  return realpath(directory);\n}\n\nexport interface ServerLocation { root: string; endpoint: string }\ntype Connection = Awaited<ReturnType<typeof LocalClient.connect>> & ServerLocation;\n\n\nexport async function serverLocations(directory: string",
+        "never a project operation sent by a caller.\n      if (!start || !(error instanceof RpcError) || error.code !== 'SERVER_DISCONNECTED') throw error;\n      await delay(40);\n      continue;\n    }\n    if (!child) {\n      await access(entry).catch(error => {\n        if (error.code === 'ENOENT') throw new RpcError('SERVER_NOT_INSTALLED');\n        throw error;\n      });\n      // Bound retries if a live owner is unreachable or a mismatched entry\n      // repeatedly exits without publishing a compatible instance.\n      if (++launches > 2) throw new RpcError('SERVER_START_BUSY');\n      const { root",
+        "NodeJS",
+        "operationId: randomUUID() };\n      if (sameRuntime) await client.call('server.restart'",
+        "operationId: randomUUID() });\n    const grant = await client.call<{ permissions: Permission[] }>('project.confirm'",
+        "operationId: randomUUID() });\n    if (permissions.some(value => !grant.permissions.includes(value))) throw new RpcError('TRUST_REQUIRED');\n  }\n  return projectHandle;\n}\n\nexport { activeRun",
+        "operationId: randomUUID() }); }\n    catch (error) {\n      if (!(error instanceof RpcError) || error.code !== 'SERVER_BUSY') throw error;\n      const check = await client.call<{ state: string }>('server.status');\n      if (check.state !== 'draining') return false;\n    }\n  }\n  client.close();\n  await waitForExit(connection);\n  return true;\n}\n\nasync function select(connections: Connection[]",
+        "params);\n    } finally { client.close(); }\n    await waitForExit(current);\n  }\n  const next = await connectServer(entry",
+        "PATH: process.env.PATH",
+        "path: string",
+        "pending.then(() => {}",
+        "permissions",
+        "permissions: Permission[]",
+        "process.env.FLIWRIGHT_RUNTIME_ROOT) : undefined });\n  if (permissions.some(value => value !== 'readStatic')) {\n    const expiresAt = new Date(Date.now() + 3600000).toISOString();\n    const { challengeId } = await client.call<{ challengeId: string }>('project.authorize'",
+        "ProjectActivity",
+        "Promise<void>>();\nexport async function connectServer(entry: string",
+        "purpose",
+        "purpose: string) {\n  const { projectHandle } = await client.call<{ projectHandle: string }>('project.open'",
+        "readActivity",
+        "recheckPrimary = true): Promise<Connection[]> {\n  const found = new Map<string",
+        "reconnect through the canonical socket once.\n    const primary = locations[0];\n    if (recheckPrimary && found.size && ![...found.values()].some(item => item.root === primary.root)\n        && await owner(primary.root)) {\n      for (const { client } of found.values()) client.close();\n      return discover(locations",
+        "requestedPermissions: permissions",
+        "revision",
+        "root",
+        "RpcError };\n\nconst globalDirectory = () => join(homedir()",
+        "runtimeRoot: process.env.FLIWRIGHT_RUNTIME_ROOT ? resolve(path",
+        "ServerBuild",
+        "serverDirectory",
+        "serverEntry",
+        "ServerLocation",
+        "serverRevision: local.revision });\n      else await client.call('server.stop'",
+        "SharedRun",
+        "SharedSession",
+        "start",
+        "start = true",
+        "start: boolean",
+        "start);\n  const until = Date.now() + 15000;\n  let child: ReturnType<typeof spawn> | undefined;\n  let failed = false;\n  let launches = 0;\n  while (Date.now() < until) {\n    try {\n      const connections = await discover(locations);\n      const existing = await select(connections",
+        "stdio: 'ignore'",
+        "string",
+        "TMPDIR: process.env.TMPDIR",
+        "true",
+        "uniqueSession",
+        "upgradePending: pending };\n    }\n    return selected;\n  } catch (error) { selected = undefined; throw error; }\n  finally { for (const connection of connections) if (connection.client !== selected?.client) connection.client.close(); }\n}\n\nasync function connect(entry: string",
+        "version)) return false;\n    const local = await installedBuild(entry);\n    // The extension may target a later revision than the installed CLI. Repeatedly\n    // relaunching that same old CLI would never complete an upgrade.\n    if (!local) return false;\n    return local.protocol === protocolVersion && local.version === version && revision <= local.revision &&\n      compareBuilds(local",
+        "version)) throw new RpcError('SERVER_DOWNGRADE');\n      const sameRuntime = hello.serverRevision === local.revision && hello.serverVersion === version\n        && current.root === await realpath(directory).catch(() => undefined);\n      const params = { instanceId: hello.instanceId",
+        "watchActivity",
+        "with the scope selected by the caller. */\nexport async function openProject(client: LocalClient",
+        "workers and the instance ID atomically.\n    try { await client.call('server.stop'"
+      ],
+      "packageEntrypoints": [
+        "."
+      ],
+      "binaryEntrypoints": [],
+      "sourceFingerprint": "3692c3cb0806c6e53418a631838c6f0c32f4c992bfe7f2c20003fad22fae8c13"
     },
     {
       "name": "@fliwright/cloud",
@@ -158,6 +385,7 @@
         "packages/fliwright-cloud/src/GitLabPlanImport.ts",
         "packages/fliwright-cloud/src/PlanScope.ts",
         "packages/fliwright-cloud/src/ProjectSecureFiles.ts",
+        "packages/fliwright-cloud/src/ReleasePages.ts",
         "packages/fliwright-cloud/src/ReportStore.ts",
         "packages/fliwright-cloud/src/TestPlanStore.ts",
         "packages/fliwright-cloud/src/WorkerDiagnosticsStore.ts",
@@ -192,20 +420,27 @@
         "packages/fliwright-cloud/src/web/BranchCatalogCases.tsx",
         "packages/fliwright-cloud/src/web/CaseDeck.tsx",
         "packages/fliwright-cloud/src/web/Devices.tsx",
+        "packages/fliwright-cloud/src/web/ExecutionReport.tsx",
         "packages/fliwright-cloud/src/web/ListCard.tsx",
         "packages/fliwright-cloud/src/web/ListTable.tsx",
+        "packages/fliwright-cloud/src/web/OverviewCharts.tsx",
         "packages/fliwright-cloud/src/web/PageBreadcrumb.tsx",
+        "packages/fliwright-cloud/src/web/PlanCases.tsx",
         "packages/fliwright-cloud/src/web/ProjectNavigation.tsx",
         "packages/fliwright-cloud/src/web/ProjectSecureFiles.tsx",
         "packages/fliwright-cloud/src/web/ProjectWorkers.tsx",
         "packages/fliwright-cloud/src/web/Projects.tsx",
         "packages/fliwright-cloud/src/web/QueueBoard.tsx",
         "packages/fliwright-cloud/src/web/Replay.tsx",
+        "packages/fliwright-cloud/src/web/ReportListWorkspace.tsx",
+        "packages/fliwright-cloud/src/web/ReportSheet.tsx",
         "packages/fliwright-cloud/src/web/RequestActivity.tsx",
         "packages/fliwright-cloud/src/web/RequestMonitor.tsx",
         "packages/fliwright-cloud/src/web/RequestPhases.tsx",
-        "packages/fliwright-cloud/src/web/RequestSubmission.tsx",
+        "packages/fliwright-cloud/src/web/RunWorkspace.tsx",
         "packages/fliwright-cloud/src/web/ScenarioBuilder.tsx",
+        "packages/fliwright-cloud/src/web/Screenshot.tsx",
+        "packages/fliwright-cloud/src/web/StatusBadge.tsx",
         "packages/fliwright-cloud/src/web/TestBoard.tsx",
         "packages/fliwright-cloud/src/web/TestCases.tsx",
         "packages/fliwright-cloud/src/web/TestPlanEditor.tsx",
@@ -219,7 +454,9 @@
         "packages/fliwright-cloud/src/web/WorkerPairing.tsx",
         "packages/fliwright-cloud/src/web/WorkspaceAlerts.tsx",
         "packages/fliwright-cloud/src/web/WorkspaceHeader.tsx",
+        "packages/fliwright-cloud/src/web/WorkspaceReturn.tsx",
         "packages/fliwright-cloud/src/web/WorkspaceSplit.tsx",
+        "packages/fliwright-cloud/src/web/WorkspaceStatus.tsx",
         "packages/fliwright-cloud/src/web/api-contracts.ts",
         "packages/fliwright-cloud/src/web/app.tsx",
         "packages/fliwright-cloud/src/web/components/ui/alert.tsx",
@@ -251,6 +488,8 @@
         "packages/fliwright-cloud/src/web/query.tsx",
         "packages/fliwright-cloud/src/web/replay-model.ts",
         "packages/fliwright-cloud/src/web/request-activity.ts",
+        "packages/fliwright-cloud/src/web/run-source.ts",
+        "packages/fliwright-cloud/src/web/scan-activity.ts",
         "packages/fliwright-cloud/src/web/scenario-builder.ts",
         "packages/fliwright-cloud/src/web/ui.tsx",
         "packages/fliwright-cloud/src/web/useRequestEvents.ts",
@@ -269,6 +508,9 @@
         "initializeCloud",
         "loadServerConfig",
         "PlanReport",
+        "ReleasePages",
+        "ReleasePagesConfig",
+        "ReleasePublication",
         "ReportStore",
         "ReportView",
         "Role",
@@ -282,7 +524,7 @@
       "binaryEntrypoints": [
         "fliwright-cloud"
       ],
-      "sourceFingerprint": "4cb42185d1b9a350da47da9ae72ac528aac6983aab9858cfe2eeec0248d47859"
+      "sourceFingerprint": "082e7f5903046b6b041a9e7c4c336ac75a9d6c55104f29cfbbd3033f81a7904b"
     },
     {
       "name": "@fliwright/cloud-protocol",
@@ -324,7 +566,7 @@
         "./secure-files"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "d290d977174393b5bd71b31938a23e40fbceccb3c3033a3a711f8872b822d941"
+      "sourceFingerprint": "cbbd87aed985f30455940b55b0d15fb931a70fd85a3831fe948b0f875f576ac0"
     },
     {
       "name": "@fliwright/cloud-worker",
@@ -352,6 +594,7 @@
       "sourceFiles": [
         "packages/fliwright-cloud-worker/src/ManagedNativeTimeline.ts",
         "packages/fliwright-cloud-worker/src/NativePreparationIpc.ts",
+        "packages/fliwright-cloud-worker/src/PlanSimulatorApp.ts",
         "packages/fliwright-cloud-worker/src/WorkerAgent.ts",
         "packages/fliwright-cloud-worker/src/WorkerNativeOwnership.ts",
         "packages/fliwright-cloud-worker/src/WorkerTimelineChannel.ts",
@@ -385,6 +628,7 @@
         "hostConfigSchema",
         "installLocalPackages",
         "pairWorker",
+        "PlanSimulator",
         "readWorkerLogs",
         "readWorkerTimelineLog",
         "reportWorkerDevices",
@@ -396,6 +640,7 @@
         "scanFailureSummary",
         "scanProcess",
         "secureCatalogCheckout",
+        "SimulatorApp",
         "SpanOptions",
         "SpoolRetention",
         "WorkerAgent",
@@ -412,7 +657,7 @@
       "binaryEntrypoints": [
         "fliwright-worker"
       ],
-      "sourceFingerprint": "544ca85ebf6f48b845a2e25fc7bb8882490508c8953855194861fa166ef9b9bf"
+      "sourceFingerprint": "74771228b4373b453050675b61746f390fa1cc681fc7078ee95266ea858a1a98"
     },
     {
       "name": "@fliwright/core",
@@ -433,6 +678,12 @@
       ],
       "sourceFiles": [
         "packages/fliwright-core/src/AppInstance.ts",
+        "packages/fliwright-core/src/AppMapCoverage.ts",
+        "packages/fliwright-core/src/AppMapFiles.ts",
+        "packages/fliwright-core/src/AppMapGit.ts",
+        "packages/fliwright-core/src/AppMapReview.ts",
+        "packages/fliwright-core/src/AppMapRuntime.ts",
+        "packages/fliwright-core/src/AppMapTrace.ts",
         "packages/fliwright-core/src/Assertion.ts",
         "packages/fliwright-core/src/AssertionSuggester.ts",
         "packages/fliwright-core/src/BiometricTestController.ts",
@@ -443,11 +694,16 @@
         "packages/fliwright-core/src/DiscoverInteractions.ts",
         "packages/fliwright-core/src/DiscoveryContracts.ts",
         "packages/fliwright-core/src/DiscoveryOverlay.ts",
+        "packages/fliwright-core/src/DiscoveryReplay.ts",
         "packages/fliwright-core/src/DiscoveryStore.ts",
         "packages/fliwright-core/src/Driver.ts",
         "packages/fliwright-core/src/EndpointLease.ts",
         "packages/fliwright-core/src/EventAggregator.ts",
         "packages/fliwright-core/src/EvidenceCapture.ts",
+        "packages/fliwright-core/src/ExplorationAdvisor.ts",
+        "packages/fliwright-core/src/ExplorationHandoff.ts",
+        "packages/fliwright-core/src/ExplorationReview.ts",
+        "packages/fliwright-core/src/ExplorationVision.ts",
         "packages/fliwright-core/src/FailureCollector.ts",
         "packages/fliwright-core/src/FakerGenerator.ts",
         "packages/fliwright-core/src/FormActionScripts.ts",
@@ -455,6 +711,7 @@
         "packages/fliwright-core/src/FormHelper.ts",
         "packages/fliwright-core/src/JsonRuleLoader.ts",
         "packages/fliwright-core/src/LivingAppMap.ts",
+        "packages/fliwright-core/src/LocalAppMap.ts",
         "packages/fliwright-core/src/Locator.ts",
         "packages/fliwright-core/src/ManagedAppLifecycle.ts",
         "packages/fliwright-core/src/MockManager.ts",
@@ -473,6 +730,9 @@
         "packages/fliwright-core/src/RecordingInputs.ts",
         "packages/fliwright-core/src/RecordingManifest.ts",
         "packages/fliwright-core/src/RecordingReadiness.ts",
+        "packages/fliwright-core/src/RobotEvidence.ts",
+        "packages/fliwright-core/src/RobotExplorer.ts",
+        "packages/fliwright-core/src/RobotQueue.ts",
         "packages/fliwright-core/src/RunArtifactStore.ts",
         "packages/fliwright-core/src/RunAttemptRecovery.ts",
         "packages/fliwright-core/src/RunContracts.ts",
@@ -481,6 +741,7 @@
         "packages/fliwright-core/src/RunSession.ts",
         "packages/fliwright-core/src/RunSessionRegistry.ts",
         "packages/fliwright-core/src/RunTraceProjection.ts",
+        "packages/fliwright-core/src/SafeNavigation.ts",
         "packages/fliwright-core/src/Scenario.ts",
         "packages/fliwright-core/src/ScenarioDevicePreparation.ts",
         "packages/fliwright-core/src/SelectRecipes.ts",
@@ -491,6 +752,10 @@
         "packages/fliwright-core/src/SemanticInferrer.ts",
         "packages/fliwright-core/src/SkillRegistry.ts",
         "packages/fliwright-core/src/SnapshotStore.ts",
+        "packages/fliwright-core/src/SourceAnalysis.ts",
+        "packages/fliwright-core/src/SourceImpact.ts",
+        "packages/fliwright-core/src/SourcePlan.ts",
+        "packages/fliwright-core/src/SourcePlanRun.ts",
         "packages/fliwright-core/src/StorageManager.ts",
         "packages/fliwright-core/src/SupportSettings.ts",
         "packages/fliwright-core/src/ToolMockServer.ts",
@@ -641,6 +906,7 @@
         "AppMapEvidenceRecord",
         "AppMapFileDiff",
         "AppMapLifecycle",
+        "AppMapRequest",
         "appMapRevision",
         "AppMapSurface",
         "AppMapVersion",
@@ -657,6 +923,7 @@
         "AssertRuntimeOptions",
         "assessRecordingReadiness",
         "AssessRecordingReadinessOptions",
+        "associateSource",
         "AuthCapability",
         "AuthStatus",
         "AutomationKind",
@@ -720,6 +987,8 @@
         "createNoopLogger",
         "createParityReport",
         "createRecordingCheckpointCandidate",
+        "createSourcePlan",
+        "currentSourceRevision",
         "DartCodeGenerationResult",
         "DartCodeGenerator",
         "DartVerificationEvidence",
@@ -747,12 +1016,14 @@
         "DiscoveredAction",
         "DiscoveredTarget",
         "discoverInteractions",
+        "DiscoveryAccess",
         "DiscoveryActionKind",
         "discoveryArtifactRef",
         "DiscoveryArtifactRef",
         "DiscoveryCapability",
         "DiscoveryCatalog",
         "DiscoveryMode",
+        "discoveryModeAllowed",
         "DiscoveryObservation",
         "DiscoveryOverlay",
         "DiscoveryOverlaySnapshot",
@@ -765,6 +1036,7 @@
         "DiscoveryTaskState",
         "DiscoveryTrace",
         "DiscoveryWorkspace",
+        "dispatchDiscoveryAction",
         "DriverOptions",
         "EndpointLease",
         "EndpointLeaseManager",
@@ -784,6 +1056,8 @@
         "EvidenceStatus",
         "evidenceStatusSchema",
         "explicitEndpointSource",
+        "explorationHandoff",
+        "extendExplorationPath",
         "FailureCollector",
         "FailureContext",
         "FakerGenerator",
@@ -895,6 +1169,7 @@
         "HealingResult",
         "HealingStrategy",
         "IconSelector",
+        "indexDiscoverySource",
         "InferenceEvidence",
         "InputEvidence",
         "InteractionAttempt",
@@ -1016,6 +1291,8 @@
         "PassiveAgent",
         "PassiveAgentContext",
         "PassiveAgentOptions",
+        "PlanRun",
+        "PlanScenario",
         "PluginContext",
         "PluginRegistry",
         "PositionFilter",
@@ -1031,6 +1308,7 @@
         "projectRunsRootCandidates",
         "ProjectRunsRootResult",
         "projectRunTrace",
+        "projectSourcePlan",
         "Protocol",
         "ProtocolMessage",
         "ProviderInfo",
@@ -1042,6 +1320,7 @@
         "ReadEventsResult",
         "readFliwrightEnvironment",
         "readManagedAppControl",
+        "readSourcePlan",
         "readSupportSettings",
         "readWorkspaceConfig",
         "readWorkspaceConfigSync",
@@ -1090,6 +1369,7 @@
         "registerRunSession",
         "RepairProposal",
         "RepairResult",
+        "replayDiscoveryStep",
         "ResetToHomeOptions",
         "resolveAiConfig",
         "ResolvedFliwrightConfig",
@@ -1105,6 +1385,14 @@
         "resolveMockRuleSet",
         "resolveRecordingArtifact",
         "restoreRunAttempts",
+        "restrictedNavigation",
+        "reviewExploration",
+        "reviewVision",
+        "RobotDevice",
+        "robotDirectory",
+        "RobotExplorer",
+        "RobotOptions",
+        "runAppMap",
         "RunArtifactStore",
         "RunArtifactStoreOptions",
         "RunError",
@@ -1122,6 +1410,7 @@
         "RunStatus",
         "runStatusSchema",
         "RuntimeAssertionOptions",
+        "safeNavigationBlocks",
         "SafeRepairAction",
         "sanitizeFlowFileId",
         "sanitizeProjectPathName",
@@ -1170,10 +1459,19 @@
         "SkillRegistry",
         "SnapshotStore",
         "SoftKeyboardState",
+        "SourceAnalysisError",
+        "SourceAssociation",
+        "SourceCandidate",
+        "sourceExcerpts",
+        "sourceImpact",
+        "SourceIndex",
         "SourceLocation",
         "SourceMapNode",
         "SourceMapOptions",
         "SourceMapResult",
+        "SourcePlan",
+        "SourceReview",
+        "sourceReviewSchema",
         "stableJsonStringify",
         "StateAdapter",
         "StructuredLogger",
@@ -1247,6 +1545,7 @@
         "validateScenarioDevicePreparation",
         "validateSelectorQuery",
         "verifyVmServiceEndpoint",
+        "VirtualUser",
         "VmServiceAcquisitionRequest",
         "VMServiceConnector",
         "VmServiceEndpoint",
@@ -1271,6 +1570,7 @@
         "WidgetInfo",
         "WidgetMatch",
         "WidgetSnapshot",
+        "withRuntimeRoot",
         "workspaceConfigPath",
         "WorkspaceEndpointOwner",
         "WorkspaceEndpointOwnerLease",
@@ -1286,7 +1586,7 @@
         "./timeline"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "2033fc4296c36388075566d81047b9d5c3780988b62d75e2b5b92be4e678b380"
+      "sourceFingerprint": "e8ef186d95265314584b729df06cc35d7b0121dba457e6b65f591c626418ae4d"
     },
     {
       "name": "@fliwright/devices",
@@ -1326,7 +1626,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "5d80fcd64faf186106beca55e635f2116e6e758aa8088b3a54df82a6f7a551ff"
+      "sourceFingerprint": "6c0b0213af1776efad39fccbb1b386890b8d2f24cfa9205bfcabe3673b39e069"
     },
     {
       "name": "@fliwright/e2e-tests",
@@ -1370,7 +1670,7 @@
       "publicExports": [],
       "packageEntrypoints": [],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "ffc30e679352b5fe931fa9d4f94557b4e2f73c9b1fe84782977e960c81e2fdf9"
+      "sourceFingerprint": "ab5a75be6010e0154bf98db47ef29aaa207dc83117bf1077bdf4b8f691938e49"
     },
     {
       "name": "@fliwright/native",
@@ -1443,6 +1743,7 @@
         "collectIosSimulatorLogs",
         "createNativeSession",
         "CreateNativeSessionOptions",
+        "defaultAdbPath",
         "DeviceLease",
         "DeviceLeaseDelegation",
         "DeviceLeaseInspection",
@@ -1478,7 +1779,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "8579e930ab5abf2f5c770338f2b27bb10a952f895e7405f35e20cdc9ecd5d9dc"
+      "sourceFingerprint": "8f8581c558c6e58ad121b1a31552998ca24198da58025cbe846c6de7762b5b98"
     },
     {
       "name": "@fliwright/plugin-riverpod",
@@ -1509,7 +1810,101 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "2b61849145a4ce0db3af03a2d6bf97ec66e5cf795ea9fb3bda577ced34971cb3"
+      "sourceFingerprint": "64cfea639d16e2ae96c45de6db28b5cb62774bd35fb638196ce3804b608bc064"
+    },
+    {
+      "name": "@fliwright/protocol",
+      "path": "packages/fliwright-protocol",
+      "kind": "typescript",
+      "responsibility": "Define the versioned local RPC wire contract.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": [],
+      "ownedCapabilities": [
+        "local RPC protocol"
+      ],
+      "sourceFiles": [
+        "packages/fliwright-protocol/src/index.ts"
+      ],
+      "publicExports": [
+        "capabilities",
+        "Domain",
+        "domains",
+        "externalJobs",
+        "FrameDecoder",
+        "hello",
+        "Hello",
+        "Input",
+        "inputs",
+        "isDomain",
+        "isolatedKinds",
+        "isProfile",
+        "maxFrameBytes",
+        "maxPending",
+        "maxQueuedBytes",
+        "Method",
+        "Params",
+        "parseInput",
+        "Permission",
+        "ProfileMethod",
+        "profiles",
+        "projectWrites",
+        "protocolVersion",
+        "request",
+        "RpcError",
+        "schemaV1",
+        "serverRevision",
+        "sessionJobs"
+      ],
+      "packageEntrypoints": [
+        "."
+      ],
+      "binaryEntrypoints": [],
+      "sourceFingerprint": "a6c5afcff70b380d9e75a3f01c92513d6f60fde27f73c82aa9fe4b1738004fcc"
+    },
+    {
+      "name": "@fliwright/server",
+      "path": "packages/fliwright-server",
+      "kind": "typescript",
+      "responsibility": "Coordinate project access, simulator power, Flutter app lifecycle, logs and subscriptions.",
+      "doesNotOwn": [
+        "CLI rendering",
+        "editor UI"
+      ],
+      "mayDependOn": [
+        "@fliwright/protocol",
+        "@fliwright/core",
+        "@fliwright/tdd"
+      ],
+      "ownedCapabilities": [
+        "local RPC server",
+        "Flutter app lifecycle and launch logs"
+      ],
+      "sourceFiles": [
+        "packages/fliwright-server/src/app-lifecycle.ts",
+        "packages/fliwright-server/src/index.ts",
+        "packages/fliwright-server/src/launch-configurations.ts",
+        "packages/fliwright-server/src/launch-log.ts",
+        "packages/fliwright-server/src/launch.ts",
+        "packages/fliwright-server/src/log-colors.ts",
+        "packages/fliwright-server/src/projects.ts",
+        "packages/fliwright-server/src/simulator-power.ts",
+        "packages/fliwright-server/src/simulator-removal.ts",
+        "packages/fliwright-server/src/simulators.ts"
+      ],
+      "publicExports": [
+        "alive",
+        "editorTestLaunch",
+        "Project };\nexport type { DeviceActivity",
+        "Runtime"
+      ],
+      "packageEntrypoints": [
+        "."
+      ],
+      "binaryEntrypoints": [],
+      "sourceFingerprint": "8a8f92c25fa4b5ca6d4530353d3c6107e0524718ccdff2cc96fa5308693f8519"
     },
     {
       "name": "@fliwright/studio-host",
@@ -1522,7 +1917,10 @@
         "Flutter instrumentation",
         "Cloud scheduling"
       ],
-      "mayDependOn": [],
+      "mayDependOn": [
+        "@fliwright/cli",
+        "@fliwright/core"
+      ],
       "ownedCapabilities": [
         "Studio local runtime IPC"
       ],
@@ -1530,7 +1928,11 @@
         "packages/fliwright-studio-host/src/index.ts",
         "packages/fliwright-studio-host/src/ipc/protocol.ts",
         "packages/fliwright-studio-host/src/ipc/server.ts",
-        "packages/fliwright-studio-host/src/main.ts"
+        "packages/fliwright-studio-host/src/main.ts",
+        "packages/fliwright-studio-host/src/projects/resource-actions.ts",
+        "packages/fliwright-studio-host/src/projects/resource-agent.ts",
+        "packages/fliwright-studio-host/src/projects/resources.ts",
+        "packages/fliwright-studio-host/src/projects/runtime.ts"
       ],
       "publicExports": [
         "createHost",
@@ -1543,7 +1945,7 @@
         "."
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "1878d27f07a1dcfecff6bc5897e50ff482b99c7a4e4b095deb9331f65bfb3724"
+      "sourceFingerprint": "a9eab818af96982f80b0d3183c28b63bc433cafda631a9348221ec5218abcd15"
     },
     {
       "name": "@fliwright/target-playwright",
@@ -1589,7 +1991,7 @@
       "binaryEntrypoints": [
         "fliwright-playwright"
       ],
-      "sourceFingerprint": "fe50a5192a61f155260efc149dc1f9e26f2268bfed6f3790b21e8e304ad1383b"
+      "sourceFingerprint": "caec55621a31ba6bf75d29ab5338d357f8ee1e180c1893cc288b16be635044bd"
     },
     {
       "name": "@fliwright/tdd",
@@ -1692,7 +2094,7 @@
         "./daemon"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "801b3884c72fcf98cb99f74568937c913e0eb9010db1d235896120390d50d055"
+      "sourceFingerprint": "3caa63d3dd944ab52db7274a23c4b479ceb8909c06a0ae52abc415885bf96d73"
     },
     {
       "name": "@fliwright/test-plan",
@@ -1749,7 +2151,7 @@
       "binaryEntrypoints": [
         "test-plan"
       ],
-      "sourceFingerprint": "ed99f8db9ea4c950a7a431326d826af8aecc484a60117b4905635d402f8db21d"
+      "sourceFingerprint": "539e67218780096339a7e9993dd687d2944fe7c3b15edceaad910edcfcb53ccf"
     },
     {
       "name": "@fliwright/vitest",
@@ -1820,7 +2222,9 @@
         "ScenarioEnabledFliwrightTest",
         "ScenarioTest",
         "script",
-        "test"
+        "test",
+        "TestPlatform",
+        "UserTest"
       ],
       "packageEntrypoints": [
         ".",
@@ -1829,7 +2233,7 @@
         "./runner"
       ],
       "binaryEntrypoints": [],
-      "sourceFingerprint": "a3a8564f565a3c44eefac546cdd00ccf30c64f3950627377bac628795f77c6b9"
+      "sourceFingerprint": "5c655fe080fc24931ff9b765c516d55bb9f496d9bc0bd290fda29201340fc053"
     },
     {
       "name": "fliwright_bridge",
@@ -2054,7 +2458,7 @@
         "ext.fliwright.websocket.push",
         "ext.fliwright.websocket.setRules"
       ],
-      "sourceFingerprint": "bee3f3fe59e183667bf721d96a918d448167b5d94ced0490f242036d7b5eeca8"
+      "sourceFingerprint": "36f742048375f727c3d57283d9d3ebfae5e6990f14a8ec8fcf2f3ed00b82a6be"
     },
     {
       "name": "fliwright_bridge_riverpod",
@@ -2079,7 +2483,7 @@
       "dartLibraryEntrypoints": [
         "packages/fliwright-bridge-riverpod/lib/fliwright_bridge_riverpod.dart"
       ],
-      "sourceFingerprint": "6c9e7c6e4da424ff1f949e63a64771512edf56c642bc0d7f4ccef8311d8c4db2"
+      "sourceFingerprint": "0e4a8276bb1492b4c88200d6dbf1b26eaef64d7c9940f77f543085a7172342b2"
     },
     {
       "name": "fliwright_design_qa",
@@ -2147,7 +2551,29 @@
       "dartLibraryEntrypoints": [
         "packages/fliwright-design-qa/lib/fliwright_design_qa.dart"
       ],
-      "sourceFingerprint": "e8a09ba4474c5caeb5642dae5972a00e43f82d4d2a5517642327323937cff0cc"
+      "sourceFingerprint": "5c2af7eb7e28c4f30699b617ae8e7da5e25b31a1764007411b64e03eb26cf5bf"
+    },
+    {
+      "name": "fliwright_source_analysis",
+      "path": "packages/fliwright-core",
+      "kind": "dart",
+      "responsibility": "Parse project source snapshots for discovery candidates and dependency evidence in a standalone tool.",
+      "doesNotOwn": [
+        "Flutter app instrumentation",
+        "device input",
+        "task authorization"
+      ],
+      "mayDependOn": [],
+      "ownedCapabilities": [
+        "whitebox Dart source analysis"
+      ],
+      "sourceFiles": [
+        "packages/fliwright-core/tool/source_index.dart",
+        "packages/fliwright-core/tool/source_routes.dart"
+      ],
+      "publicClasses": [],
+      "dartLibraryEntrypoints": [],
+      "sourceFingerprint": "a8b4bdbb5f2518070be6f6a863de24c38474e5e33eda8036e42175e2248d1b20"
     },
     {
       "name": "fliwright-vscode",
@@ -2161,6 +2587,7 @@
       ],
       "mayDependOn": [
         "@fliwright/core",
+        "@fliwright/client",
         "@fliwright/cli",
         "@fliwright/plugin-riverpod",
         "@fliwright/tdd"
@@ -2192,7 +2619,6 @@
         "packages/fliwright-vscode/src/runner/ProjectTestRunner.ts",
         "packages/fliwright-vscode/src/runner/TestDiscoveryService.ts",
         "packages/fliwright-vscode/src/runner/TestRunner.ts",
-        "packages/fliwright-vscode/src/runner/VitestRunner.ts",
         "packages/fliwright-vscode/src/runviewer/LiveTestRun.ts",
         "packages/fliwright-vscode/src/runviewer/ParityEvidence.ts",
         "packages/fliwright-vscode/src/runviewer/RunViewerService.ts",
@@ -2201,16 +2627,23 @@
         "packages/fliwright-vscode/src/screenshot/ScreenshotService.ts",
         "packages/fliwright-vscode/src/scripts/ScriptDiscoveryService.ts",
         "packages/fliwright-vscode/src/scripts/ScriptRunner.ts",
-        "packages/fliwright-vscode/src/scripts/VitestScriptConfig.ts",
+        "packages/fliwright-vscode/src/session/ExploreTasks.ts",
         "packages/fliwright-vscode/src/session/FliwrightSession.ts",
+        "packages/fliwright-vscode/src/session/ProjectJob.ts",
+        "packages/fliwright-vscode/src/session/Resources.ts",
+        "packages/fliwright-vscode/src/session/ServerSession.ts",
+        "packages/fliwright-vscode/src/session/ServerStartup.ts",
+        "packages/fliwright-vscode/src/session/SharedActivity.ts",
         "packages/fliwright-vscode/src/session/VmServiceConnectionController.ts",
         "packages/fliwright-vscode/src/session/VmServiceDiscovery.ts",
         "packages/fliwright-vscode/src/state/StateInjectionService.ts",
         "packages/fliwright-vscode/src/state/StateProviderDocumentProvider.ts",
         "packages/fliwright-vscode/src/status/StatusBarService.ts",
+        "packages/fliwright-vscode/src/status/sharedRun.ts",
         "packages/fliwright-vscode/src/support/SupportSettingsView.ts",
         "packages/fliwright-vscode/src/support/app.ts",
         "packages/fliwright-vscode/src/support/messages.ts",
+        "packages/fliwright-vscode/src/tddloop/ServerTddLoopStatusSource.ts",
         "packages/fliwright-vscode/src/tddloop/TddLoopController.ts",
         "packages/fliwright-vscode/src/tddloop/TddLoopPanel.ts",
         "packages/fliwright-vscode/src/tddloop/TddLoopStatusSource.ts",
@@ -2223,7 +2656,6 @@
         "packages/fliwright-vscode/src/testing/TestCollectionWatcher.ts",
         "packages/fliwright-vscode/src/testing/TestReportService.ts",
         "packages/fliwright-vscode/src/testing/TestStatusStore.ts",
-        "packages/fliwright-vscode/src/testing/catalog-worker.ts",
         "packages/fliwright-vscode/src/testing/relPath.ts",
         "packages/fliwright-vscode/src/testing/types.ts",
         "packages/fliwright-vscode/src/types.ts",
@@ -2277,6 +2709,7 @@
         "packages/fliwright-vscode/src/webview/viewer/format.ts",
         "packages/fliwright-vscode/src/webview/viewer/host.ts",
         "packages/fliwright-vscode/src/webview/viewer/live.ts",
+        "packages/fliwright-vscode/src/webview/viewer/runCounts.ts",
         "packages/fliwright-vscode/src/webview/viewer/timeScale.ts",
         "packages/fliwright-vscode/src/webview/viewer/treeFlatten.ts",
         "packages/fliwright-vscode/src/webview/viewer/types.ts"
@@ -2294,6 +2727,7 @@
         "fliwright.applyDefaultMocks",
         "fliwright.applyMockRule",
         "fliwright.applyWebSocketMockProfile",
+        "fliwright.checkServerVersion",
         "fliwright.cleanFlowFile",
         "fliwright.clearMockApiSearch",
         "fliwright.clearWebSocketMockCalls",
@@ -2313,6 +2747,7 @@
         "fliwright.createWebSocketMockProfileFromCall",
         "fliwright.disconnect",
         "fliwright.discoverVmService",
+        "fliwright.exploreTasks",
         "fliwright.fillForm",
         "fliwright.fillFormWithRules",
         "fliwright.generateFlowTest",
@@ -2349,11 +2784,13 @@
         "fliwright.reloadMocks",
         "fliwright.reloadScripts",
         "fliwright.reloadWebSocketMocks",
+        "fliwright.restartServer",
         "fliwright.runCurrentTest",
         "fliwright.runScript",
         "fliwright.runWorkspaceTests",
         "fliwright.searchMockApis",
         "fliwright.sendWebSocketMockPush",
+        "fliwright.setupServer",
         "fliwright.showLastRun",
         "fliwright.showLastTrace",
         "fliwright.startRecording",
@@ -2382,7 +2819,7 @@
         "fliwright.tests",
         "fliwright.websocketMocks"
       ],
-      "sourceFingerprint": "7d3991ad2cf1293196dcf1d4daa2d9eea127b651cac3e8ae15c3b4465d9d7e3b"
+      "sourceFingerprint": "2fb73cc540f2a6fd6c7fd0ad4a3f59e5af6740bb462efb4a7f134483979b0b8a"
     }
   ]
 }

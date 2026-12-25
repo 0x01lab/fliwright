@@ -7,7 +7,7 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright generate-test
 
-Generate an editable test draft from Flutter source or snapshot candidates.
+Generate a test draft from Flutter source, a snapshot or an observed path.
 
 ## When to use
 
@@ -17,6 +17,7 @@ Use for a source/snapshot starting point; the agent owns acceptance assertions a
 
 - No live app required by the registry. Check command-specific runtime requirements below.
 - No persistent session required. See usage for finite/session variants.
+- For a recorded path supply from, to, buildId, scenario and outputFile. Review diff and repeat the same parameters with preview and approve or reject. Approved paths create a new file. Run the exact file with run --test and --build-id in the same access mode to record a local result.
 - Uses supplied refs first, then snapshot text, then source. source and snapshot are literal content, not filenames. description does not by itself synthesize meaningful steps.
 - outputFile writes only the test source. Generation does not run tests or establish red/green evidence.
 - Review all generated actions and assertions with write-fliwright-tests. TDD requirements and implementation changes belong to the agent.
@@ -25,6 +26,15 @@ Use for a source/snapshot starting point; the agent owns acceptance assertions a
 
 | JSON field | CLI syntax | Type / values | Required | Schema default | Meaning |
 | --- | --- | --- | --- | --- | --- |
+| `from` | `--from` | string | no | — | Observed starting surface ID. (minLength=1) |
+| `to` | `--to` | string | no | — | Observed destination surface ID. (minLength=1) |
+| `scenario` | `--scenario` | string | no | — | Named composed TestScenario in fliwright.config; resolve it before execution. (minLength=1) |
+| `buildId` | `--build-id` | string | no | — | Observed app build identifier for compatible replay evidence. (minLength=1) |
+| `mode` | `--mode` | "blackbox" \| "whitebox" | no | — | Command-specific execution/generation/synchronization mode; see conditions above. |
+| `trustProject` | `--trust-project` | boolean | no | — | Explicitly trust this project for this whitebox request. Repeat with mode whitebox for task controls and map reads. |
+| `preview` | `--preview` | string | no | — | Exact candidate preview ID. (minLength=1) |
+| `approve` | `--approve` | boolean | no | — | Write the approved path test. |
+| `reject` | `--reject` | boolean | no | — | Decline this preview without writing files. |
 | `source` | `--source` | string | no | — | Flutter/Dart source code of the page or widget to test |
 | `snapshot` | `--snapshot` | string | no | — | Agent-readable snapshot text from fliwright app snapshot |
 | `refs` | `--refs` | array<object> | no | — | Structured refs from fliwright app snapshot |
@@ -39,6 +49,12 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 ## Examples
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
+
+### Preview path assertions
+
+```sh
+fliwright generate-test --from "$HOME_SURFACE" --to "$ASSETS_SURFACE" --build-id 'debug' --scenario 'member' --output-file '.fliwright/tests/assets.test.ts' --json
+```
 
 ### Generate from structured UI candidates
 
@@ -80,6 +96,42 @@ Use [exit codes and recovery](./common.md#exit-codes-and-recovery). Retain data 
 {
   "type": "object",
   "properties": {
+    "from": {
+      "type": "string",
+      "minLength": 1
+    },
+    "to": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scenario": {
+      "type": "string",
+      "minLength": 1
+    },
+    "buildId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "blackbox",
+        "whitebox"
+      ]
+    },
+    "trustProject": {
+      "type": "boolean"
+    },
+    "preview": {
+      "type": "string",
+      "minLength": 1
+    },
+    "approve": {
+      "type": "boolean"
+    },
+    "reject": {
+      "type": "boolean"
+    },
     "source": {
       "type": "string",
       "description": "Flutter/Dart source code of the page or widget to test"

@@ -7,20 +7,20 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright session open
 
-Create a reusable local worker connected to an attached or managed Flutter app.
+Reuse a project session or connect a Flutter app.
 
 ## When to use
 
-Use for repeated exploration, retained diagnostics and persistent TDD.
+Use for repeated exploration, recording and persistent TDD.
 
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
 - No persistent session required. See usage for finite/session variants.
-- vmUrl and deviceId are mutually exclusive. Attach uses explicit/configured/discovered VM endpoint.
-- deviceId starts a managed TDD runtime automatically; do not call tdd start again. Attach mode only opens a connection until tdd start.
-- Startup budgets are 30 seconds for attach and 180 seconds for managed launch; --deadline may shorten them. Idle workers close after 30 minutes without active work.
-- Sessions are project-scoped; keep the same --cwd. A connection session is not a test run or artifact runId.
+- Check session list first. The server reuses a matching connected session before attempting a new connection. Launch options only apply to a new session.
+- Choose --vm-url or --device-id. Without a pin, session open checks FLIWRIGHT_VM_URL or FLIWRIGHT_VM_SERVICE_URL, then a selected session, then a unique eligible session or VM discovery. For SESSION_AMBIGUOUS inspect the list and pass the intended ID to subsequent commands.
+- A new managed launch starts TDD automatically. Check tdd status --session before starting TDD on an existing session.
+- Keep the same --cwd and runtime root. Close only sessions you created and no other client needs.
 
 ## Input
 
@@ -40,13 +40,19 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
 
-### Open an attach session
+### Reuse a unique session or discover the app
+
+```sh
+fliwright session open --json
+```
+
+### Attach to a running app
 
 ```sh
 fliwright session open --vm-url "$VM_URL" --json
 ```
 
-### Open a managed app and TDD runtime
+### Select a device for managed launch
 
 ```sh
 fliwright session open --device-id 'DEVICE_ID' --target 'lib/main_fliwright.dart' --scenario 'logged-in' --json
@@ -59,9 +65,10 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 | Data field / variant | Meaning |
 | --- | --- |
 | sessionId | Pass this value as --session on later commands. |
-| connected / endpoint | Connection state and resolved endpoint. |
-| tdd | Current execution runtime when present. |
-| pid / generation / operations | Worker identity and active operation ids. |
+| state / connected / leaseScope | Session state, connectivity and endpoint or device scope. |
+| deviceId / deviceName / platform / appName | Target identity when known. |
+| generation / operations / activeTaskIds | Worker generation and active work. |
+| hasTdd | Present and true when a runtime exists. |
 
 ## Effects and failure handling
 
@@ -115,8 +122,8 @@ Refresh the installed contract with `fliwright schema session.open --json`. That
 
 ## Related commands
 
-- [session list](./command-session.list.md) — Probe sessions registered under the current project.
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
-- [tdd start](./command-tdd.start.md) — Start a persistent TDD runtime inside an existing connection session.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [session list](./command-session.list.md) — List sessions for the current project.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
+- [tdd status](./command-tdd.status.md) — Read TDD status from a live session or the saved local status file.
+- [session close](./command-session.close.md) — Release a project session and its owned resources.
 - [Command index](./index.md)

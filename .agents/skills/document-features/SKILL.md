@@ -89,9 +89,10 @@ Trace these end-to-end capabilities by following import chains through the code.
 | Pipeline | Trace path (verify against current code) |
 |---|---|
 | Self-healing | assertion entry → `SelfHealingEngine` → `SnapshotStore` → healing strategy → bridge snapshot extension |
-| Recording & codegen | `RecorderController` → `EventAggregator` → code generators → `AssertionSuggester` → bridge recording extension |
+| Shared sessions | CLI, VS Code and Studio → local protocol → server project permissions → session selection → task control and recovery |
+| Recording & codegen | shared recording task → `RecorderController` → `EventAggregator` → code generators → `AssertionSuggester` → bridge recording extension |
 | Form auto-fill | `FormHelper` → `SemanticInferrer` → `FakerGenerator` → `SkillRegistry`/`JsonRuleLoader` → `SelectorResolver` → bridge form extension |
-| CLI workflows | command registry → CLI/session host → core/TDD → Vitest → run artifacts |
+| CLI workflows | command registry → local client → Fliwright Server → session operations or isolated jobs → core/TDD → Vitest → run artifacts |
 
 ### Step 4: Generate per-package sub-directories with per-class docs
 

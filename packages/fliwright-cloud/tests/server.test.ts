@@ -20,10 +20,10 @@ const clean: Array<() => Promise<unknown> | void> = [];
 afterEach(async () => {
   for (const f of clean.splice(0).reverse()) await f();
 });
-function setup(project: Record<string, unknown> = {}) {
+function setup(project: Record<string, unknown> = {}, now = Date.now) {
   const root = mkdtempSync(join(tmpdir(), 'server-'));
   clean.push(() => rmSync(root, { recursive: true, force: true }));
-  const store = new CloudStore(join(root, 'db'));
+  const store = new CloudStore(join(root, 'db'), now);
   clean.push(() => store.close());
   store.configure(
     [
@@ -76,6 +76,39 @@ function setup(project: Record<string, unknown> = {}) {
   });
   return { server, store, browser, root };
 }
+
+it('returns 365 UTC submission dates by current status, scoped to the project', async () => {
+  const now = Date.parse('2026-12-15T09:00:00Z');
+  const { server, store, browser } = setup({}, () => now);
+  store.configure([{ id: 'other', name: 'Other', repository: '/other', suites: { smoke: '*.test.ts' } }], []);
+  function seed(id: string, createdAt: string, state: string, verdict: string, projectId = 'app') {
+    const request = store.submit({ projectId, suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', id);
+    const timestamp = Date.parse(createdAt);
+    store.db.prepare('UPDATE requests SET created_at=?,state=?,data=? WHERE id=?').run(
+      timestamp, state, JSON.stringify({ ...request, createdAt: timestamp, state, verdict }), request.id,
+    );
+  }
+  seed('old', '2025-12-15T23:59:59.999Z', 'completed', 'passed');
+  seed('passed', '2025-12-16T00:00:00Z', 'completed', 'passed');
+  seed('failed', '2026-12-15T08:13:45Z', 'infrastructure_failed', 'unknown');
+  seed('active', '2026-12-15T08:00:00Z', 'running', 'passed');
+  seed('aborted', '2026-12-15T08:00:00Z', 'cancelled', 'unknown');
+  seed('foreign', '2026-12-15T08:00:00Z', 'queued', 'unknown', 'other');
+  seed('future', '2026-12-15T09:00:00.001Z', 'completed', 'passed');
+  const endpoint = '/api/overview/run-activity';
+  const scoped = await server.inject({ url: `${endpoint}?projectId=app`, headers: browser() });
+  expect(scoped.statusCode, scoped.body).toBe(200);
+  const empty = { pending: 0, running: 0, passed: 0, failed: 0, other: 0 };
+  const days = scoped.json();
+  expect(days).toHaveLength(365);
+  expect(days[0]).toEqual({ day: '2025-12-16', totals: { ...empty, passed: 1 } });
+  expect(days[1]).toEqual({ day: '2025-12-17', totals: empty });
+  expect(days.at(-2)).toEqual({ day: '2026-12-14', totals: empty });
+  expect(days.at(-1)).toEqual({ day: '2026-12-15', totals: { ...empty, running: 1, failed: 1, other: 1 } });
+  const team = await server.inject({ url: endpoint, headers: browser() });
+  expect(team.json().at(-1).totals.pending).toBe(1);
+  expect((await server.inject({ url: endpoint, headers: { authorization: 'Bearer ci-token' } })).statusCode).toBe(403);
+});
 it('serves independently sized board columns with full filtered counts and global queue ranks', async () => {
   const { server, store, browser } = setup();
   const ids = Array.from({length:8}, (_,i) => store.submit({projectId:'app', suite:'smoke',commit:String(i).repeat(40)},'alice',`board-${i}`).id);
@@ -256,14 +289,14 @@ it('accepts device inventories only from the owning worker and keeps discovery s
   ).toBe(200);
   expect(store.listWorkers()[0].inventory?.devices).toEqual([]);
 });
-it('manages projects with admin writes, monotonic revisions, case catalog checks and signed push deduplication', async () => {
+it('manages projects with admin writes, monotonic revisions, case catalog checks and ignored pushes', async () => {
   const { server, store, browser } = setup();
   const create = (headers: Record<string, string>, payload: unknown) => server.inject({ method: 'POST', url: '/api/projects', headers, payload });
   const project = {
     id: 'web', name: 'Web', repository: 'https://git.example.com/team/web.git', defaultBranch: 'main', projectPath: '.', entry: 'lib/main.dart',
     suites: { smoke: '.fliwright/tests/smoke.test.ts' }, scenarios: ['clean'], requiredCapabilities: [], install: [], flutterArgs: [], timeoutMs: 60000,
     configRevision: 1, repositoryCredentialRef: null, webhookSecretDigest: null, webhookStatus: 'disabled',
-    autoRun: { enabled: false, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }], revision: 1 },
+    autoRun: { enabled: false, branch: 'main', revision: 1 },
   };
   const { id: _id, configRevision: _revision, webhookSecretDigest: _secret, webhookStatus: _status, autoRun: _policy, ...creation } = project;
   expect((await create(browser(), creation)).statusCode).toBe(403);
@@ -283,12 +316,12 @@ it('manages projects with admin writes, monotonic revisions, case catalog checks
   expect((await scanBranch({ branch: 'releases/v1.6.0' })).json()).toMatchObject({ status: 'queued', branch: 'releases/v1.6.0' });
   expect((await scanBranch({ branch: 'releases/*' })).statusCode).toBe(400);
   expect((await scanBranch({ branch: 'main', commit: 'a'.repeat(40) })).statusCode).toBe(400);
-  await server.inject({ method: 'PUT', url: `/api/projects/${id}/auto-run`, headers: browser('admin'), payload: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }] } });
+  expect((await server.inject({ method: 'PUT', url: `/api/projects/${id}/auto-run`, headers: browser('admin'), payload: { enabled: true, branch: 'main', selections: [{ suite: 'smoke', scenario: 'clean' }] } })).statusCode).toBe(400);
   const token = (await server.inject({ method: 'POST', url: `/api/projects/${id}/webhook-secret`, headers: browser('admin') })).json().token;
   const push = { object_kind: 'push', ref: 'refs/heads/main', checkout_sha: 'd'.repeat(40), before: 'e'.repeat(40), after: 'd'.repeat(40), project: { id: 1, web_url: 'https://git.example.com/team/web' } };
   const webhook = (delivery: string) => server.inject({ method: 'POST', url: `/api/webhooks/gitlab/${id}`, headers: { 'x-gitlab-token': token, 'x-gitlab-event': 'Push Hook', 'x-gitlab-event-uuid': delivery }, payload: push });
   expect((await webhook('delivery-1')).statusCode).toBe(202);
-  expect((await webhook('delivery-1')).json()).toMatchObject({ accepted: true, duplicate: true });
+  expect((await webhook('delivery-1')).json()).toMatchObject({ accepted: true, ignored: true });
   expect(store.branchHead(id, 'main')).toBeUndefined(); // Remote HEAD is verified by the scan worker.
   expect(store.queue().length).toBe(0);
 });
@@ -453,7 +486,7 @@ it('separates proxy, CI and worker identities and protects mutations against CSR
   ).toBe(403);
 });
 it('CI submits idempotently and cannot cancel another actor’s task', async () => {
-  const { server, browser } = setup();
+  const { server, browser, store } = setup();
   const input = {
     projectId: 'app',
     commit: 'b'.repeat(40),
@@ -470,7 +503,17 @@ it('CI submits idempotently and cannot cancel another actor’s task', async () 
       },
       payload: input,
     });
+  expect((await req()).statusCode).toBe(409);
+  expect(store.queue()).toHaveLength(0);
+  const scan = store.createCatalogScan('app', input.commit);
+  const lease = store.claimCatalogScan('mac')!;
+  store.finishCatalogScan('mac', scan.scanId, lease.token, {
+    catalogId: scan.scanId, projectId: 'app', commit: input.commit, configRevision: 1, status: 'ready', createdAt: 1,
+    scannerVersion: 'test', fliwrightVersion: 'test', scenarios: [{ name: 'clean', fingerprint: 'c'.repeat(64) }],
+    suites: [{ id: 'smoke', pattern: '*.test.ts', files: ['smoke.test.ts'], cases: [] }],
+  });
   const first = (await req()).json();
+  expect(store.getRequest(first.id).catalogId).toBe(scan.scanId);
   expect((await req()).json().id).toBe(first.id);
   const other = (
     await server.inject({
@@ -556,4 +599,109 @@ it('serves device details to members, restricts changes to operators and enforce
     (await server.inject({ url: '/api/devices/absent', headers: browser() }))
       .statusCode,
   ).toBe(404);
+});
+
+
+it('hides matching completed cards and restores them without removing runs or evidence', async () => {
+  const { server, store, browser, root } = setup();
+  const request = store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', 'completed');
+  const unrelated = store.submit({ projectId: 'app', suite: 'smoke', commit: 'b'.repeat(40) }, 'alice', 'unrelated');
+  for (const run of [request, unrelated]) {
+    store.db.prepare('UPDATE requests SET state=?,data=? WHERE id=?').run('completed', JSON.stringify({ ...run, state: 'completed', verdict: 'passed' }), run.id);
+  }
+  store.db.prepare('INSERT INTO attempts VALUES(?,?,?)').run('attempt', request.id, '{}');
+  store.db.prepare('INSERT INTO publications VALUES(?,?,?,?,?,?,?)').run('bundle', 'attempt', request.id, 'published', 1, store.now() + 60000, '{}');
+  const hide = (user: string) => server.inject({ method: 'POST', url: '/api/board/columns/passed/hide', headers: browser(user), payload: { projectId: 'app', commit: request.input.commit } });
+  expect((await hide('alice')).statusCode).toBe(403);
+  const hidden = await hide('ops');
+  expect(hidden.statusCode, hidden.body).toBe(200);
+  expect(hidden.json()).toEqual({ hidden: 1 });
+  expect((await hide('ops')).json()).toEqual({ hidden: 0 });
+  expect((await server.inject({ url: '/api/board', headers: browser() })).json().items.map((run: { id: string }) => run.id)).toEqual([unrelated.id]);
+  const hiddenRuns = await server.inject({ url: '/api/requests?projectId=app&lane=passed&hidden=true', headers: browser() });
+  expect(hiddenRuns.json()).toMatchObject({ total: 1, items: [{ id: request.id }] });
+  expect(store.db.prepare('SELECT state FROM publications WHERE id=?').get('bundle')).toMatchObject({ state: 'published' });
+  const reopened = new CloudStore(join(root, 'db'));
+  try { expect(reopened.listRequests({ boardHidden: true }).items.map(run => run.id)).toEqual([request.id]); }
+  finally { reopened.close(); }
+  const restore = await server.inject({ method: 'POST', url: `/api/requests/${request.id}/restore-to-board`, headers: browser('ops') });
+  expect(restore.statusCode).toBe(200);
+  expect((await server.inject({ url: '/api/board', headers: browser() })).json().totals.passed).toBe(2);
+});
+
+it('protects test history and lets administrators restore an archived project', async () => {
+  const { server, store, browser } = setup();
+  const plan = await server.inject({ method: 'POST', url: '/api/projects/app/test-plans', headers: browser(), payload: {
+    name: 'Release', kind: 'release', configurations: [{ id: 'ios', name: 'iOS', platform: 'ios', environment: 'staging' }],
+    cases: [{ caseKey: 'manual', title: 'Verify checkout', method: 'manual', configurations: ['ios'] }],
+  } });
+  expect(plan.statusCode, plan.body).toBe(201);
+  const before = store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', 'before-archive');
+  const archive = (user: string, archived: boolean) => server.inject({ method: 'PUT', url: '/api/projects/app/archive', headers: browser(user), payload: { archived } });
+  expect((await archive('ops', true)).statusCode).toBe(403);
+  expect((await archive('admin', true)).json()).toMatchObject({ id: 'app', archivedAt: expect.any(Number) });
+  const lease = store.claim('mac', 'ios', 'device')!;
+  expect(lease.request.id).toBe(before.id);
+  store.finish(lease, { verdict: 'passed', cleanup: 'clean', publication: 'unavailable' });
+  expect(() => store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', 'after-archive')).toThrow(/archived/i);
+  expect(() => store.createCatalogScan('app')).toThrow(/archived/i);
+  expect(() => store.rerun(before.id, 'ops', 'rerun-archived')).toThrow(/archived/i);
+  const cycle = await server.inject({ method: 'POST', url: `/api/projects/app/test-plans/${plan.json().id}/cycles`, headers: { ...browser(), 'idempotency-key': 'cycle-archived' }, payload: {
+    name: 'RC', revision: 1, candidates: [{ configurationId: 'ios', commit: 'a'.repeat(40), build: 'RC' }],
+  } });
+  expect(cycle.statusCode, cycle.body).toBe(409);
+  const impact = await server.inject({ url: '/api/projects/app/deletion-impact', headers: browser('admin') });
+  expect(impact.json()).toMatchObject({ plans: 1, requests: 1 });
+  expect((await server.inject({ method: 'DELETE', url: '/api/projects/app', headers: browser('admin') })).statusCode).toBe(409);
+  expect((await server.inject({ url: '/api/projects/app/test-plans', headers: browser() })).json()).toMatchObject([{ id: plan.json().id }]);
+  expect((await archive('admin', false)).json()).not.toHaveProperty('archivedAt');
+  expect(store.submit({ projectId: 'app', suite: 'smoke', commit: 'a'.repeat(40) }, 'alice', 'after-archive').state).toBe('queued');
+});
+
+it('reports team scan activity including transitions since the last snapshot', async () => {
+  let now = 1000;
+  const { store, server, browser } = setup({}, () => now);
+  const activity = (since?: number) => server.inject({ url: '/api/scan-activity' + (since ? '?since=' + since : ''), headers: browser() });
+  expect((await server.inject({ url: '/api/scan-activity' })).statusCode).toBe(401);
+  const first = store.createCatalogScan('app', undefined, undefined, 'main');
+  const second = store.createCatalogScan('app', undefined, undefined, 'next');
+  const initial = (await activity()).json();
+  expect(initial.observedAt).toBe(now);
+  expect(initial.scans).toHaveLength(2);
+  now += 10;
+  store.claimCatalogScan('mac');
+  const snapshot = (await activity(initial.observedAt)).json();
+  expect(snapshot.scans).toEqual(expect.arrayContaining([
+    expect.objectContaining({ scanId: first.scanId, status: 'running', workerId: 'mac' }),
+    expect.objectContaining({ scanId: second.scanId, status: 'queued', queue: expect.objectContaining({ reason: 'scanner_disconnected' }) }),
+  ]));
+  expect(JSON.stringify(snapshot)).not.toContain('tokenHash');
+  now += 10;
+  await server.inject({ method: 'POST', url: '/api/projects/app/scans/' + second.scanId + '/cancel', headers: browser('ops'), payload: {} });
+  expect((await activity(snapshot.observedAt)).json().scans).toContainEqual(expect.objectContaining({ scanId: second.scanId, status: 'cancelled' }));
+  expect((await activity()).json().scans).toHaveLength(1);
+});
+
+it('allows CI to prepare a pinned commit, reuses the ready scan and enforces platform selection', async () => {
+  const { server, store, browser } = setup();
+  const commit = 'a'.repeat(40), headers = { authorization: 'Bearer ci-token', 'idempotency-key': 'pipeline' };
+  const prepare = (payload: object, auth: Record<string, string> = headers) => server.inject({ method: 'POST', url: '/api/projects/app/scans', headers: auth, payload });
+  expect((await prepare({ commit }, browser())).statusCode).toBe(403);
+  expect((await prepare({ branch: 'main' })).statusCode).toBe(403);
+  const scan = (await prepare({ commit })).json();
+  expect(scan.status).toBe('queued');
+  expect(store.queue()).toHaveLength(0);
+  const lease = store.claimCatalogScan('mac')!;
+  const file = 'nav.test.ts', titlePath = ['nav'];
+  store.finishCatalogScan('mac', scan.scanId, lease.token, {
+    catalogId: scan.scanId, projectId: 'app', commit, configRevision: 1, status: 'ready', createdAt: 1,
+    scannerVersion: 'test', fliwrightVersion: 'test', scenarios: [], suites: [{ id: 'smoke', pattern: '*.test.ts', files: [file],
+      cases: [{ file, titlePath, platform: 'android', duplicateIndex: 0, caseId: digest(JSON.stringify([file, titlePath, 0])) }] }],
+  });
+  expect((await prepare({ commit })).json()).toMatchObject({ scanId: scan.scanId, status: 'ready' });
+  const response = await server.inject({ method: 'POST', url: '/api/projects/app/requests', headers, payload: {
+    projectId: 'app', commit, mode: 'suite', suite: 'smoke', catalogId: scan.scanId, source: { branch: 'main' },
+  } });
+  expect(store.getRequest(response.json().id)).toMatchObject({ trigger: 'ci', selection: { platform: 'android' }, source: { branch: 'main' } });
+  expect(store.claim('mac', 'ios', 'device')).toBeNull();
 });

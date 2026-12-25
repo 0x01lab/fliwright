@@ -25,3 +25,22 @@ it.each([true, false])('waits for confirmed process exit after escalation (%s)',
   expect(kill.mock.calls.map(call=>call[1])).toEqual(['SIGTERM','SIGKILL']);
   expect(transport.dispose()).toBe(dispose);
 });
+
+it('drains unterminated output before reporting a failed launch to a log viewer', async () => {
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough() });
+  mock.spawn.mockReturnValue(child);
+  const events: string[] = [];
+  const transport = new SubprocessDaemonTransport({ onOutput: (source, text) => events.push(source + ' ' + text), onExit: () => events.push('exit') });
+  await transport.connect();
+  const launch = transport.request('app.start').catch(() => undefined);
+  child.stdout.write('[build] starting\n');
+  child.emit('exit', 1, null);
+  child.stderr.end('late diagnostic');
+  child.stdout.end('last message');
+  await new Promise(resolve => setImmediate(resolve));
+  child.emit('close', 1, null);
+  await launch;
+  await transport.dispose();
+  expect(events.at(-1)).toEqual('exit');
+  expect(events).toEqual(expect.arrayContaining(['stdout [build] starting', 'stderr late diagnostic', 'stdout last message']));
+});

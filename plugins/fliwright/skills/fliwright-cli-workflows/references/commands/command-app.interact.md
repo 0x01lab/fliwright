@@ -15,7 +15,7 @@ Use after locating a current target. This is the app mutation entry point for Sk
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - For tap/type/wait/targeted actions choose exactly one of ref, key, text or type. Coordinate drag may use x+y instead; global dismiss/network-idle actions need no target.
 - type requires a string value; drag requires deltaX+deltaY; action requires action. pressKey needs keyboardKey; setCheckbox needs checked; selectOption needs value.
@@ -281,5 +281,5 @@ Refresh the installed contract with `fliwright schema app.interact --json`. That
 - [app find](./command-app.find.md) — Find snapshot refs matching text, Key, semantics, role or widget type.
 - [app observe](./command-app.observe.md) — List current UI candidates, optionally filtered by role.
 - [app snapshot](./command-app.snapshot.md) — Capture the app’s readable widget snapshot and opaque interaction refs.
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
 - [Command index](./index.md)

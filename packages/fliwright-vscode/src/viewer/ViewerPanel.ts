@@ -37,6 +37,27 @@ export class ViewerPanel {
   private readonly service: RunViewerService;
   private readonly reports = new TestReportService();
   private generatingReport = false;
+  private activity?: string;
+  private followingLatest = false;
+
+  /** Refresh an existing live viewer without moving focus or replacing a picked history item. */
+  async followReport(directory: vscode.Uri): Promise<void> {
+    const panel = this.panel;
+    const navigation = this.navigation;
+    if (!panel || !this.followingLatest || this.activeTest || this.displayedTest?.directory.toString() === directory.toString()) return;
+    const manifest = await this.service.loadManifest(directory);
+    if (!manifest || manifest.status === 'running' || navigation !== this.navigation || panel !== this.panel || !this.followingLatest) return;
+    const run = LiveTestRun.fromManifest(directory, manifest, {});
+    this.clearLiveView();
+    this.displayedTest = run;
+    this.publishTestRun(run, run.initialSnapshot());
+    await this.refreshTestRun();
+  }
+
+  setActivity(label?: string): void {
+    this.activity = label;
+    void this.panel?.webview.postMessage({ type: 'activity', label });
+  }
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -115,6 +136,7 @@ export class ViewerPanel {
 
   /** Load and display a specific run directory. */
   async openForRun(runDir: vscode.Uri, selection: RunSelection = {}): Promise<void> {
+    this.followingLatest = false;
     if (this.activeTest?.active && this.activeTest.directory.toString() === runDir.toString()) {
       this.openTestRun(this.activeTest);
       return;
@@ -152,6 +174,7 @@ export class ViewerPanel {
   }
 
   startTestRun(run: LiveTestRun): void {
+    this.followingLatest = true;
     this.activeTest = run;
     this.lastTest = run;
     this.openTestRun(run, true);
@@ -197,6 +220,7 @@ export class ViewerPanel {
       panel.onDidDispose(() => {
         if (this.panel !== panel) return;
         this.clearLiveView();
+        this.followingLatest = false;
         this.panel = undefined;
         this.resourceRoot = undefined;
         this.runDir = undefined;
@@ -273,6 +297,7 @@ export class ViewerPanel {
 
   private async handleMessage(msg: ViewerOutbound): Promise<void> {
     if (msg.type === 'ready') {
+      if (this.activity) this.setActivity(this.activity);
       this.postRun();
       return;
     }

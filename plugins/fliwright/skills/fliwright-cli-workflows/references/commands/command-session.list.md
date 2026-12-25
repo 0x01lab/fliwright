@@ -7,17 +7,18 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright session list
 
-Probe sessions registered under the current project.
+List sessions for the current project.
 
 ## When to use
 
-Use to discover live workers and identify unreachable registrations.
+Identify an existing target before opening a connection or changing state.
 
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
 - No persistent session required. See usage for finite/session variants.
-- Each registration is probed with a short timeout. Unreachable entries are not silently restarted or replayed.
+- Starts the local server on demand. Use server status for a passive server probe.
+- Choose a connected session with endpoint or device scope. Skip lost entries and workers with leaseScope none. Check for active work before interacting.
 
 ## Input
 
@@ -29,7 +30,7 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
 
-### List local project sessions
+### List project sessions
 
 ```sh
 fliwright session list --json
@@ -41,7 +42,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| sessions | Entries with sessionId and live status, or connected:false/status:unreachable. |
+| sessions[] | Check sessionId, connected, state, leaseScope, device and app identity when available, operations and activeTaskIds. |
 
 ## Effects and failure handling
 
@@ -64,7 +65,7 @@ Refresh the installed contract with `fliwright schema session.list --json`. That
 
 ## Related commands
 
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
-- [session open](./command-session.open.md) — Create a reusable local worker connected to an attached or managed Flutter app.
-- [session close](./command-session.close.md) — Cancel active work, release owned runtime connections and shut down the worker.
+- [server status](./command-server.status.md) — Probe the shared local server.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
+- [session open](./command-session.open.md) — Reuse a project session or connect a Flutter app.
 - [Command index](./index.md)

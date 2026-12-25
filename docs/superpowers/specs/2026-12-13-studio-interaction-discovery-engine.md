@@ -1,10 +1,12 @@
 # Fliwright 平台级交互发现与探索引擎架构
 
-**日期**：2026-12-13 · **修订**：2026-12-14 · **状态**：架构决策，平台能力待实现
+**日期**：2026-12-13 · **修订**：2026-12-15 · **状态**：P0–P8 已实现，验收记录见专项清单
 
 **交付计划**：[平台专项 TODO](../plans/2026-12-13-studio-interaction-discovery-engine-todos.md) · **客户端集成**：[Studio PRD §9–11、§14、§16](./2026-12-13-fliwright-studio-prd.md) · [Studio 总 TODO](../plans/2026-12-13-fliwright-studio-todos.md)
 
 **地图契约**：[Living App Map 与 Git 集成](./2026-12-14-living-app-map-and-git.md) 是增量校准、版本隔离、Discovery Overlay 和审核写入的设计依据，从 P0 生效。
+
+**后续工作流提案**：[有源码先编目、无源码逐屏发现与登录协作](./2026-12-15-exploration-workflows.md)。下文记录 P0–P8 的运行时发现与调度设计，新提案在其上定义完整功能探索任务。
 
 ## 1. 决策
 
@@ -65,7 +67,7 @@ Dart 源码分析 ── 声明、条件、潜在结果（白盒）──┘    
 
 ### 2.3 CLI First 与任务所有权
 
-以下是**拟议命令**，不是已发布的 CLI 清单。首个可用结果是 `fliwright app discover --mode blackbox --json`，在已连接的固定样例上返回目标、动作、可用性、阻塞原因及证据引用。
+当前 CLI 支持黑白盒 `app discover`、无头地图、黑盒只读 `map refresh` 和 Robot、Hybrid、Agent 任务。白盒索引、探索和 Git 影响分析均需 `--mode whitebox --trust-project`。运行 `fliwright schema --json` 可核对本机 CLI 已注册的命令。通过 `map coverage` 获取分组报告，按 `evidenceId` 用 `map evidence` 读取本地证据。
 
 | 能力 | 拟议 CLI 入口（省略 `fliwright`） | 共享结果 |
 | --- | --- | --- |
@@ -103,6 +105,22 @@ Dart 源码分析 ── 声明、条件、潜在结果（白盒）──┘    
 在用户信任项目并明确选择白盒后，以 Dart Analyzer 的解析结果为输入，优先分析项目内组件实例、命名参数、回调引用和可追踪的自定义组件参数转发。收集条件构建、回调启用条件、导航、弹窗、菜单、状态修改及相关分支。记录项目相对路径、声明符号、调用位置、项目版本和可解释的匹配依据。
 
 只对能解析的部分建模。动态路由、服务端配置、跨层间接调用等无法解析时保留未知结果，不猜测目标，也不执行回调来求值。工作树与运行构建无法对应时标记版本不确定，不能用源码覆盖实际观察。
+
+在 Flutter 项目根目录执行 `fliwright discover index --mode whitebox --trust-project --json`，将构建时源码快照的 `data.revision` 随构建保存。快照覆盖根目录和 `pubspec.yaml` 的 `workspace` 成员下的 `lib/**/*.dart`，支持显式成员路径和单层 `*` 目录段。`roots` 和 `fileCount` 可用于核对扫描范围。Git 影响分析按各自提交的工作区声明读取源码。
+
+`routes` 从 `GoRouter.routes` 展开注册路径，按 `router` 定位入口文件。使用 `kind` 区分页面与纯重定向，按 `conditions` 核对条件注册，按 `unresolvedRoutes` 检查未解析位置。`NavigationBar` 的目的地以各自的 Key 关联点击动作，能追踪到 `goBranch` 时提供分支起始路径提示。注册路径、动态参数实例和同路由内的页面状态分别核对，实际访问须有运行证据。
+
+下例用 `BUILD_ID` 表示这份构建记录。在已连接的会话里，先从发现结果的 `data.associations` 选取 `matched` 项，用该项的 `actionId` 与 `branches[].instanceId` 指定动作和分支。
+
+```sh
+fliwright app discover --mode whitebox --trust-project --build-id "$BUILD_ID" --json
+fliwright explore start --mode whitebox --trust-project --build-id "$BUILD_ID" \
+  --scenario member --scope branch --branch "$BRANCH_ID" --allow-action "$ACTION_ID" --max-steps 1 --json
+fliwright explore status --mode whitebox --trust-project --task-id "$TASK_ID" --json
+fliwright map summary --mode whitebox --trust-project --json
+```
+
+`source.version` 仅在传入的构建摘要与当前快照一致且解析完整时为 `matched`。版本不确定时阻止按源码分支派发。`scenarioRequests` 列出尚未观察到的候选。仅当实际转移的目的页唯一匹配已关联动作的候选时，Trace 才记录 `matchedBranchId`，可从 `map summary` 的 `branchEvidence` 追溯。
 
 黑盒任务不启动源码分析，不向队列、模型、提示词或覆盖分母注入白盒索引、关联源码位置或派生分支。切换模式须新建隔离的任务上下文，不能仅隐藏 Inspector 中的源码字段。
 
@@ -146,6 +164,25 @@ Dart 源码分析 ── 声明、条件、潜在结果（白盒）──┘    
 4. **执行**：校验授权、租约、剩余预算和实时目标。默认只使用测试数据，禁止真实交易、支付、发送和外部写入；未知风险先暂停确认。不得通过直接调用回调或硬跳路由伪造路径。
 5. **观察与回溯**：记录前后证据，合并新目标，沿已知路径返回或重新准备场景。回放偏离预期时停在最后可信状态。操作结果未明先核对证据，不盲目重试。暂停、人工接管或重连后重新观察再调度。
 6. **停止**：队列中无可执行项、连续多轮无新增且达到配置阈值、预算耗尽、用户取消分别报告。保留受阻、未尝试与待确认清单；「本轮已收敛」不表示「所有功能已发现」。
+
+### P5 黑盒 CLI 使用与限制
+
+在可信测试项目中运行。先用 `app discover --mode blackbox --json` 读取当前帧的动作 ID。登录态由具名组合场景的 `auth.seedLoggedIn` 准备。场景可以重置首页，非首页起点需已有本地路径。启动会实际执行场景配置，包括存储、Mock、认证和导航层。只想读取当前页面时使用 `map refresh`。
+
+```sh
+fliwright map refresh --surface "$SURFACE_ID" --json
+fliwright explore start --mode blackbox --scenario guest --build-id debug \
+  --request-key guest-check-1 --allow-action "$ACTION_ID" --max-steps 8 --json
+fliwright explore status --task-id "$TASK_ID" --json
+fliwright explore replay --mode blackbox --scenario guest --build-id debug \
+  --session "$SESSION_ID" --surface "$SURFACE_ID" --allow-action "$ACTION_ID" --json
+fliwright session close --session "$SESSION_ID" --json
+```
+
+- 可指定 `--vm-url`、`--device-id` 或已有 `--session`。启动返回 `taskId` 和 `sessionId`。同一工作树上下文重复同一请求键返回原任务，参数冲突退出 4。使用 `explore pause/resume/stop --task-id <id>` 控制任务，暂停期间保留租约，计时继续。停止后可单独关闭会话。
+- 默认策略为 `robot`。`--strategy hybrid` 在首选项同级或只剩阻塞项时请求建议，`--strategy agent` 可逐轮请求。模型调用按 `--model-budget` 限次，默认 4 次，`--model-timeout-ms` 默认 3000 毫秒。建议输入为临时序号、动作类型、导航分类和可选性，`--share-results` 仅附上一步结果类别。截图留在本地。运行时加载可信的场景配置，白盒任务另行启动独立的 Dart 源码索引。一个会话同时运行一个探索任务，输入串行派发。仅允许审核过的 `tap` 和 `scroll`，每个动作分别提供 `--allow-action`，回放同样检查。未授权项留在 `pending`，可在核对后用新请求提交许可。危险关键词会阻止派发。控件身份无法证明后端副作用，测试环境仍需隔离真实交易和外部写入。
+- `--scope` 支持 `app`、`surface`、`target`、`branch` 和 `impacted`。`--target` 接受稳定目标 ID，`--branch` 接受来源动作 ID，白盒还可传入分支实例 ID。可配合 `--surface` 指定起点。不同分支条件通过具名场景提供。仅有单个视图且能唯一定位稳定页面时才调度。当前状态摘要使用可用性、控件值、滚动位置和弹层信息，无法直接判断业务数据是否变化。
+- 默认 32 步、60 秒、3 次滚动、3 个列表目标、连续 5 次探索没有新队列项时停止。回放计入步数。任务在本机按尝试保存 Trace，路径要求构建、场景、环境和起始状态匹配。结果未知时只补观察，回放偏离保留 `lastTrusted`。会话丢失返回 `lost` 和最后可用快照。没有待执行项或到达预算均不能证明全覆盖。
 
 ### 增量复查
 

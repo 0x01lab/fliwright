@@ -15,7 +15,7 @@ Use when the Skill needs a visual artifact to inspect or compare.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Creates parent directories and replaces the target file. Read the image at data.path with the agent’s image tool.
 - fullPage scrolls a single visible vertical scroll view and stitches its content, excluding fixed page chrome; restores the original scroll offset. Use scrollable to select one view when multiple exist. The scroll viewport is captured directly, excluding sibling overlays such as floating bottom tabs and floating action buttons. Reverse scrolling, nested scrolling and sticky headers are unsupported.

@@ -1,7 +1,6 @@
 {
   "name": "@fliwright/cloud-worker",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.2",
   "type": "module",
   "description": "CLI-started host device discovery and test execution Worker.",
   "main": "dist/index.js",
@@ -41,6 +40,19 @@
     "dist",
     "fliwright-worker",
     "README.md",
-    "deploy"
-  ]
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/0x01lab/fliwright.git",
+    "directory": "packages/fliwright-cloud-worker"
+  },
+  "bugs": {
+    "url": "https://github.com/0x01lab/fliwright/issues"
+  },
+  "homepage": "https://github.com/0x01lab/fliwright#readme",
+  "publishConfig": {
+    "access": "public"
+  }
 }

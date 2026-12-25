@@ -11,7 +11,7 @@ publication. CI includes Harness checks, Node 26 public-package and extension bu
 public-package compatibility on Node 22/24, Flutter tests and Android compilation.
 Run the separate `Apple platform validation` workflow manually for unsigned iOS
 compilation, XCTest and generated Flutter E2E.
-Cloud server, worker and protocol delivery are outside this public release gate.
+The Node 26 gate includes Cloud, Worker and their shared protocol. The CLI installs the matching service version on demand.
 Package suites run sequentially with at most two Vitest workers to avoid CPU/filesystem contention in timing tests.
 
 The aggregate `CI quality gate` fails if any required job fails, is cancelled or
@@ -39,8 +39,9 @@ The main community onboarding command is:
 npx --yes --package=@fliwright/cli@latest fliwright init --agent codex --yes
 ```
 
-Publish the complete CLI runtime dependency graph, the matching Vitest package
-and Flutter bridge before advertising it as available. Build the CLI with its
+Publish the complete CLI runtime dependency graph, including
+`@fliwright/protocol`, `@fliwright/client` and `@fliwright/server`, plus the
+matching Vitest package and Flutter bridge before advertising it as available. Build the CLI with its
 bundled Skills (`dist/skills`); do not publish a TypeScript-only build without
 these resources. Regenerate command references before the final package build.
 Verify `tests/init-package.test.ts` against an extracted tarball, then verify an
@@ -279,7 +280,7 @@ skipped jobs. Package tests run sequentially with two workers for stable timing.
 
 
 The public TypeScript packages are published by `.github/workflows/publish-npm.yml`
-from a matching `npm-v<version>` tag. Public scoped packages are discovered from manifests and ordered by workspace runtime/peer dependencies; native is included automatically. The workflow verifies that all public
+from a matching `npm-v<version>` tag. Public scoped packages are discovered from manifests and ordered by workspace runtime and peer dependencies. Verify `@fliwright/cloud`, `@fliwright/cloud-worker` and `@fliwright/cloud-protocol` are in `node scripts/release-packages.mjs list` before tagging. Announce the CLI release after all service packages are available. The workflow verifies that all public
 package versions match, builds workspace dependencies before lint and tests, runs tarball checks and clean npm/pnpm
 consumer imports, publishes in dependency order with npm provenance, and then
 installs the exact published versions from the npm registry in a retrying clean
@@ -299,7 +300,7 @@ Before tagging, run:
 ```bash
 pnpm build
 pnpm lint
-pnpm --workspace-concurrency=1 --filter './packages/*' --filter '!@fliwright/cloud*' -r run test --maxWorkers=2
+pnpm --workspace-concurrency=1 --filter './packages/*' -r run test --maxWorkers=2
 pnpm package:check
 ```
 

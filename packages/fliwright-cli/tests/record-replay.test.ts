@@ -92,6 +92,7 @@ async function record(expected: string) {
     resetToHomeBeforeEach: false,
   }, {
     resolveVmUrl: async () => 'ws://controlled-vm/ws',
+    verifyRecording: input => verifyRecordingReplay({ ...input, cwd, vmUrl: 'ws://controlled-vm/ws' }),
     openCapture: async () => ({
       recorder: {
         getArtifactDirectory: () => undefined,

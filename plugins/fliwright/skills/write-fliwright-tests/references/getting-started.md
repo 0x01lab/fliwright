@@ -1,6 +1,6 @@
 # 快速开始
 
-先配置测试 runner，再接入桥接、启动 app、提供 VM URL、编写和运行测试。
+先配置测试 runner，再接入桥接、选择目标 App、编写和运行测试。
 
 ## 0. 配置项目与 runner
 
@@ -47,10 +47,12 @@ await FliwrightBridge.init(router: myGoRouter);
 
 加完后重新构建/重启 app。桥接会注册 `ext.fliwright.snap`、`ext.fliwright.action`、`ext.fliwright.extractForm` 和 `ext.fliwright.mock.*` 等扩展。
 
-## 2. 启动 app 并复制 VM Service URL
+## 2. 选择项目会话或启动 App
+
+项目 CLI 与 VS Code、Studio 共用本机 Fliwright Server。先执行 `fliwright session list --json`。如果目标 App 已连接，记录对应的 `sessionId`，在第 5 步传入 `--session "$SESSION_ID"`。如果需要手动启动，使用项目的 bridge 入口，并从本次启动输出取得 VM Service URL。
 
 ```bash
-fvm flutter run -d macos --debug     # or ios / android / windows / linux
+fvm flutter run -d macos --debug -t test_driver/fliwright_app.dart
 ```
 
 控制台会打印一行类似：
@@ -62,7 +64,7 @@ A Dart VM Service on macOS is available at: http://127.0.0.1:54321/abc=/
 fixture 接受 HTTP URL 并自动把它转成 `ws://…/ws`，所以两种格式都行。
 保持 app 运行——测试要连接它。
 
-## 3. 为测试进程设置 VM URL
+## 3. 直接运行 Vitest 时提供 VM URL
 
 可由项目配置提供 URL，也可以为测试进程设置环境变量：
 
@@ -109,7 +111,13 @@ test('counter increments when the increment button is tapped', async ({ page }) 
 
 ## 5. 运行测试
 
-通过 CLI（推荐——会产出 AI/人类可读报告、持久化截图、打印复现命令）：
+有可复用会话时，服务为独立测试任务选择该会话的端点。
+
+```bash
+fliwright run --session "$SESSION_ID" --test .fliwright/tests/counter.test.ts --json
+```
+
+也可以使用启动输出中的实际 VM URL。选择此方式时，取消之前设置的 `FLIWRIGHT_SESSION`。
 
 ```bash
 fliwright run \
@@ -131,7 +139,7 @@ FLIWRIGHT_VM_URL="ws://127.0.0.1:54321/abc=/ws" pnpm vitest run .fliwright/tests
 | 要求 | 如何校验 |
 | --- | --- |
 | app 跑的是**当前**桥接 | `ext.fliwright.snap` 能响应（见 [screenshots-snapshots.md](./screenshots-snapshots.md)）。`fliwright doctor` 会检查能力。 |
-| 已导出 VM Service URL | `echo $FLIWRIGHT_VM_URL` 非空。 |
+| 目标已确认 | CLI 核对选定的项目会话或 VM URL。直接 Vitest 核对 fixture 配置或运行进程的环境变量。 |
 | 能解析 `@fliwright/vitest` + `@fliwright/core` | 你的 `package.json` 依赖了它们；`fliwright init` 可以脚手架出一份配置。 |
 | 直接 Vitest 使用 Fliwright runner | `vitest.config.ts` 合并了 `fliwrightPreset(projectConfig)`。 |
 | app 稳定（没有崩溃循环） | 运行中的 app 屏幕可交互。 |

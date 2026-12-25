@@ -13,14 +13,13 @@ import { expect as viExpect } from 'vitest';          // raw Vitest for non-loca
 
 ```typescript
 test('saves profile', async ({ page, flow, mock }) => {
-  await flow.step('Tap save', async () => {
+  await flow.step('Save the profile and check for the saved banner', async () => {
     await page.getByText('Save').click();
+    await expect(page.getByText('Saved'), 'Saved banner is visible').toBeVisible();
+
+    const calls = await mock.findCalls({ method: 'POST', path: '/api/profile' });
+    viExpect(calls.length).toBeGreaterThanOrEqual(1);
   });
-
-  await expect(page.getByText('Saved'), 'Saved banner is visible').toBeVisible();
-
-  const calls = await mock.findCalls({ method: 'POST', path: '/api/profile' });
-  viExpect(calls.length).toBeGreaterThanOrEqual(1);
 });
 ```
 

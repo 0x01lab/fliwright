@@ -1,13 +1,13 @@
 import { DatabaseSync } from 'node:sqlite';
 import { displayRepositoryPath } from './project-setup.js';
-import { boardColumns, type BoardDepth, type BoardSnapshot, type ResultColumn, type TestColumn } from './request-board.js';
+import { boardColumns, type BoardDepth, type BoardSnapshot, type DailyRunActivity, type ResultColumn, type RunFilters, type TestColumn } from './request-board.js';
 import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { migrateTestPlans } from './test-plan-migration.js';
 import { WorkerTimelineStore } from './WorkerTimelineStore.js';
 import { WorkerDiagnosticsStore } from './WorkerDiagnosticsStore.js';
-import type { CatalogScanQueueReason, CatalogScanRecord, ProjectWorkerBinding, WorkerStatus } from './catalog-scan-status.js';
+import type { CatalogScanQueueReason, CatalogScanRecord, ScanActivity, ProjectWorkerBinding, WorkerStatus } from './catalog-scan-status.js';
 import {
   CloudError,
   workerPairingRequestSchema,
@@ -57,10 +57,10 @@ const derivedCatalogSuite = (suite: { id: string; pattern: string }) =>
   suite.id.length <= 100 && suite.id !== '.' && suite.id !== '..' && !suite.id.includes('/') && !suite.id.includes('\\') &&
   !suite.pattern.startsWith('/') && !suite.pattern.includes('\\') && !suite.pattern.split('/').includes('..') &&
   /\.test\.(?:[a-z]+|\{[a-z,]+\})$/.test(suite.pattern);
-const requestLane = `CASE WHEN state='queued' THEN 'pending'
-  WHEN state IN ('assigned','preparing','running','finalizing','cancel_requested') THEN 'running'
-  WHEN state='infrastructure_failed' OR (state='completed' AND json_extract(data,'$.verdict')='failed') THEN 'failed'
-  WHEN state='completed' AND json_extract(data,'$.verdict')='passed' THEN 'passed'
+const requestLane = `CASE WHEN requests.state='queued' THEN 'pending'
+  WHEN requests.state IN ('assigned','preparing','running','finalizing','cancel_requested') THEN 'running'
+  WHEN requests.state='infrastructure_failed' OR (requests.state='completed' AND json_extract(data,'$.verdict')='failed') THEN 'failed'
+  WHEN requests.state='completed' AND json_extract(data,'$.verdict')='passed' THEN 'passed'
   ELSE 'other' END`;
 const boardMatches = `WITH filters(target_id, term) AS (VALUES (?, lower(?))), classified AS (
   SELECT rowid AS rid, id, state, created_at, queued_at, ${requestLane} AS lane,
@@ -75,9 +75,32 @@ const boardMatches = `WITH filters(target_id, term) AS (VALUES (?, lower(?))), c
     (term='' OR instr(lower(id),term) OR instr(lower(sha),term) OR instr(lower(branch),term)
      OR instr(lower(suite),term) OR instr(lower((SELECT group_concat(value,' › ') FROM json_each(title_path))),term))
 )`;
+const runSource = `CASE WHEN json_extract(data,'$.planExecution.cycleId') IS NOT NULL THEN 'plan'
+  WHEN json_extract(data,'$.source.kind')='push' THEN 'push'
+  WHEN json_extract(data,'$.trigger')='ci' THEN 'ci' ELSE 'manual' END`;
+function runConditions(filters?: RunFilters) {
+  const clauses: string[] = [];
+  const args: string[] = [];
+  if (!filters) return { clauses, args };
+  const fields = [
+    [filters.lane, requestLane],
+    [filters.branch, "coalesce(json_extract(data,'$.source.branch'),json_extract(data,'$.input.source.branch'))"],
+    [filters.commit, "json_extract(data,'$.input.commit')"],
+    [filters.source, runSource],
+    [filters.cycleId, "json_extract(data,'$.planExecution.cycleId')"],
+  ] as const;
+  for (const [value, expression] of fields) if (value) {
+    clauses.push(`(${expression})=?`);
+    args.push(value);
+  }
+  return { clauses, args };
+}
 export const digest = (value: string | Buffer) =>
   createHash('sha256').update(value).digest('hex');
 export const identifier = () => randomUUID();
+function requiredPlatforms(cases: TestCatalog['suites'][number]['cases']) {
+  return new Set(cases.flatMap(item => item.platform && !item.disabled ? [item.platform] : []));
+}
 export const terminalStates = [
   'completed',
   'cancelled',
@@ -85,10 +108,22 @@ export const terminalStates = [
   'infrastructure_failed',
 ];
 const targetFromProject = (project: Project): ApplicationTarget => {
-  const { defaultBranch: _defaultBranch, configRevision: _configRevision, repositoryCredentialRef: _repositoryCredentialRef, webhookSecretDigest: _webhookSecretDigest, webhookStatus: _webhookStatus, autoRun: _autoRun, ...target } = project;
+  const { defaultBranch: _defaultBranch, configRevision: _configRevision, repositoryCredentialRef: _repositoryCredentialRef, webhookSecretDigest: _webhookSecretDigest, webhookStatus: _webhookStatus, autoRun: _autoRun, archivedAt: _archivedAt, ...target } = project;
   return targetSchema.parse(target);
 };
+export interface MergeRun {
+  branch: string;
+  iid: number;
+  deliveryId: string;
+  policyRevision: number;
+  planId: string;
+  planRevision: number;
+}
 export class CloudStore {
+  private runMergePlan?: (catalog: TestCatalog, merge: MergeRun) => void;
+  onMergeCatalog(run: (catalog: TestCatalog, merge: MergeRun) => void) {
+    this.runMergePlan = run;
+  }
   readonly db: DatabaseSync;
   readonly workerTimelines: WorkerTimelineStore;
   readonly workerDiagnostics: WorkerDiagnosticsStore;
@@ -115,7 +150,7 @@ export class CloudStore {
       const version = Number(
         (this.db.prepare('PRAGMA user_version').get() as Row).user_version,
       );
-      if (version > 13) throw new Error('Unsupported cloud database version');
+      if (version > 16) throw new Error('Unsupported cloud database version');
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS targets(id TEXT PRIMARY KEY, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS workers(id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, seen_at INTEGER NOT NULL DEFAULT 0, catalog_projects TEXT NOT NULL DEFAULT '[]');
@@ -142,6 +177,7 @@ export class CloudStore {
         CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, config_revision INTEGER NOT NULL, data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS project_approvals(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, config_revision INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS catalog_scans(scan_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, commit_sha TEXT NOT NULL, config_revision INTEGER NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, error_summary TEXT);
+        CREATE INDEX IF NOT EXISTS catalog_scans_activity ON catalog_scans(status,updated_at);
         CREATE INDEX IF NOT EXISTS catalog_scans_project ON catalog_scans(project_id,created_at DESC);
         CREATE TABLE IF NOT EXISTS catalogs(catalog_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, commit_sha TEXT NOT NULL, config_revision INTEGER NOT NULL, created_at INTEGER NOT NULL, status TEXT NOT NULL, data TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS catalogs_project ON catalogs(project_id,created_at DESC);
@@ -159,13 +195,14 @@ export class CloudStore {
             repositoryCredentialRef: null,
             webhookSecretDigest: null,
             webhookStatus: 'disabled',
-            autoRun: { enabled: false, branch: 'main', selections: [], revision: 1 },
+            autoRun: { enabled: false, branch: 'main', revision: 1 },
           });
           this.db.prepare('INSERT OR IGNORE INTO projects(id,config_revision,data) VALUES(?,?,?)')
             .run(project.id, project.configRevision, JSON.stringify(project));
         }
       }
-      if (version < 5) this.db.exec('ALTER TABLE catalog_scans ADD COLUMN data TEXT;');
+      if (!this.db.prepare("SELECT 1 FROM pragma_table_info('catalog_scans') WHERE name='data'").get())
+        this.db.exec('ALTER TABLE catalog_scans ADD COLUMN data TEXT;');
       if (version < 6) {
         const columns = this.db.prepare('PRAGMA table_info(workers)').all() as Row[];
         if (!columns.some(column => column.name === 'catalog_projects')) this.db.exec("ALTER TABLE workers ADD COLUMN catalog_projects TEXT NOT NULL DEFAULT '[]'");
@@ -211,6 +248,28 @@ export class CloudStore {
           '$.projectId', coalesce(json_extract(data,'$.projectId'), json_extract(data,'$.input.targetId')))
         WHERE json_extract(data,'$.input.targetId') IS NOT NULL;
         PRAGMA user_version=13;
+      `);
+      if (version < 14) this.db.exec(`
+        CREATE TABLE IF NOT EXISTS hidden_board_requests(request_id TEXT PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE);
+        PRAGMA user_version=14;
+      `);
+      // Suite-based Push policies have no plan equivalent. Retain branch and secret, require explicit opt-in.
+      if (version < 15) this.db.exec(`
+        UPDATE projects SET data=json_set(json_remove(data,'$.autoRun.selections'),'$.autoRun.enabled',json('false'))
+          WHERE json_type(data,'$.autoRun.selections') IS NOT NULL;
+        UPDATE catalog_scans SET data=json_set(json_remove(data,'$.project.autoRun.selections'),'$.project.autoRun.enabled',json('false'))
+          WHERE status IN ('queued','running') AND json_type(data,'$.project.autoRun.selections') IS NOT NULL;
+        UPDATE catalog_scans SET status='cancelled',error_summary='Push automation retired'
+          WHERE status IN ('queued','running') AND json_type(data,'$.push')='object';
+        PRAGMA user_version=15;
+      `);
+      if (version < 16) this.db.exec(`
+        CREATE TABLE IF NOT EXISTS release_publications(
+          report_id TEXT PRIMARY KEY REFERENCES test_plan_reports(id) ON DELETE CASCADE,
+          project_id TEXT NOT NULL, version TEXT NOT NULL, destination TEXT NOT NULL,
+          status TEXT NOT NULL, pipeline INTEGER, sequence TEXT, error TEXT, url TEXT,
+          UNIQUE(project_id,version));
+        PRAGMA user_version=16;
       `);
     });
     this.workerTimelines = new WorkerTimelineStore(this);
@@ -305,7 +364,7 @@ export class CloudStore {
           repositoryCredentialRef: null,
           webhookSecretDigest: null,
           webhookStatus: 'disabled',
-          autoRun: { enabled: false, branch: 'main', selections: [], revision: 1 },
+          autoRun: { enabled: false, branch: 'main', revision: 1 },
         });
         this.db.prepare('INSERT OR IGNORE INTO projects(id,config_revision,data) VALUES(?,?,?)')
           .run(project.id, project.configRevision, JSON.stringify(project));
@@ -348,6 +407,35 @@ export class CloudStore {
     if (!row) throw new CloudError(404, 'Project not found');
     return projectSchema.parse(JSON.parse(String(row.data)));
   }
+  activeProject(id: string): Project {
+    const project = this.project(id);
+    if (project.archivedAt !== undefined) throw new CloudError(409, 'Project is archived');
+    return project;
+  }
+  setProjectArchived(id: string, archived: boolean, actor: string): Project {
+    return this.transaction(() => {
+      const project = this.project(id);
+      if (archived === (project.archivedAt !== undefined)) return project;
+      const next = { ...project, archivedAt: archived ? this.now() : undefined };
+      this.db.prepare('UPDATE projects SET data=? WHERE id=?').run(JSON.stringify(next), id);
+      this.event(null, archived ? 'project-archived' : 'project-restored', { projectId: id, actor });
+      return next;
+    });
+  }
+  projectDeletionImpact(id: string) {
+    this.project(id);
+    const row = this.db.prepare(`SELECT
+      (SELECT count(*) FROM test_plans WHERE project_id=:projectId) AS plans,
+      (SELECT count(*) FROM regression_sets WHERE project_id=:projectId) AS regressionSets,
+      (SELECT count(*) FROM test_cycles c JOIN test_plans p ON c.plan_id=p.id WHERE p.project_id=:projectId) AS cycles,
+      (SELECT count(*) FROM test_plan_reports r JOIN test_cycles c ON r.cycle_id=c.id JOIN test_plans p ON c.plan_id=p.id WHERE p.project_id=:projectId) AS reports,
+      (SELECT count(*) FROM test_plan_reviews v JOIN test_plan_reports r ON v.report_id=r.id JOIN test_cycles c ON r.cycle_id=c.id JOIN test_plans p ON c.plan_id=p.id WHERE p.project_id=:projectId) AS reviews,
+      (SELECT count(*) FROM catalog_scans WHERE project_id=:projectId) AS scans,
+      (SELECT count(*) FROM catalogs WHERE project_id=:projectId) AS catalogs,
+      (SELECT count(*) FROM project_secure_files WHERE project_id=:projectId) AS secureFiles,
+      (SELECT count(*) FROM requests WHERE json_extract(data,'$.input.projectId')=:projectId) AS requests`).get({ projectId: id })!;
+    return Object.fromEntries(Object.entries(row).map(([key, value]) => [key, Number(value)]));
+  }
   createProject(value: unknown): Project {
     const project = projectSchema.parse(value);
     if (project.configRevision !== 1) throw new CloudError(400, 'New project revision must be 1');
@@ -370,6 +458,7 @@ export class CloudStore {
       const current = this.project(id);
       const next = projectSchema.parse({
         ...input,
+        archivedAt: current.archivedAt,
         configRevision: current.configRevision + 1,
         autoRun: {
           ...input.autoRun,
@@ -390,28 +479,31 @@ export class CloudStore {
       if (activeScan) throw new CloudError(409, 'Project has active scans');
       const active = this.db.prepare("SELECT 1 FROM requests WHERE json_extract(data,'$.input.projectId')=? AND state NOT IN ('completed','cancelled','superseded','infrastructure_failed') LIMIT 1").get(id);
       if (active) throw new CloudError(409, 'Project has active requests');
+      const protectedHistory = this.db.prepare(`SELECT 1 FROM test_plans WHERE project_id=?
+        UNION ALL SELECT 1 FROM regression_sets WHERE project_id=? LIMIT 1`).get(id, id);
+      if (protectedHistory) throw new CloudError(409, 'Project has protected test history. Archive the project instead.');
       if (!this.db.prepare('DELETE FROM projects WHERE id=?').run(id).changes)
         throw new CloudError(404, 'Project not found');
 
     });
   }
-  createCatalogScan(projectId: string, commit = unresolvedCatalogCommit, push?: CatalogScanLease['push'], branchName?: string): CatalogScan {
-    const project = this.project(projectId);
+  createCatalogScan(projectId: string, commit = unresolvedCatalogCommit, merge?: MergeRun, branchName?: string): CatalogScan {
     if (!/^[0-9a-f]{40}$/.test(commit)) throw new CloudError(400, 'Commit must be a 40 character SHA');
-    const branch = push?.branch ?? branchName ?? (commit === unresolvedCatalogCommit ? project.defaultBranch : undefined);
-    const verifyBranch = Boolean(branchName && commit !== unresolvedCatalogCommit && !push);
     return this.transaction(() => {
+      const project = this.activeProject(projectId);
+      const branch = merge?.branch ?? branchName ?? (commit === unresolvedCatalogCommit ? project.defaultBranch : undefined);
+      const verifyBranch = Boolean(branch && commit !== unresolvedCatalogCommit);
       const pending = this.db.prepare("SELECT * FROM catalog_scans WHERE project_id=? AND status IN ('queued','running') ORDER BY created_at DESC, rowid DESC").all(projectId);
       const duplicate = pending.find(row => {
         if (row.commit_sha !== commit || row.config_revision !== project.configRevision) return false;
         const job = JSON.parse(String(row.data));
-        return job?.branch === branch && Boolean(job?.verifyBranch) === verifyBranch && JSON.stringify(job?.push) === JSON.stringify(push);
+        return job?.branch === branch && Boolean(job?.verifyBranch) === verifyBranch && JSON.stringify(job?.merge) === JSON.stringify(merge);
       });
       if (duplicate) return this.catalogScanFromRow(duplicate);
       if (pending.length >= 100) throw new CloudError(429, 'Project scan queue is full');
       const now = this.now();
       const scan = catalogScanSchema.parse({ scanId: identifier(), projectId, commit, branch, configRevision: project.configRevision, status: 'queued', createdAt: now, updatedAt: now });
-      const data = JSON.stringify({ project: { ...project, webhookSecretDigest: null }, push, branch, ...(verifyBranch ? { verifyBranch } : {}) });
+      const data = JSON.stringify({ project: { ...project, webhookSecretDigest: null }, merge, branch, ...(verifyBranch ? { verifyBranch } : {}) });
       this.db.prepare('INSERT INTO catalog_scans(scan_id,project_id,commit_sha,config_revision,status,created_at,updated_at,error_summary,data) VALUES(?,?,?,?,?,?,?,NULL,?)')
         .run(scan.scanId, projectId, commit, scan.configRevision, scan.status, now, now, data);
       this.event(null, 'catalog-scan-queued', { projectId, scanId: scan.scanId, commit, branch, configRevision: scan.configRevision });
@@ -435,11 +527,25 @@ export class CloudStore {
     return catalogScanSchema.parse({ scanId: String(row.scan_id), projectId: String(row.project_id), commit: String(row.commit_sha), configRevision: Number(row.config_revision), status: String(row.status), ...(branch ? { branch } : {}), createdAt: Number(row.created_at), updatedAt: Number(row.updated_at), ...(row.error_summary ? { errorSummary: String(row.error_summary) } : {}) });
   }
   catalogScanRecords(projectId: string, connectedScanners: ReadonlySet<string>): CatalogScanRecord[] {
-    const rows = this.catalogScanRows(projectId);
-    const queue = rows.some(row => row.status === 'queued') ? this.catalogScanQueue(projectId, connectedScanners) : undefined;
+    return this.scanRecords(this.catalogScanRows(projectId), connectedScanners);
+  }
+  scanActivity(connectedScanners: ReadonlySet<string>, since?: number): ScanActivity {
+    const observedAt = this.now();
+    // Always include all active work. Capture short jobs that finished between refreshes too.
+    const rows = this.db.prepare(`SELECT * FROM catalog_scans WHERE status IN ('queued','running')
+      OR (status IN ('ready','failed','cancelled') AND updated_at >= ?)
+      ORDER BY updated_at DESC, rowid DESC`).all(since === undefined ? null : Math.max(since, observedAt - 60_000));
+    return { observedAt, scans: this.scanRecords(rows, connectedScanners) };
+  }
+  private scanRecords(rows: Row[], connectedScanners: ReadonlySet<string>): CatalogScanRecord[] {
+    const queues = new Map<string, NonNullable<CatalogScanRecord['queue']>>();
     return rows.map(row => {
       const scan = this.catalogScanFromRow(row);
-      if (scan.status === 'queued') return { ...scan, queue };
+      if (scan.status === 'queued') {
+        const queue = queues.get(scan.projectId) ?? this.catalogScanQueue(scan.projectId, connectedScanners);
+        queues.set(scan.projectId, queue);
+        return { ...scan, queue };
+      }
       const workerId = row.data ? JSON.parse(String(row.data)).workerId : undefined;
       return typeof workerId === 'string' ? { ...scan, workerId } : scan;
     });
@@ -517,7 +623,7 @@ export class CloudStore {
       const token = identifier();
       this.db.prepare("UPDATE catalog_scans SET status='running',updated_at=?,data=? WHERE scan_id=?").run(this.now(), JSON.stringify({ ...job, workerId, tokenHash: digest(token) }), String(row.scan_id));
       return { scan: this.catalogScan(String(row.project_id), String(row.scan_id)), project: job.project, token, expiresAt: this.now() + catalogLeaseMs,
-        ...(job.push ? { push: job.push } : {}), ...(job.verifyBranch ? { verifyBranch: true } : {}) };
+        ...(job.verifyBranch ? { verifyBranch: true } : {}) };
     });
   }
   expireCatalogScans(): void {
@@ -557,13 +663,39 @@ export class CloudStore {
       if (job.verifyBranch && !catalogCommitSchema.safeParse(head).success) {
         throw new CloudError(409, 'Worker did not verify the candidate against the branch HEAD');
       }
-      if (job.push && head) {
-        if (!/^[0-9a-f]{40}$/.test(head)) throw new CloudError(400, 'Invalid branch head');
-        // Worker verifies current remote HEAD; delayed events cannot overwrite it with their old SHA.
-        this.updateBranchHead(String(row.project_id), job.branch, head, this.now(), job.push?.deliveryId ?? scanId);
+      const saved = this.saveCatalog(catalog);
+      const merge: MergeRun | undefined = job.merge;
+      if (merge && head && saved.status === 'ready') {
+        this.updateBranchHead(saved.projectId, merge.branch, head, this.now(), merge.deliveryId);
+        this.dispatchMergePlan(saved, merge);
       }
-      return this.saveCatalog(catalog);
+      return saved;
     });
+  }
+  private dispatchMergePlan(catalog: TestCatalog, merge: MergeRun) {
+    const project = this.project(catalog.projectId);
+    const { autoRun } = project;
+    const details = { projectId: project.id, scanId: catalog.catalogId, ...merge };
+    if (project.archivedAt !== undefined || project.webhookStatus !== 'active' || !autoRun.enabled ||
+        project.configRevision !== catalog.configRevision || autoRun.revision !== merge.policyRevision ||
+        autoRun.planId !== merge.planId || autoRun.branch !== merge.branch) {
+      this.event(null, 'gitlab-merge-skipped', details);
+      return;
+    }
+    if (!this.runMergePlan) throw new CloudError(503, 'Test plan service unavailable');
+    // A rejected candidate (e.g. a removed scenario) must not lose a valid scan or leave a partial cycle.
+    const pending = this.controlChanges.length;
+    this.db.exec('SAVEPOINT merge_plan');
+    try {
+      this.runMergePlan(catalog, merge);
+      this.db.exec('RELEASE merge_plan');
+    } catch (error) {
+      if (!(error instanceof CloudError)) throw error;
+      this.db.exec('ROLLBACK TO merge_plan; RELEASE merge_plan');
+      this.controlChanges.length = pending;
+      this.updateCatalogScan(catalog.catalogId, 'ready', `MR !${merge.iid} auto-run failed: ${error.message}`);
+      this.event(null, 'gitlab-merge-failed', { ...details, error: error.message });
+    }
   }
   cancelCatalogScan(projectId: string, scanId: string) {
     const scan = this.catalogScan(projectId, scanId);
@@ -608,17 +740,6 @@ export class CloudStore {
       this.db.prepare('INSERT INTO catalogs(catalog_id,project_id,commit_sha,config_revision,created_at,status,data) VALUES(?,?,?,?,?,?,?)')
         .run(catalog.catalogId, catalog.projectId, catalog.commit, catalog.configRevision, catalog.createdAt, catalog.status, JSON.stringify(catalog));
       this.db.prepare('UPDATE catalog_scans SET status=?,commit_sha=?,updated_at=?,error_summary=NULL WHERE scan_id=?').run(catalog.status, catalog.commit, this.now(), catalog.catalogId);
-      const current = this.project(project.id);
-      if (job.push && catalog.status === 'ready' && current.autoRun.enabled && current.autoRun.revision === job.push.policyRevision && current.configRevision === project.configRevision && catalog.commit === this.branchHead(project.id, job.push.branch)?.commit) {
-        for (const selection of project.autoRun.selections) {
-          // Discovery remains valid when a repository removes an automatic-run selection.
-          if ((selection.scenario && !catalog.scenarios.some(scenario => scenario.name === selection.scenario)) || !catalog.suites.some(suite => suite.id === selection.suite && suite.cases.length)) continue;
-          const autoKey = `auto:${digest(JSON.stringify([project.id, job.push.branch, catalog.commit, job.push.policyRevision, selection]))}`;
-          if (this.db.prepare('SELECT 1 FROM requests WHERE actor=? AND idem=?').get(`webhook:${project.id}`, autoKey)) continue;
-          const request = this.submitProject({ projectId: project.id, catalogId: catalog.catalogId, commit: catalog.commit, mode: 'suite', ...selection, source: { kind: 'push', branch: job.push.branch, deliveryId: job.push.deliveryId }, autoPolicyRevision: job.push.policyRevision }, `webhook:${project.id}`, autoKey);
-          this.supersedeQueued(project.id, job.push.branch, job.push.policyRevision, selection.suite, selection.scenario, request.id);
-        }
-      }
       this.pruneCatalogs(project.id);
       this.controlChanged(null, 'catalog-scan-updated');
     });
@@ -649,6 +770,7 @@ export class CloudStore {
           projectId: catalog.projectId, projectName: String(row.projectName ?? catalog.projectId),
           catalogId: catalog.catalogId, branch: catalog.branch, commit: catalog.commit, createdAt: catalog.createdAt,
           suite: suite.id, caseId: item.caseId, titlePath: item.titlePath, duplicateIndex: item.duplicateIndex, file: item.file,
+          ...(item.platform ? { platform: item.platform } : {}),
           ...(run ? { status: run.status, lastRunAt: run.createdAt } : {}),
         };
       }));
@@ -681,6 +803,11 @@ export class CloudStore {
   approveProject(id: string, configRevision: number): void {
     this.db.prepare('INSERT INTO project_approvals VALUES(?,?) ON CONFLICT(project_id) DO UPDATE SET config_revision=excluded.config_revision').run(id, configRevision);
   }
+  prepareCiScan(projectId: string, commit: string): CatalogScan {
+    const project = this.activeProject(projectId);
+    const ready = this.readyCatalogId(projectId, commit, project.configRevision);
+    return ready ? this.catalogScan(projectId, ready) : this.createCatalogScan(projectId, commit);
+  }
   private readyCatalogId(projectId: string, commit: string, configRevision: number): string | undefined {
     const row = this.db.prepare(`
       SELECT catalogs.catalog_id FROM catalogs JOIN catalog_scans ON catalog_scans.scan_id=catalogs.catalog_id
@@ -708,9 +835,16 @@ export class CloudStore {
       selectedCase = input.mode === 'case' ? selectedSuite?.cases.find((candidate) => candidate.caseId === input.caseId) : undefined;
       if (input.mode === 'case' && !selectedCase) throw new CloudError(400, 'Unknown catalog case');
     }
-    return { project, catalogId, selectedSuite, selectedCase };
+    // Pattern-based submissions can implicitly reuse a ready scan for this revision.
+    const platformSuite = selectedSuite ?? (catalogId ? this.catalog(input.projectId, catalogId).suites
+      .find(suite => suite.id === input.suite && suite.pattern === project.suites[input.suite]) : undefined);
+    const cases = selectedCase ? [selectedCase] : platformSuite?.cases ?? [];
+    const platforms = requiredPlatforms(cases);
+    if (platforms.size > 1) throw new CloudError(400, 'Suite requires both iOS and Android. Submit cases separately.');
+    const [platform] = platforms;
+    return { project, catalogId, selectedSuite, selectedCase, platform };
   }
-  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution'], loadedCatalog?: TestCatalog): TestRequest {
+  submitProject(value: unknown, actor: string, key: string, planExecution?: TestRequest['planExecution'], loadedCatalog?: TestCatalog, trigger?: TestRequest['trigger']): TestRequest {
     const input = projectSubmissionSchema.parse(value);
     if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required (max 200 characters)');
     const fingerprint = digest(JSON.stringify(planExecution ? { input, planExecution } : input));
@@ -719,10 +853,17 @@ export class CloudStore {
       if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
       return JSON.parse(String(old.data));
     }
-    const { project, catalogId, selectedSuite, selectedCase } = this.resolveProjectSubmission(input, loadedCatalog);
+    if (trigger === 'ci' && !input.catalogId) {
+      input.catalogId = this.readyCatalogId(input.projectId, input.commit, this.activeProject(input.projectId).configRevision);
+      if (!input.catalogId) throw new CloudError(409, 'Scan this commit before submitting a CI request');
+    }
+    const { project, catalogId, selectedSuite, selectedCase, platform } = this.resolveProjectSubmission(input, loadedCatalog);
+    if (platform && planExecution && planExecution.platform !== platform) {
+      throw new CloudError(400, `Test requires ${platform}, but the plan specifies ${planExecution.platform}.`);
+    }
     const branch = catalogId ? (loadedCatalog?.catalogId === catalogId && loadedCatalog.projectId === project.id
       ? loadedCatalog.branch : this.catalogScan(project.id, catalogId).branch) : input.source.branch;
-    const source = { ...input.source, branch };
+    const source = { ...input.source, branch: trigger === 'ci' ? input.source.branch ?? branch : branch };
     const snapshot: Submission = { projectId: project.id, commit: input.commit, suite: input.suite, ...(input.scenario ? { scenario: input.scenario } : {}), source };
     return this.transaction(() => {
       const old = this.db.prepare('SELECT fingerprint,data FROM requests WHERE actor=? AND idem=?').get(actor, key) as Row | undefined;
@@ -730,8 +871,12 @@ export class CloudStore {
         if (old.fingerprint !== fingerprint) throw new CloudError(409, 'Idempotency conflict');
         return JSON.parse(String(old.data));
       }
+      const activeProject = this.activeProject(input.projectId);
+      if (activeProject.configRevision !== project.configRevision) throw new CloudError(409, 'Project configuration changed');
       const req: TestRequest = { id: identifier(), input: snapshot, target: targetFromProject(project), actor, createdAt: this.now(), queuedAt: this.now(), state: 'queued', verdict: 'unknown', attempts: 0, projectId: project.id, configRevision: project.configRevision, ...(catalogId ? { catalogId } : {}), selection: { mode: input.mode, suite: input.suite, ...(input.mode === 'suite' && selectedSuite ? { pattern: selectedSuite.pattern } : {}), ...(input.scenario ? { scenario: input.scenario } : {}), ...(selectedCase ? { caseId: selectedCase.caseId, file: selectedCase.file, titlePath: selectedCase.titlePath, duplicateIndex: selectedCase.duplicateIndex } : {}) }, source, ...(input.autoPolicyRevision ? { autoPolicyRevision: input.autoPolicyRevision } : {}) };
+      if (platform && req.selection) req.selection.platform = platform;
       if (planExecution) req.planExecution = planExecution;
+      if (trigger) req.trigger = trigger;
       this.attachSecureFiles(req);
       this.db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?)').run(req.id, actor, key, fingerprint, req.createdAt, req.queuedAt, req.state, JSON.stringify(req));
       this.event(req.id, 'submitted', { actor, projectId: project.id, source: input.source.kind, selection: req.selection });
@@ -769,22 +914,6 @@ export class CloudStore {
       return next;
     });
   }
-  supersedeQueued(projectId: string, branch: string, policyRevision: number, suite: string, scenario: string | undefined, replacementId: string): string[] {
-    const replaced: string[] = [];
-    this.transaction(() => {
-      const rows = this.db.prepare("SELECT data FROM requests WHERE state='queued'").all() as Row[];
-      for (const row of rows) {
-        const request = JSON.parse(String(row.data)) as TestRequest;
-        if (request.id === replacementId || request.projectId !== projectId || request.source?.kind !== 'push' || request.source.branch !== branch || request.autoPolicyRevision !== policyRevision || request.selection?.mode !== 'suite' || request.selection.suite !== suite || request.selection.scenario !== scenario) continue;
-        request.supersededBy = replacementId;
-        request.state = 'superseded';
-        this.saveRequest(request);
-        this.event(request.id, 'superseded', { replacementId });
-        replaced.push(request.id);
-      }
-    });
-    return replaced;
-  }
   rerun(originalId: string, actor: string, key: string): TestRequest {
     if (!key || key.length > 200) throw new CloudError(400, 'Idempotency-Key required');
     return this.transaction(() => {
@@ -795,6 +924,7 @@ export class CloudStore {
         return JSON.parse(String(old.data));
       }
       const original = this.getRequest(originalId);
+      this.activeProject(original.input.projectId);
       if (original.planExecution) throw new CloudError(409, 'Rerun this verification from its test cycle');
       const available = this.db.prepare('SELECT 1 FROM project_secure_files WHERE id=? AND project_id=?');
       if (original.secureFiles?.some(file => !available.get(file.id, original.input.projectId)))
@@ -810,6 +940,7 @@ export class CloudStore {
         verdict: 'unknown',
         attempts: 0,
         selection: original.selection ?? { mode: 'suite', suite: original.input.suite, scenario: original.input.scenario },
+        trigger: 'manual',
         source: { kind: 'manual', ...(original.input.source?.branch ? { branch: original.input.source.branch } : {}) },
       };
       this.db.prepare('INSERT INTO requests VALUES(?,?,?,?,?,?,?,?)').run(request.id, actor, key, fingerprint, request.createdAt, request.queuedAt, request.state, JSON.stringify(request));
@@ -817,8 +948,9 @@ export class CloudStore {
       return request;
     });
   }
-  submit(value: Submission, actor: string, key: string): TestRequest {
+  submit(value: Submission, actor: string, key: string, trigger?: TestRequest['trigger']): TestRequest {
     const input = submissionSchema.parse(value);
+    if (trigger === 'ci') return this.submitProject({ ...input, mode: 'suite' }, actor, key, undefined, undefined, trigger);
     if (!key || key.length > 200)
       throw new CloudError(
         400,
@@ -836,16 +968,15 @@ export class CloudStore {
           throw new CloudError(409, 'Idempotency conflict');
         return JSON.parse(String(old.data));
       }
-      const target = this.targets().find((t) => t.id === input.projectId);
-      if (
-        !target ||
-        (input.scenario && !target.scenarios.includes(input.scenario))
-      )
+      const project = this.projects().find(item => item.id === input.projectId);
+      if (!project || (input.scenario && !project.scenarios.includes(input.scenario)))
         throw new CloudError(
           400,
           'Unknown registered target, suite or scenario',
         );
-      const revision = this.project(input.projectId).configRevision;
+      if (project.archivedAt !== undefined) throw new CloudError(409, 'Project is archived');
+      const target = targetFromProject(project);
+      const revision = project.configRevision;
       const catalogId = this.readyCatalogId(input.projectId, input.commit, revision);
       let pattern: string | undefined;
       if (target.suiteMode === 'directories') {
@@ -868,6 +999,7 @@ export class CloudStore {
         attempts: 0,
         selection: { mode: 'suite', suite: input.suite, ...(pattern ? { pattern } : {}), scenario: input.scenario },
         source: { kind: 'manual' },
+        ...(trigger && { trigger }),
         ...(catalogId ? { catalogId } : {}), configRevision: revision,
       };
       this.attachSecureFiles(req);
@@ -908,6 +1040,8 @@ export class CloudStore {
       state?: string;
       projectId?: string;
       search?: string;
+      boardHidden?: boolean;
+      filters?: RunFilters;
       verdict?: TestRequest['verdict'];
       selectionQuery?: string;
       offset?: number;
@@ -921,7 +1055,7 @@ export class CloudStore {
       args.push(options.state);
     }
     if (options.projectId) {
-      clauses.push("json_extract(data,'$.projectId')=?");
+      clauses.push("json_extract(data,'$.input.projectId')=?");
       args.push(options.projectId);
     }
     if (options.search) {
@@ -934,11 +1068,16 @@ export class CloudStore {
     }
     if (options.selectionQuery) {
       clauses.push(`(instr(lower(id),?) OR instr(lower(json_extract(data,'$.input.commit')),?)
-        OR instr(lower(json_extract(data,'$.input.suite')),?) OR instr(lower(json_extract(data,'$.source.branch')),?)
-        OR instr(lower(json_extract(data,'$.selection.titlePath')),?))`);
+        OR instr(lower(json_extract(data,'$.input.suite')),?)
+        OR instr(lower(coalesce(json_extract(data,'$.input.source.branch'),json_extract(data,'$.source.branch'),'')),?)
+        OR instr(lower((SELECT group_concat(value,' › ') FROM json_each(json_extract(data,'$.selection.titlePath')))),?))`);
       const term = options.selectionQuery.toLowerCase();
       args.push(term, term, term, term, term);
     }
+    if (options.boardHidden !== undefined) clauses.push(`${options.boardHidden ? 'EXISTS' : 'NOT EXISTS'} (SELECT 1 FROM hidden_board_requests h WHERE h.request_id=requests.id)`);
+    const filter = runConditions(options.filters);
+    clauses.push(...filter.clauses);
+    args.push(...filter.args);
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const total = Number(
       (
@@ -992,19 +1131,42 @@ export class CloudStore {
     for (const row of rows) totals[row.lane as TestColumn] = Number(row.total);
     return totals;
   }
-  requestBoard(depth: BoardDepth, search: string, projectId: string): BoardSnapshot {
+  /** Count submissions for the latest 365 UTC dates, using each task's current board status. */
+  dailyRunActivity(projectId?: string): DailyRunActivity[] {
+    const dayMs = 86_400_000;
+    const dayCount = 365;
+    const now = this.now();
+    const start = (Math.floor(now / dayMs) - (dayCount - 1)) * dayMs;
+    const days = Array.from({ length: dayCount }, (_, index) => ({
+      day: new Date(start + index * dayMs).toISOString().slice(0, 10),
+      totals: { pending: 0, running: 0, passed: 0, failed: 0, other: 0 },
+    }));
+    const rows = this.db.prepare(`
+      SELECT CAST((created_at - :start) / ${dayMs} AS INTEGER) AS dayIndex, ${requestLane} AS lane, count(*) AS total
+      FROM requests
+      WHERE created_at BETWEEN :start AND :now
+        AND (:projectId IS NULL OR json_extract(data,'$.input.projectId')=:projectId)
+      GROUP BY dayIndex,lane
+    `).all({ start, now, projectId: projectId ?? null });
+    for (const row of rows) days[Number(row.dayIndex)].totals[row.lane as TestColumn] = Number(row.total);
+    return days;
+  }
+  requestBoard(depth: BoardDepth, search: string, projectId: string, filters?: RunFilters): BoardSnapshot {
+    const filter = runConditions(filters);
     // Rank before limiting. Queue ranks are global even when a filter hides earlier requests.
     const rows = this.db.prepare(`
       ${boardMatches}, ranked AS (
         SELECT rid,lane,count(*) OVER (PARTITION BY lane) AS total,
           row_number() OVER (PARTITION BY lane ORDER BY
-            CASE WHEN lane='pending' THEN queued_at END,
-            CASE WHEN lane='pending' THEN created_at END,
-            CASE WHEN lane='pending' THEN rid END, created_at DESC,rid DESC) AS pos
-        FROM matching
+            CASE WHEN lane='pending' THEN matching.queued_at END,
+            CASE WHEN lane='pending' THEN matching.created_at END,
+            CASE WHEN lane='pending' THEN rid END, matching.created_at DESC,rid DESC) AS pos
+        FROM matching JOIN requests ON requests.id=matching.id
+        WHERE NOT EXISTS (SELECT 1 FROM hidden_board_requests h WHERE h.request_id=requests.id)
+        ${filter.clauses.map(clause => `AND ${clause}`).join(' ')}
       ) SELECT lane,total,r.data FROM ranked JOIN requests r ON r.rowid=ranked.rid
         WHERE pos <= CASE lane ${boardColumns.map(id => `WHEN '${id}' THEN ?`).join(' ')} END ORDER BY lane,pos
-    `).all(projectId, search, ...boardColumns.map(id => depth[id]));
+    `).all(projectId, search, ...filter.args, ...boardColumns.map(id => depth[id]));
     const totals: BoardDepth = { pending: 0, running: 0, passed: 0, failed: 0, other: 0 };
     const items = rows.map(row => {
       totals[row.lane as TestColumn] = Number(row.total);
@@ -1013,6 +1175,27 @@ export class CloudStore {
     });
     const queue = this.db.prepare("SELECT id FROM requests WHERE state='queued' ORDER BY queued_at,created_at,rowid").all().map(row => String(row.id));
     return { items, totals, queue };
+  }
+  hideBoardColumn(column: ResultColumn, scope: { search: string; projectId?: string; filters?: RunFilters }, actor: string): number {
+    const filter = runConditions(scope.filters);
+    return this.transaction(() => {
+      const result = this.db.prepare(`${boardMatches}
+        INSERT OR IGNORE INTO hidden_board_requests(request_id)
+        SELECT matching.id FROM matching JOIN requests ON requests.id=matching.id
+        WHERE lane=? AND requests.state IN (${terminalStates.map(() => '?').join(',')})
+        ${filter.clauses.map(clause => `AND ${clause}`).join(' ')}
+      `).run(scope.projectId ?? '', scope.search, column, ...terminalStates, ...filter.args);
+      if (result.changes) this.event(null, 'board-requests-hidden', { actor, column, projectId: scope.projectId, count: result.changes });
+      return Number(result.changes);
+    });
+  }
+  restoreBoardRequest(id: string, actor: string): void {
+    this.transaction(() => {
+      this.getRequest(id);
+      if (this.db.prepare('DELETE FROM hidden_board_requests WHERE request_id=?').run(id).changes) {
+        this.event(id, 'board-request-restored', { actor });
+      }
+    });
   }
   /** Delete a terminal board column and its execution evidence within the current board scope. */
   clearBoardColumn(column: ResultColumn, scope: { search: string; projectId?: string }, actor: string,
@@ -1319,8 +1502,9 @@ export class CloudStore {
       workerId,
       devices: this.listDevices().filter(device => device.workerId === workerId &&
         device.settings.managed && device.settings.enabled && device.slot &&
-        (device.slot.targets.length > 0 || device.slot.state === 'busy') &&
-        device.present && !device.stale && device.slot.state !== 'quarantined'),
+        // Dropping an assignment stops its executor. A missed scan must not cancel an active lease.
+        (device.slot.state === 'busy' || (device.slot.state === 'idle' &&
+          device.slot.targets.length > 0 && device.present && !device.stale))),
     };
   }
   listWorkers(): Array<Omit<WorkerStatus, 'catalogScannerConnected' | 'projectIds' | 'activeCatalogScan'>> {
@@ -1429,7 +1613,8 @@ export class CloudStore {
       const req = queue.find(r => {
         if (!device.slot?.targets.includes(r.input.projectId) || (!supportsSecureFiles && r.secureFiles?.length)) return false;
         const groupId = r.planExecution?.groupId;
-        if (r.planExecution && r.planExecution.platform !== device.observation.platform) return false;
+        const platform = r.selection?.platform ?? r.planExecution?.platform;
+        if (platform && platform !== device.observation.platform) return false;
         if (reservedGroup && reservedGroup !== groupId) return false;
         const owner = groupId ? groupOwners.get(groupId) : undefined;
         if (owner && (owner.workerId !== workerId || owner.slotId !== slotId)) return false;

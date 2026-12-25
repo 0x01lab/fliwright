@@ -1,0 +1,66 @@
+import 'package:flutter/material.dart';
+import 'package:fliwright_bridge/fliwright_bridge.dart';
+
+bool isVerified = false;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  FliwrightAppInstance.registerCapability(FliwrightAuthCapability(
+    seedLoggedIn: (_) => isVerified = true,
+    clearSession: (_) => isVerified = false,
+    getStatus: (_) => {'isAuthenticated': isVerified},
+  ));
+  await FliwrightBridge.init();
+  runApp(MaterialApp(routes: {
+    '/': (_) => const Home(),
+    '/withdraw': (_) => const Entry('Withdrawal entry'),
+    '/verify': (_) => const Entry('Verification entry'),
+  }));
+}
+
+class Home extends StatelessWidget {
+  const Home({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        key: const Key('home'),
+        body: Center(
+          child: AssetCard(
+            key: const Key('asset'),
+            onTap: () {
+              if (isVerified) {
+                Navigator.pushNamed(context, '/withdraw');
+              } else {
+                Navigator.pushNamed(context, '/verify');
+              }
+            },
+          ),
+        ),
+      );
+}
+
+class AssetCard extends StatelessWidget {
+  const AssetCard({super.key, required this.onTap});
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => InkWell(
+        key: const Key('card-body'),
+        onTap: onTap,
+        child:
+            const Padding(padding: EdgeInsets.all(24), child: Text('Assets')),
+      );
+}
+
+class Entry extends StatelessWidget {
+  const Entry(this.title, {super.key});
+  final String title;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: Center(
+          child: TextButton(
+            key: const Key('back'),
+            onPressed: () => Navigator.pop(context),
+            child: Text('$title · Back'),
+          ),
+        ),
+      );
+}

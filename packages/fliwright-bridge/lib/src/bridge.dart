@@ -144,6 +144,7 @@ class FliwrightBridge {
 
     GestureExtension.register(_registry);
     InspectExtension.register(_registry);
+    DiscoveryExtension.register(_registry);
     TypeExtension.register(_registry);
     ScrollExtension.register(_registry);
     SettleExtension.register(_registry);

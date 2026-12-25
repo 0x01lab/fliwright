@@ -1,3 +1,4 @@
+import { createRegistry } from '../src/index.js';
 import { expect, it, vi } from 'vitest';
 import { MissingSupportSettingError } from '@fliwright/core';
 import { executeCli } from '../src/index.js';
@@ -10,18 +11,18 @@ vi.mock('../src/commands/record.js', () => ({ recordCommand: vi.fn() }));
 
 it('makes strict doctor fail for skipped required probes while preserving all checks', async () => {
   vi.mocked(doctorCommand).mockResolvedValue([{ name: 'Bridge extensions', passed: false, message: 'skipped (no VM Service URL)' }]);
-  const result = await executeCli(['doctor', '--strict', '--json']);
+  const result = await executeCli(['doctor', '--strict', '--json'], createRegistry());
   expect(result.exitCode).toBe(3);
   expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, data: { checks: [{ required: true, status: 'skipped' }] } });
 });
 it('does not fail strict doctor for unavailable optional integrations', async () => {
   vi.mocked(doctorCommand).mockResolvedValue([{ name: 'Bridge extensions', passed: true, message: 'ready' }, { name: 'Riverpod observer', passed: false, message: 'not installed' }]);
-  const result = await executeCli(['doctor', '--strict', '--json']);
+  const result = await executeCli(['doctor', '--strict', '--json'], createRegistry());
   expect(result.exitCode).toBe(0);
 });
 it('retains failed run evidence and uses the test exit code', async () => {
   vi.mocked(runCommand).mockResolvedValue({ passed: false, results: [], artifacts: { runId: 'failed', reportPath: '/artifacts/report.json' } } as never);
-  const result = await executeCli(['run', '--scenario', 'ready', '--junit-output', 'junit.xml', '--json']);
+  const result = await executeCli(['run', '--scenario', 'ready', '--junit-output', 'junit.xml', '--json'], createRegistry());
   expect(result.exitCode).toBe(1);
   expect(JSON.parse(result.stdout)).toMatchObject({ ok: false, data: { artifacts: { runId: 'failed' } }, error: { code: 'TEST_FAILED' } });
   expect(vi.mocked(runCommand).mock.calls.at(-1)?.[0]).toMatchObject({ scenario: 'ready', junitOutput: 'junit.xml', print: false });
@@ -31,11 +32,11 @@ it('adds terminal guidance for missing support settings and retains the original
   const error = `Error: other failure\n    at other.test.ts:1:1\n${missing.stack}`;
   vi.mocked(runCommand).mockResolvedValue({ passed: false, totalTests: 1, passedTests: 0, failedTests: 1, duration: 1,
     results: [{ name: 'preview', passed: false, duration: 1, error }] });
-  const terminal = await executeCli(['run']);
+  const terminal = await executeCli(['run'], createRegistry());
   expect(terminal.exitCode).toBe(1);
   expect(terminal.stderr).toContain(missing.message);
   expect(terminal.stderr).toContain('readSupportSettings() overrides');
-  const json = await executeCli(['run', '--json']);
+  const json = await executeCli(['run', '--json'], createRegistry());
   expect(JSON.parse(json.stdout)).toMatchObject({ ok: false, data: { results: [{ error }] },
     error: { code: 'TEST_FAILED', message: expect.stringContaining('readSupportSettings() overrides') } });
 });

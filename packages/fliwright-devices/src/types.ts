@@ -32,6 +32,8 @@ export interface DeviceDiscoveryOptions {
   hostPlatform?: NodeJS.Platform;
 }
 export interface DeviceScanOptions {
+  /** Skip physical device details and return only iOS simulators and Android emulators. */
+  simulatorsOnly?: boolean;
   /** Defaults to Android plus iOS on macOS, and Android on other hosts. */
   platforms?: DevicePlatform[];
   /** Timeout for each native command, in milliseconds. Defaults to 8000. */

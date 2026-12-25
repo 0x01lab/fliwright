@@ -1,7 +1,7 @@
 ---
 package: "@fliwright/cloud"
 path: "packages/fliwright-cloud"
-source_fingerprint: "4cb42185d1b9a350da47da9ae72ac528aac6983aab9858cfe2eeec0248d47859"
+source_fingerprint: "082e7f5903046b6b041a9e7c4c336ac75a9d6c55104f29cfbbd3033f81a7904b"
 generated: true
 ---
 
@@ -48,6 +48,9 @@ Own centralized scheduling, device policy management, report storage and browser
 - `initializeCloud`
 - `loadServerConfig`
 - `PlanReport`
+- `ReleasePages`
+- `ReleasePagesConfig`
+- `ReleasePublication`
 - `ReportStore`
 - `ReportView`
 - `Role`
@@ -61,6 +64,7 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/GitLabPlanImport.ts`
 - `packages/fliwright-cloud/src/PlanScope.ts`
 - `packages/fliwright-cloud/src/ProjectSecureFiles.ts`
+- `packages/fliwright-cloud/src/ReleasePages.ts`
 - `packages/fliwright-cloud/src/ReportStore.ts`
 - `packages/fliwright-cloud/src/TestPlanStore.ts`
 - `packages/fliwright-cloud/src/WorkerDiagnosticsStore.ts`
@@ -95,20 +99,27 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/BranchCatalogCases.tsx`
 - `packages/fliwright-cloud/src/web/CaseDeck.tsx`
 - `packages/fliwright-cloud/src/web/Devices.tsx`
+- `packages/fliwright-cloud/src/web/ExecutionReport.tsx`
 - `packages/fliwright-cloud/src/web/ListCard.tsx`
 - `packages/fliwright-cloud/src/web/ListTable.tsx`
+- `packages/fliwright-cloud/src/web/OverviewCharts.tsx`
 - `packages/fliwright-cloud/src/web/PageBreadcrumb.tsx`
+- `packages/fliwright-cloud/src/web/PlanCases.tsx`
 - `packages/fliwright-cloud/src/web/ProjectNavigation.tsx`
 - `packages/fliwright-cloud/src/web/ProjectSecureFiles.tsx`
 - `packages/fliwright-cloud/src/web/ProjectWorkers.tsx`
 - `packages/fliwright-cloud/src/web/Projects.tsx`
 - `packages/fliwright-cloud/src/web/QueueBoard.tsx`
 - `packages/fliwright-cloud/src/web/Replay.tsx`
+- `packages/fliwright-cloud/src/web/ReportListWorkspace.tsx`
+- `packages/fliwright-cloud/src/web/ReportSheet.tsx`
 - `packages/fliwright-cloud/src/web/RequestActivity.tsx`
 - `packages/fliwright-cloud/src/web/RequestMonitor.tsx`
 - `packages/fliwright-cloud/src/web/RequestPhases.tsx`
-- `packages/fliwright-cloud/src/web/RequestSubmission.tsx`
+- `packages/fliwright-cloud/src/web/RunWorkspace.tsx`
 - `packages/fliwright-cloud/src/web/ScenarioBuilder.tsx`
+- `packages/fliwright-cloud/src/web/Screenshot.tsx`
+- `packages/fliwright-cloud/src/web/StatusBadge.tsx`
 - `packages/fliwright-cloud/src/web/TestBoard.tsx`
 - `packages/fliwright-cloud/src/web/TestCases.tsx`
 - `packages/fliwright-cloud/src/web/TestPlanEditor.tsx`
@@ -122,7 +133,9 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/WorkerPairing.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceAlerts.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceHeader.tsx`
+- `packages/fliwright-cloud/src/web/WorkspaceReturn.tsx`
 - `packages/fliwright-cloud/src/web/WorkspaceSplit.tsx`
+- `packages/fliwright-cloud/src/web/WorkspaceStatus.tsx`
 - `packages/fliwright-cloud/src/web/api-contracts.ts`
 - `packages/fliwright-cloud/src/web/app.tsx`
 - `packages/fliwright-cloud/src/web/components/ui/alert.tsx`
@@ -154,6 +167,8 @@ Own centralized scheduling, device policy management, report storage and browser
 - `packages/fliwright-cloud/src/web/query.tsx`
 - `packages/fliwright-cloud/src/web/replay-model.ts`
 - `packages/fliwright-cloud/src/web/request-activity.ts`
+- `packages/fliwright-cloud/src/web/run-source.ts`
+- `packages/fliwright-cloud/src/web/scan-activity.ts`
 - `packages/fliwright-cloud/src/web/scenario-builder.ts`
 - `packages/fliwright-cloud/src/web/ui.tsx`
 - `packages/fliwright-cloud/src/web/useRequestEvents.ts`

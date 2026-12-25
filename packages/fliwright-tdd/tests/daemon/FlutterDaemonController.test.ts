@@ -153,3 +153,13 @@ it('detaches an explicitly retained app before disposing its machine transport',
   expect(transport.requests.at(-1)).toMatchObject({ method: 'app.detach', params: { appId: 'retained' } });
   expect(dispose).toHaveBeenCalledWith({ keepAppAlive: true });
 });
+
+it('controls a plain Flutter process without requiring an automation endpoint', async () => {
+  const transport = new FakeDaemonTransport().on('app.start', async () => ({ appId: 'plain', supportsRestart: false }))
+    .on('app.stop', async () => ({}));
+  const controller = new FlutterDaemonController(transport);
+  const handle = await controller.startProcess({ deviceId: 'device', flutterArgs: ['--release'] });
+  expect(handle).toEqual({ appId: 'plain', deviceId: 'device', supportsRestart: false });
+  await expect(controller.restart(handle.appId)).rejects.toThrow('not supported');
+  await controller.stop(handle.appId);
+});

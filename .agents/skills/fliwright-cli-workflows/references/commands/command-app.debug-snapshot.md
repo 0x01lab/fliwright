@@ -15,7 +15,7 @@ Use when a failure needs UI, diagnostics, mock state, source locations and recen
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
 - Diagnostics and mock status are enabled unless false; screenshot and sourceMap require opt-in.
 - ok:true can accompany partial:true. Inspect errors before drawing conclusions. Failure of the required structural snapshot fails the command.

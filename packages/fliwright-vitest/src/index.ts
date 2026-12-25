@@ -44,8 +44,8 @@ import {
   CameraTestController,
   BiometricTestController,
 } from '@fliwright/core';
-import type { NativeConfig, NativePage, DeviceController, NativeAssertion } from '@fliwright/core';
-import type { AiRuntimeConfig, AgentPolicy, EvidenceRequest, EvidenceResult, FliwrightLogger, FliwrightLogLevel, FliwrightLogEvent, FliwrightPlugin, FliwrightRecordingConfig, Locator, LogSink, Page, RecordingMode, ScenarioExecutionMode, TestScenario, TimelineRunMode, TimelineRecorder, TimelineNode } from '@fliwright/core';
+import type { NativeConfig, NativePage, DeviceController, NativeAssertion, RunSessionResult } from '@fliwright/core';
+import type { AiRuntimeConfig, AgentPolicy, EvidenceRequest, EvidenceResult, FliwrightLogger, FliwrightLogLevel, FliwrightLogEvent, FliwrightPlugin, FliwrightRecordingConfig, Locator, LogSink, Page, RecordingMode, ScenarioExecutionMode, TestScenario, VirtualUser, TimelineRunMode, TimelineRecorder, TimelineNode } from '@fliwright/core';
 import type { TestAPI } from 'vitest';
 import { requireAttemptContext } from './AttemptContext.js';
 import { getTaskEndpointLease, setTaskEndpointLease, finishTaskEndpointLeasePhase, resetTaskOwnershipPhases } from './TaskEndpointLease.js';
@@ -78,6 +78,10 @@ declare module 'vitest' {
   interface TaskMeta {
     /** Plain-text description displayed in the Fliwright Cloud case catalog. */
     fliwrightDescription?: string;
+    /** Mobile OS required by this case. Omitted for portable cases. */
+    fliwrightPlatform?: TestPlatform;
+    /** Identity selected by test.as(), visible even if scenario preparation fails. */
+    fliwrightUser?: RunSessionResult['virtualUser'];
   }
 }
 
@@ -98,6 +102,7 @@ export interface FliwrightConfig {
   log?: FliwrightLogConfig;
   /** Named, composable environment declarations used by `test.scenario(name)`. */
   scenarios?: Record<string, TestScenario>;
+  users?: Record<string, VirtualUser>;
   /** Attach to an already running app, or prepare a waiting test-only app before its first frame. */
   scenarioMode?: ScenarioExecutionMode;
   defaultScenario?: string;
@@ -171,13 +176,21 @@ export interface FliwrightFixtures {
   logger: FliwrightLogger;
 }
 
-export type FliwrightTest = TestAPI<FliwrightFixtures>;
+export type TestPlatform = 'ios' | 'android';
+export type FliwrightTest = ScenarioEnabledFliwrightTest;
 
 /** Vitest registration API with a named environment selected, including for/each and modifiers. */
-export type ScenarioTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> = TestAPI<TFixtures>;
+export interface ScenarioTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends TestAPI<TFixtures> {
+  platform(platform: TestPlatform): TestAPI<TFixtures>;
+}
 
-export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends TestAPI<TFixtures> {
+export interface UserTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends ScenarioTest<TFixtures> {
   scenario(name: string): ScenarioTest<TFixtures>;
+}
+
+export interface ScenarioEnabledFliwrightTest<TFixtures extends FliwrightFixtures = FliwrightFixtures> extends UserTest<TFixtures> {
+  /** Start each attempt from the named user's fixed scenario baseline. */
+  as(userId: string): UserTest<TFixtures>;
 }
 
 const scenarioConfigs = new WeakMap<object, () => FliwrightConfig>();
@@ -326,6 +339,12 @@ export function createFliwrightTest(
       let useFailed = false;
       try {
         const scenario = taskScenario(task, resolveConfig());
+        const required = task.meta.fliwrightPlatform;
+        if (required) {
+          const vm = await driver.sendRequest('getVM') as { operatingSystem?: string };
+          const actual = vm?.operatingSystem?.toLowerCase();
+          if (actual !== required) throw new Error(`Test requires ${required}, connected VM reports ${actual || 'unknown platform'}.`);
+        }
         driver.clearDiagnostics?.();
         await verifyTaskNativeBinding(task, driver, requireAttemptContext(task).attemptId, scenario);
         await testContext.run(ctx, async () => {
@@ -472,12 +491,14 @@ export function createFliwrightTest(
   if (selected) {
     fliwrightTest = fliwrightTest.extend({
       _fliwrightDefaultScenario: [async ({ task, driver, timeline }, use) => {
+        // A user selection already includes the default in its single composed scenario.
+        if (taskScenarioKey in task.meta) return use(undefined);
         const selectedScenario = new ScenarioResolver(resolveConfig().scenarios ?? {}).resolve(selected);
-        const node = timeline.recorder.startNode('step', `Scenario: ${selected}`);
+        const node = timeline.recorder.startNode('step', `Scenario: ${selected}`, { metadata: { scenarioName: selected } });
         const attempt = requireAttemptContext(task);
         const report = await new ScenarioCoordinator(driver).apply(selectedScenario, { mode: resolveConfig().scenarioMode ?? 'attach',
           attemptId: attempt.attemptId, devicePreparation: attempt.devicePreparation });
-        timeline.recorder.passNode(node.id, { scenarioName: selected, scenarioFingerprint: fingerprintScenario(selectedScenario),
+        timeline.recorder.passNode(node.id, { scenarioFingerprint: fingerprintScenario(selectedScenario),
           ...(report.mocks ? { mockRuleSet: report.mocks } : {}),
           ...(report.device ? { devicePreparation: report.device } : {}) });
         await use(undefined);
@@ -513,23 +534,32 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
       setTaskEndpointLease(task, lease);
     }
   };
-  const scenarioTest = withTaskPreparation(test, prepare) as ScenarioEnabledFliwrightTest<TFixtures>;
+  function registration(base: TestAPI<TFixtures>, meta: Partial<import('vitest').TaskMeta> = {}): ScenarioTest<TFixtures> {
+    const registered = withTaskPreparation(base, prepare, meta) as ScenarioTest<TFixtures>;
+    registered.platform = (platform) => {
+      if (platform !== 'ios' && platform !== 'android') throw new Error('Test platform must be ios or android.');
+      // Require the checked driver even when the test body uses only project fixtures.
+      const checked = base.extend({
+        _fliwrightPlatform: [async ({ driver }, use) => {
+          void driver;
+          await use(undefined);
+        }, { auto: true }],
+      }) as unknown as TestAPI<TFixtures>;
+      return withTaskPreparation(checked, prepare, { ...meta, fliwrightPlatform: platform });
+    };
+    return registered;
+  }
+  const scenarioTest = registration(test) as ScenarioEnabledFliwrightTest<TFixtures>;
   scenarioConfigs.set(scenarioTest, resolveConfig);
   nativeProviders.set(scenarioTest, nativeDeviceProvider);
-  scenarioTest.scenario = (scenarioName: string): ScenarioTest<TFixtures> => {
-    const config = resolveConfig();
-    if (config.defaultScenario && config.defaultScenario !== scenarioName) throw new Error(`Explicit scenario '${scenarioName}' conflicts with selected scenario '${config.defaultScenario}'.`);
-    if (config.defaultScenario === scenarioName) return scenarioTest;
-    const scenarios = config.scenarios;
-    if (!scenarios) {
-      throw new Error(`Test scenario '${scenarioName}' was requested, but defineConfig({ scenarios }) is missing.`);
-    }
-    const scenario = new ScenarioResolver(scenarios).resolve(scenarioName);
+  function registerScenario(config: FliwrightConfig, scenario: TestScenario, scenarioName: string,
+    virtualUser?: RunSessionResult['virtualUser']): ScenarioTest<TFixtures> {
+    const metadata = { scenarioName, ...(virtualUser ? { virtualUser } : {}) };
     // The automatic fixture adds preparation without wrapping the handler, so
     // Vitest still discovers and lazily injects its project fixture dependencies.
-    const prepared = scenarioTest.extend({
+    const prepared = test.extend({
       _fliwrightScenario: [async ({ task, driver, timeline }, use) => {
-        const scenarioNode = timeline.recorder.startNode('step', `Scenario: ${scenarioName}`);
+        const scenarioNode = timeline.recorder.startNode('step', `Scenario: ${scenarioName}`, { metadata });
         await timeline.recorder.flushProgress();
         const attempt = requireAttemptContext(task);
         const report = await new ScenarioCoordinator(driver).apply(scenario, {
@@ -537,7 +567,7 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
           attemptId: attempt.attemptId, devicePreparation: attempt.devicePreparation,
         });
         timeline.recorder.passNode(scenarioNode.id, {
-          scenarioName, scenarioFingerprint: fingerprintScenario(scenario),
+          scenarioFingerprint: fingerprintScenario(scenario),
           ...(report.mocks ? { mockRuleSet: report.mocks } : {}),
           ...(report.device ? { devicePreparation: report.device } : {}),
         });
@@ -545,9 +575,36 @@ function withScenarioSupport<TFixtures extends FliwrightFixtures>(
         await use(undefined);
       }, { auto: true }],
     }) as unknown as TestAPI<TFixtures>;
-    const meta: Partial<import('vitest').TaskMeta> = {};
+    const meta: Partial<import('vitest').TaskMeta> = virtualUser ? { fliwrightUser: virtualUser } : {};
     Object.assign(meta, { [taskScenarioKey]: scenario });
-    return withTaskPreparation(prepared, prepare, meta);
+    return registration(prepared, meta);
+  }
+  function checkSelection(config: FliwrightConfig, name: string): void {
+    if (config.defaultScenario && config.defaultScenario !== name) {
+      throw new Error(`Explicit scenario '${name}' conflicts with selected scenario '${config.defaultScenario}'.`);
+    }
+  }
+  scenarioTest.scenario = (name) => {
+    const config = resolveConfig();
+    checkSelection(config, name);
+    if (config.defaultScenario === name) return scenarioTest;
+    if (!config.scenarios) throw new Error(`Test scenario '${name}' was requested, but defineConfig({ scenarios }) is missing.`);
+    return registerScenario(config, new ScenarioResolver(config.scenarios).resolve(name), name);
+  };
+  scenarioTest.as = (id) => {
+    const config = resolveConfig();
+    const users = config.users ?? {};
+    const resolver = new ScenarioResolver(config.scenarios ?? {}, users);
+    const select = (extra?: string) => {
+      const scenario = resolver.resolveUser(id, extra);
+      return registerScenario(config, scenario, scenario.name, { id, name: users[id].name });
+    };
+    const userTest = select(config.defaultScenario) as UserTest<TFixtures>;
+    userTest.scenario = (name) => {
+      checkSelection(config, name);
+      return select(name);
+    };
+    return userTest;
   };
   return scenarioTest;
 }
@@ -577,29 +634,34 @@ function configureRunSessionEvidence(timeline: FliwrightTimelineContext, page: P
   const mode: RecordingMode = config.recording?.mode ?? parseRecordingMode(process.env.FLIWRIGHT_RECORDING_MODE) ?? 'standard';
   const budget = config.recording?.failureCaptureBudgetMs ?? DEFAULT_FLIWRIGHT_CONFIG.recording.failureCaptureBudgetMs;
   const capture = new EvidenceCapture({ totalBudgetMs: budget, channelTimeoutMs: budget / 3 });
+  // A standalone screenshot may span a route transition and a cold Flutter frame.
+  const timeout = config.recording?.screenshotTimeoutMs ?? DEFAULT_FLIWRIGHT_CONFIG.recording.screenshotTimeoutMs;
+  const screenshots = new EvidenceCapture({ totalBudgetMs: timeout, channelTimeoutMs: timeout });
   session.registerEvidenceProvider('flutter', async (request: EvidenceRequest): Promise<EvidenceResult> => {
       if (mode === 'off' && request.reason !== 'explicit') return { status: 'disabled' };
       const signal = getFinalizationSignal();
       const suffix = `${request.operationId ?? 'checkpoint'}-${request.reason}`;
       const sources = {
-        screenshot: async () => {
+        screenshot: async (channel: AbortSignal) => {
           const screenshot = await page.screenshot({ pixelRatio: 1, waitForAnimations: true });
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeScreenshot(suffix, screenshot);
         },
-        snapshot: async () => {
+        snapshot: async (channel: AbortSignal) => {
           const snapshot = await page.snapshot();
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeSnapshot(suffix, snapshot);
         },
-        diagnostics: async () => {
+        diagnostics: async (channel: AbortSignal) => {
           const frame = await page.captureFrame({ screenshot: false, snapshot: false, diagnostics: true });
-          signal?.throwIfAborted();
+          channel.throwIfAborted();
           return timeline.artifactStore.writeDiagnostics(suffix, frame.diagnostics ?? frame);
         },
       };
-      const result = await capture.capture(request.reason === 'failure' ? suffix : `${suffix}-${request.kind}`,
-        request.reason === 'failure' ? sources : { [request.kind]: sources[request.kind] }, { signal });
+      const standalone = request.kind === 'screenshot' ? screenshots : capture;
+      const result = request.reason === 'failure'
+        ? await capture.capture(suffix, sources, { signal })
+        : await standalone.capture(`${suffix}-${request.kind}`, { [request.kind]: sources[request.kind] }, { signal });
       const channel = result.channels[request.kind];
       const artifact = channel.value as { path: string } | undefined;
       return { status: channel.status, ...(artifact ? { artifactPaths: [artifact.path] } : {}),

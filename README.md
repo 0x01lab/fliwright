@@ -4,8 +4,8 @@
 
 Fliwright runs TypeScript tests against a trusted Flutter debug or test build.
 An in-app Dart bridge exposes widget semantics, actions, screenshots, network
-mocks, state reset, and diagnostics through the Dart VM Service. Developers
-and CI use the CLI to drive the same runtime as the Vitest and VS Code adapters.
+mocks, state reset, and diagnostics through the Dart VM Service. CLI, VS Code and Studio share a local Fliwright Server for project sessions,
+recording and task control. Agents use the project CLI through Skills.
 
 ## Quick Start
 
@@ -102,6 +102,24 @@ Coding agents use the bundled Skills and CLI; CI uses finite commands and exit c
 Deterministic automation should be expressed through the CLI and versioned
 machine-readable reports.
 
+## Shared local server
+
+Project commands start Fliwright Server on demand. To check the server without
+starting it, use `npx --no-install fliwright server status --json`. To see the
+current project's sessions, use `npx --no-install fliwright session list --json`.
+Check the device and app before using a session from another client.
+
+```sh
+# Set SESSION_ID from data.sessions[] or data.sessionId after session open.
+npx --no-install fliwright app snapshot --session "$SESSION_ID" --json
+npx --no-install fliwright run --session "$SESSION_ID" --test .fliwright/tests/example.test.ts --json
+```
+
+A session can outlive a terminal command. Close only your own unused sessions.
+See the [CLI lifecycle guide](packages/fliwright-cli/README.md#shared-local-server)
+for target selection and [troubleshooting](docs/release/troubleshooting.md)
+for busy or unavailable instances. Fliwright Cloud has a separate deployment.
+
 ## Security and Compatibility
 
 `fliwright_bridge` is intended only for trusted debug and test builds. Its
@@ -119,7 +137,10 @@ should be considered verified.
 - `fliwright_bridge`: minimal Flutter instrumentation.
 - `@fliwright/core`: shared automation runtime.
 - `@fliwright/vitest`: test fixtures and lifecycle.
-- `@fliwright/cli`: primary command-line interface.
+- `@fliwright/cli` provides the command registry and local runtime entry point.
+- `@fliwright/client` discovers and connects to the local server.
+- `@fliwright/protocol` defines local RPC methods, capabilities and message formats.
+- `@fliwright/server` manages local connections, project permissions and task subscriptions.
 - `fliwright_bridge_riverpod` / `@fliwright/plugin-riverpod`: optional Riverpod integration.
 - `fliwright_design_qa` and `@fliwright/tdd`: Labs packages.
 

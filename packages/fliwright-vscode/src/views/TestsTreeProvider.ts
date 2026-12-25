@@ -222,6 +222,10 @@ export class TestsTreeProvider implements vscode.TreeDataProvider<TestTreeNode> 
         item.description = ['running', 'queued', 'skipped', 'interrupted'].includes(element.status)
           ? element.status
           : element.durationMs != null ? `${element.durationMs}ms` : undefined;
+        if (element.platform) {
+          const platform = element.platform === 'ios' ? 'iOS' : 'Android';
+          item.description = [platform, item.description].filter(Boolean).join(' · ');
+        }
         item.tooltip = element.error ?? element.label;
         item.command = {
           command: 'vscode.open',
@@ -351,6 +355,7 @@ export class TestsTreeProvider implements vscode.TreeDataProvider<TestTreeNode> 
     const entry = this.liveStatuses.get(id) ?? this.statusMap.get(id);
     return {
       kind: 'testCase',
+      platform: collected.platform,
       id,
       label: collected.title,
       testNamePattern: `^${[...ancestors, collected.title].join(' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`,

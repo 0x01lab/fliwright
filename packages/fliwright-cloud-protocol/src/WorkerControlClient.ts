@@ -134,6 +134,10 @@ export class WorkerControlClient implements CloudRequestClient {
     this.events.on('connected', listener);
     return () => { this.events.removeListener('connected', listener); };
   }
+  onDisconnected(listener: () => void): () => void {
+    this.events.on('lost', listener);
+    return () => { this.events.removeListener('lost', listener); };
+  }
   watchLease(lease: ExecutionLease, listener: (reason: 'lost' | 'cancelled') => void): () => void {
     const cancel = (id: string) => { if (id === lease.request.id) listener('cancelled'); };
     const lost = () => listener('lost');

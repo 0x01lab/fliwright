@@ -17,7 +17,7 @@ enum HostProtocol {
     }
 
     struct Hello: Codable, Sendable {
-        let protocolVersion: Int
+        let protocolVersions: [Int]
         let capabilities: [String]
     }
 
@@ -29,11 +29,11 @@ enum HostProtocol {
 
     struct TaskEvent: Codable, Sendable {
         enum State: String, Codable, Sendable {
-            case preparing, running, waiting, paused, takeover, completed, failed, cancelled
+            case preparing, running, waiting, paused, takeover, stopping, completed, failed, cancelled, lost
             case findingReview = "finding-review"
         }
 
-        let projectId: String
+        var projectId: String? = nil
         let taskId: String
         let runId: String
         let seq: Int

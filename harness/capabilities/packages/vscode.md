@@ -1,7 +1,7 @@
 ---
 package: "fliwright-vscode"
 path: "packages/fliwright-vscode"
-source_fingerprint: "7d3991ad2cf1293196dcf1d4daa2d9eea127b651cac3e8ae15c3b4465d9d7e3b"
+source_fingerprint: "2fb73cc540f2a6fd6c7fd0ad4a3f59e5af6740bb462efb4a7f134483979b0b8a"
 generated: true
 ---
 
@@ -16,6 +16,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 ### May Depend On
 
 - `@fliwright/core`
+- `@fliwright/client`
 - `@fliwright/cli`
 - `@fliwright/plugin-riverpod`
 - `@fliwright/tdd`
@@ -44,6 +45,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `fliwright.applyDefaultMocks`
 - `fliwright.applyMockRule`
 - `fliwright.applyWebSocketMockProfile`
+- `fliwright.checkServerVersion`
 - `fliwright.cleanFlowFile`
 - `fliwright.clearMockApiSearch`
 - `fliwright.clearWebSocketMockCalls`
@@ -63,6 +65,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `fliwright.createWebSocketMockProfileFromCall`
 - `fliwright.disconnect`
 - `fliwright.discoverVmService`
+- `fliwright.exploreTasks`
 - `fliwright.fillForm`
 - `fliwright.fillFormWithRules`
 - `fliwright.generateFlowTest`
@@ -99,11 +102,13 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `fliwright.reloadMocks`
 - `fliwright.reloadScripts`
 - `fliwright.reloadWebSocketMocks`
+- `fliwright.restartServer`
 - `fliwright.runCurrentTest`
 - `fliwright.runScript`
 - `fliwright.runWorkspaceTests`
 - `fliwright.searchMockApis`
 - `fliwright.sendWebSocketMockPush`
+- `fliwright.setupServer`
 - `fliwright.showLastRun`
 - `fliwright.showLastTrace`
 - `fliwright.startRecording`
@@ -157,7 +162,6 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/runner/ProjectTestRunner.ts`
 - `packages/fliwright-vscode/src/runner/TestDiscoveryService.ts`
 - `packages/fliwright-vscode/src/runner/TestRunner.ts`
-- `packages/fliwright-vscode/src/runner/VitestRunner.ts`
 - `packages/fliwright-vscode/src/runviewer/LiveTestRun.ts`
 - `packages/fliwright-vscode/src/runviewer/ParityEvidence.ts`
 - `packages/fliwright-vscode/src/runviewer/RunViewerService.ts`
@@ -166,16 +170,23 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/screenshot/ScreenshotService.ts`
 - `packages/fliwright-vscode/src/scripts/ScriptDiscoveryService.ts`
 - `packages/fliwright-vscode/src/scripts/ScriptRunner.ts`
-- `packages/fliwright-vscode/src/scripts/VitestScriptConfig.ts`
+- `packages/fliwright-vscode/src/session/ExploreTasks.ts`
 - `packages/fliwright-vscode/src/session/FliwrightSession.ts`
+- `packages/fliwright-vscode/src/session/ProjectJob.ts`
+- `packages/fliwright-vscode/src/session/Resources.ts`
+- `packages/fliwright-vscode/src/session/ServerSession.ts`
+- `packages/fliwright-vscode/src/session/ServerStartup.ts`
+- `packages/fliwright-vscode/src/session/SharedActivity.ts`
 - `packages/fliwright-vscode/src/session/VmServiceConnectionController.ts`
 - `packages/fliwright-vscode/src/session/VmServiceDiscovery.ts`
 - `packages/fliwright-vscode/src/state/StateInjectionService.ts`
 - `packages/fliwright-vscode/src/state/StateProviderDocumentProvider.ts`
 - `packages/fliwright-vscode/src/status/StatusBarService.ts`
+- `packages/fliwright-vscode/src/status/sharedRun.ts`
 - `packages/fliwright-vscode/src/support/SupportSettingsView.ts`
 - `packages/fliwright-vscode/src/support/app.ts`
 - `packages/fliwright-vscode/src/support/messages.ts`
+- `packages/fliwright-vscode/src/tddloop/ServerTddLoopStatusSource.ts`
 - `packages/fliwright-vscode/src/tddloop/TddLoopController.ts`
 - `packages/fliwright-vscode/src/tddloop/TddLoopPanel.ts`
 - `packages/fliwright-vscode/src/tddloop/TddLoopStatusSource.ts`
@@ -188,7 +199,6 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/testing/TestCollectionWatcher.ts`
 - `packages/fliwright-vscode/src/testing/TestReportService.ts`
 - `packages/fliwright-vscode/src/testing/TestStatusStore.ts`
-- `packages/fliwright-vscode/src/testing/catalog-worker.ts`
 - `packages/fliwright-vscode/src/testing/relPath.ts`
 - `packages/fliwright-vscode/src/testing/types.ts`
 - `packages/fliwright-vscode/src/types.ts`
@@ -242,6 +252,7 @@ Own VS Code commands, views, webviews, and project workflows that consume public
 - `packages/fliwright-vscode/src/webview/viewer/format.ts`
 - `packages/fliwright-vscode/src/webview/viewer/host.ts`
 - `packages/fliwright-vscode/src/webview/viewer/live.ts`
+- `packages/fliwright-vscode/src/webview/viewer/runCounts.ts`
 - `packages/fliwright-vscode/src/webview/viewer/timeScale.ts`
 - `packages/fliwright-vscode/src/webview/viewer/treeFlatten.ts`
 - `packages/fliwright-vscode/src/webview/viewer/types.ts`

@@ -1,19 +1,12 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import { bundledSkillNames as skillNames } from './codex-plugin-skills.mjs';
 
 const root = process.cwd();
 const sourceRoot = path.join(root, '.agents/skills');
 const pluginRoot = path.join(root, 'plugins/fliwright');
 const targetRoot = path.join(pluginRoot, 'skills');
-const skillNames = [
-  'gitlab-test-plan',
-  'fliwright-cli-workflows',
-  'fliwright-agent-memory',
-  'fliwright-tdd',
-  'write-fliwright-mock-rules',
-  'write-fliwright-tests',
-];
 
 if (!fs.existsSync(path.join(pluginRoot, '.codex-plugin/plugin.json'))) {
   console.error(`Missing Fliwright plugin manifest at ${path.relative(root, pluginRoot)}.`);

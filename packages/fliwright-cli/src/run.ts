@@ -1,3 +1,8 @@
+import { protocolVersion, serverRevision } from '@fliwright/protocol';
+import { cliVersion } from './version.js';
+
+export const serverBuild = { version: cliVersion, revision: serverRevision, protocol: protocolVersion };
+
 export {
   parseVitestOutput,
   runCommand,
@@ -29,3 +34,10 @@ export { releaseMetadataSchema, releaseReviewSchema, type ReleaseMetadata, type 
 export { createVitestProgressReporter, type TestProgress } from './VitestProgress.js';
 
 export { collectCatalog, collectTestCases, type CollectedCatalogFile, collectedCases, catalogCaseId, type CatalogCase, type CatalogSelection } from './catalog.js';
+
+export { collectRunSelection, selectRunDevice } from './RunPlatform.js';
+
+export { sharedJob } from './session/shared/job-client.js';
+export { parseVitestJson } from './session/VitestRunner.js';
+export { SharedRecording } from './session/shared/capture.js';
+export { sharedOperation, sharedProfile } from './session/shared/operations.js';

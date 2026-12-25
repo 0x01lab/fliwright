@@ -1,42 +1,44 @@
 # Screenshot-based UI review during development
 
-Use Fliwright to reach the real app state and capture it. The agent compares
-the image with the supplied Figma reference and decides which differences need
-app changes. Repeat this after visual fixes so the final evidence reflects the
-latest code.
+Review the visible result of the feature in the running app, even when there
+is no design file. A passing test or a saved image alone cannot verify appearance.
 
 ## Capture and compare
 
-1. Identify the actual Figma frame and its intended state through the available
-   Figma tools or supplied design export. Do not substitute a nearby frame or
-   invent measurements when design context is unavailable.
-2. Prepare matching app content using the project's named scenario where useful.
-   Match viewport, theme, locale and text scale; wait for the relevant content
-   and layout to settle. Dismiss the keyboard unless it belongs in the design.
-3. Capture the current viewport with the project's installed CLI:
+1. Identify the key states affected by the change, such as the result after
+   submitting a form or the error shown for invalid input. For each state with
+   a Figma reference, use the available Figma tools to screenshot or export the
+   exact frame or variant, or use a supplied export. Keep the frame link or ID.
+2. Exercise the feature on the latest build. Use a named scenario where useful.
+   Match the design's viewport, content, theme, locale and text scale when
+   applicable. Wait for layout to settle and keep the keyboard visible only
+   when it belongs in the state under review.
+3. For Flutter, capture the current viewport with the project's installed CLI.
 
    ```sh
    pnpm exec fliwright app screenshot --pixel-ratio 1 --json
    ```
 
-   Use `--session "$SESSION_ID"` for an existing connection session. The command
-   resolves the app endpoint from project configuration/environment otherwise;
-   see [screenshot](commands/command-app.screenshot.md) for explicit connection
-   and long-image options. The default destination is unique, preserving earlier
-   captures. Open the returned `data.path` with the agent's image tool.
-4. Inspect the runtime and design images. Check alignment, spacing, hierarchy,
-   typography and wrapping, colors, icons/images, radii, clipping and fixed
-   controls. Use Figma properties to substantiate exact values; describe a
-   visual estimate as an estimate. Widget snapshots help locate implementation
-   targets but do not establish visual fidelity.
-5. Fix unintended differences, synchronize the running app, restore the same
-   state and capture it again. Recheck affected states such as an open sheet or
-   error message when the change touches them. Report the Figma reference,
-   final screenshot paths, remaining differences and any unverified states.
+   Add `--session "$SESSION_ID"` for an existing connection. See the
+   [screenshot command](commands/command-app.screenshot.md) for connection and
+   long-image options. Open the returned `data.path` with the agent's image tool.
+   For other UI surfaces, use the corresponding browser or device screenshot tool.
+4. Check that the image shows the expected result. Look for clipping, overlap,
+   missing content, awkward wrapping and obscured controls. When a design image
+   is available, open it alongside the app screenshot and compare alignment,
+   spacing, hierarchy, typography, colors, icons, images and corner radii.
+   Verify exact values with Figma properties and label estimates as such.
+5. Fix unintended differences within scope. Rerun the focused tests, synchronize
+   the app and restore the same states. Capture fresh screenshots and reopen
+   them to verify the fixes.
+6. Link the final app screenshots by state and include the corresponding design
+   images or frame links when available. Summarize findings and remaining
+   differences. Limit conclusions to the states and viewports inspected.
 
-A screenshot comparison helps catch UI drift; one screen at one viewport does
-not establish correctness across devices or interactive states. If the app or
-design is unavailable, state that visual verification is pending.
+If a referenced frame is inaccessible or ambiguous, continue reviewing the app
+against the requirements and mark only the design comparison as pending. If the
+app cannot be captured or viewed, report the blocker and which states remain
+unverified. A widget snapshot alone cannot establish visual fidelity.
 
 ## Optional automated evidence
 

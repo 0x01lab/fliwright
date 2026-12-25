@@ -1,4 +1,5 @@
-import { EndpointLeaseManager, FliwrightDriver } from '@fliwright/core';
+import { riverpodPlugin } from '@fliwright/plugin-riverpod';
+import { EndpointLeaseManager, FliwrightDriver, type EndpointLease } from '@fliwright/core';
 import { resolveProjectConfig } from '../config.js';
 import { resolveVmUrl } from '../vm-discovery.js';
 
@@ -36,7 +37,7 @@ export async function connectAppSession(
   if (!vmServiceUrl) {
     throw new Error('Could not find a running Flutter VM Service. Pass --vm-url or start the app with the Fliwright bridge enabled.');
   }
-  const driver = deps.driverFactory ? await deps.driverFactory() : new FliwrightDriver({ cacheRoot: config?.cacheRoot });
+  const driver = deps.driverFactory ? await deps.driverFactory() : new FliwrightDriver({ plugins: [riverpodPlugin()], cacheRoot: config?.cacheRoot });
   const abort = () => { void driver.dispose({ signal: AbortSignal.abort(options.signal?.reason) }).catch(() => {}); };
   options.signal?.addEventListener('abort', abort, { once: true });
   try { await driver.connect(vmServiceUrl); options.signal?.throwIfAborted(); } catch (error) { await driver.dispose().catch(() => {}); throw error; }
@@ -46,7 +47,7 @@ export async function connectAppSession(
 
 export async function withAppSession<T>(
   options: AppSessionOptions,
-  operation: (session: AppSession) => Promise<T>,
+  operation: (session: AppSession, lease: Pick<EndpointLease, 'isOwned'>) => Promise<T>,
   deps: AppSessionDeps = {},
 ): Promise<T> {
   const session = deps.sessionProvider ? await deps.sessionProvider() : await connectAppSession(options, deps);
@@ -56,7 +57,7 @@ export async function withAppSession<T>(
     options.signal?.addEventListener('abort', abort, { once: true });
     try {
       options.signal?.throwIfAborted();
-      const result = await lease.run(() => operation(session));
+      const result = await lease.run(() => operation(session, lease));
       options.signal?.throwIfAborted();
       return result;
     } finally { options.signal?.removeEventListener('abort', abort); await lease.release(); }

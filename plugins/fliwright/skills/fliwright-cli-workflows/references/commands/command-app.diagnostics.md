@@ -15,10 +15,10 @@ Use to inspect framework errors/logging around an interaction.
 
 ## Preconditions and behavior
 
-- A running Flutter app with fliwright_bridge; attach with vmUrl/project configuration or use a connection session.
+- A running Flutter app with fliwright_bridge; select a shared session or supply a VM URL where supported.
 - No persistent session required. See usage for finite/session variants.
-- Use a session to retain subscriptions and buffers across commands; finite drivers disconnect when the command ends.
-- listen=true starts subscription; false/omission skips subscription setup and does not unsubscribe an existing session driver. Close the session to release it. clear=true clears the buffer; kinds/streams filter returned events. This is not an indefinite streaming command.
+- Pin the same shared session to retain subscriptions and buffers across commands.
+- listen=true starts subscription; false/omission skips subscription setup and does not unsubscribe an existing session driver. Closing releases the subscription for all clients. Close only your own unused session. clear=true clears the buffer; kinds/streams filter returned events. This is not an indefinite streaming command.
 
 ## Input
 

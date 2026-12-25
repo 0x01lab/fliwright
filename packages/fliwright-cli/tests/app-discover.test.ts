@@ -38,6 +38,7 @@ it('validates discovery mode before connecting and reports bridge failures as JS
       viewport: { x: 0, y: 0, width: 320, height: 640 }, targets: [] }] }).mockRejectedValueOnce(new Error('capture timed out'));
     const result = await executeCli(['app', 'discover', '--cwd', project, '--json', '--mode', 'blackbox', '--include-screenshot',
       '--build-id', 'debug', '--scenario-id', 'guest', '--state-id', 'ready'], registry);
+    expect(send.mock.calls[2]).toEqual(['ext.fliwright.discover', { mode: 'blackbox', protocolVersion: '1', captureScreenshot: 'true' }]);
     expect(JSON.parse(result.stdout)).toMatchObject({ ok: true, data: { frameId: 'first', screenshotStatus: 'frame-unavailable',
       context: { buildId: 'debug', scenarioId: 'guest', stateId: 'ready' }, overlay: { pendingCount: 0 } } });
   } finally {

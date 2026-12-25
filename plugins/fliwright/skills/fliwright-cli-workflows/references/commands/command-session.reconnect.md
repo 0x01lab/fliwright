@@ -7,7 +7,7 @@ source: packages/fliwright-cli/src/registry
 
 # fliwright session reconnect
 
-Refresh the host’s app connection after queued work settles.
+Refresh the session’s app connection after queued work settles.
 
 ## When to use
 
@@ -16,9 +16,9 @@ Use after a transport disconnect when the same worker and app should be retained
 ## Preconditions and behavior
 
 - No live app required by the registry. Check command-specific runtime requirements below.
-- No persistent session required. See usage for finite/session variants.
-- Requires --session; waits for the host queue before reconnecting. Use tdd reconnect for the persistent runtime’s own driver.
-- Does not retry a previous command or restart a dead app. Version mismatch requires closing/reopening the worker.
+- An explicit connection session is required (--session or FLIWRIGHT_SESSION).
+- Requires --session. Use tdd reconnect for the persistent runtime’s own driver.
+- Reconnecting does not retry a command or restart a dead app. Inspect prior outcomes and list current sessions if the session is unavailable.
 
 ## Input
 
@@ -30,7 +30,7 @@ Requiredness/defaults above come from the input schema. Conditional requirements
 
 Examples assume a project with Fliwright installed. Replace app-specific keys, scenario/flow names and uppercase placeholders. For live examples, set VM_URL to your actual websocket endpoint; set SESSION_ID from session open where used.
 
-### Refresh the host transport
+### Refresh the session transport
 
 ```sh
 fliwright session reconnect --session "$SESSION_ID" --json
@@ -42,7 +42,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| connected / endpoint / tdd / closed | Host status returned directly. |
+| sessionId / connected / state / generation | Current session identity and connectivity after reconnecting. |
 
 ## Effects and failure handling
 
@@ -65,7 +65,7 @@ Refresh the installed contract with `fliwright schema session.reconnect --json`.
 
 ## Related commands
 
-- [session status](./command-session.status.md) — Read worker state or the journal entry of one operation.
+- [session status](./command-session.status.md) — Read session state or one operation journal entry.
 - [tdd reconnect](./command-tdd.reconnect.md) — Reconnect the persistent TDD runtime and refresh its host app connection.
 - [app snapshot](./command-app.snapshot.md) — Capture the app’s readable widget snapshot and opaque interaction refs.
 - [Command index](./index.md)

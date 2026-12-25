@@ -46,7 +46,7 @@ With --json, read the versioned envelope’s ok and data fields. The following d
 
 | Data field / variant | Meaning |
 | --- | --- |
-| suites | Configured suite id, glob, file list and collected cases with stable duplicate ordinals. |
+| suites | Configured suite ID, glob, files and cases with stable duplicate ordinals. A case may include platform (android or ios) and disabled (static skip or todo). |
 | scenarios | Configured scenario names and content fingerprints. |
 | scannerVersion | Catalog collection implementation version. |
 

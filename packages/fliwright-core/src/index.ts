@@ -188,6 +188,7 @@ export type {
   ScenarioStateLayer,
   ScenarioStorageLayer,
   TestScenario,
+  VirtualUser,
 } from './Scenario.js';
 export { CameraTestController } from './CameraTestController.js';
 export type { CameraTestApp, CameraTestResult, CameraTestStatus, CameraTestControllerOptions } from './CameraTestController.js';
@@ -340,10 +341,28 @@ export type {
   AppMapSurface, AppMapVersion,
 } from './LivingAppMap.js';
 export { DiscoveryOverlay } from './DiscoveryOverlay.js';
+export { runAppMap } from './AppMapRuntime.js';
+export { dispatchDiscoveryAction, replayDiscoveryStep } from './DiscoveryReplay.js';
+export { RobotExplorer } from './RobotExplorer.js';
+export { safeNavigationBlocks, restrictedNavigation } from './SafeNavigation.js';
+export { createSourcePlan, readSourcePlan, sourceReviewSchema, type SourceReview, type SourcePlan, type PlanScenario } from './SourcePlan.js';
+export { reviewExploration, extendExplorationPath } from './ExplorationReview.js';
+export { reviewVision } from './ExplorationVision.js';
+export { sourceExcerpts } from './SourcePlan.js';
+export { currentSourceRevision } from './SourceAnalysis.js';
+export { explorationHandoff } from './ExplorationHandoff.js';
+export { projectSourcePlan, type PlanRun } from './SourcePlanRun.js';
+export type { RobotDevice } from './RobotExplorer.js';
+export type { RobotOptions } from './RobotQueue.js';
+export { robotDirectory } from './RobotEvidence.js';
+export type { AppMapRequest } from './AppMapRuntime.js';
 export { captureDiscoveryScreenshot, discoverInteractions, DiscoveryProtocolError } from './DiscoverInteractions.js';
 export type { DiscoveredAction, DiscoveredTarget, InteractionDiscovery } from './DiscoverInteractions.js';
-export { readDiscoveryWorkspace, saveDiscovery } from './DiscoveryStore.js';
-export type { DiscoveryWorkspace, SavedDiscovery } from './DiscoveryStore.js';
+export { sourceImpact } from './SourceImpact.js';
+export { associateSource, indexDiscoverySource, SourceAnalysisError } from './SourceAnalysis.js';
+export type { SourceAssociation, SourceCandidate, SourceIndex } from './SourceAnalysis.js';
+export { discoveryModeAllowed, readDiscoveryWorkspace, saveDiscovery } from './DiscoveryStore.js';
+export type { DiscoveryAccess, DiscoveryWorkspace, SavedDiscovery } from './DiscoveryStore.js';
 export type {
   AppMapChange, AppMapFileDiff, AppMapView, DiscoveryOverlaySnapshot, OverlayApplied, OverlayBlockReason, OverlayEntry, OverlayPreview,
 } from './DiscoveryOverlay.js';
@@ -355,6 +374,7 @@ export {
   projectRunsRoot,
   projectRunsRootCandidates,
   resolveFliwrightRuntimeRoot,
+  withRuntimeRoot,
   resolveFliwrightPath,
   FLIWRIGHT_RUNTIME_ROOT_ENV,
   resolveFliwrightRunsRoot,

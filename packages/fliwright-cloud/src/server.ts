@@ -1,3 +1,4 @@
+import { ReleasePages } from './ReleasePages.js';
 import Fastify from 'fastify';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -41,7 +42,9 @@ export function createCloudServer(options: CloudServerOptions) {
   const reports = new ReportStore(store, options.dataRoot, options);
   const secureFiles = new ProjectSecureFiles(store, join(options.dataRoot, '.project-secure-files.key'));
   reports.reconcile();
-  const plans = new TestPlanStore(store, reports);
+  const releases = new ReleasePages(store, options.releasePages);
+  const plans = new TestPlanStore(store, reports, releases);
+  store.onMergeCatalog((catalog, merge) => plans.runMergePlan(catalog, merge));
   const base = createBaseContext({ options, store, reports, plans, secureFiles, publicUrl });
 
   app.addContentTypeParser(
@@ -101,8 +104,10 @@ export function createCloudServer(options: CloudServerOptions) {
     options.webRoot ?? fileURLToPath(new URL('./web', import.meta.url)),
   );
 
+  app.addHook('onReady', async () => releases.tick());
   const maintenance = setInterval(() => {
     try {
+      releases.tick();
       store.expireLeases();
       store.expireCatalogScans();
       reports.reconcile();
@@ -114,6 +119,6 @@ export function createCloudServer(options: CloudServerOptions) {
     }
   }, 10000);
   maintenance.unref();
-  app.addHook('onClose', async () => clearInterval(maintenance));
+  app.addHook('onClose', async () => { clearInterval(maintenance); await releases.close(); });
   return app;
 }

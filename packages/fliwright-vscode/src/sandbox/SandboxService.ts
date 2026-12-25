@@ -1,4 +1,5 @@
-import { mockRuleController, type FliwrightDriver } from '@fliwright/core';
+import type { ServerSession } from '../session/ServerSession.js';
+import { mockRuleController } from '@fliwright/core';
 import type {
   AppliedMockRule,
   MockDiscoveryResult,
@@ -8,7 +9,7 @@ import type {
 } from '../types.js';
 
 export class SandboxService {
-  async applyRule(driver: FliwrightDriver, entry: MockRuleEntry): Promise<AppliedMockRule> {
+  async applyRule(driver: ServerSession, entry: MockRuleEntry): Promise<AppliedMockRule> {
     const routeResult = await routeRule(driver, entry.endpoint, entry.method, entry.rule);
     await assertFlutterMockReady(driver, entry.endpoint, entry.method, routeResult);
     return {
@@ -26,7 +27,7 @@ export class SandboxService {
    * local "applied" set. Foreign routes (no fliwright-vscode: id) are surfaced
    * with ruleName '(external)' so the tree still shows their endpoint as active.
    */
-  async getActiveRules(driver: FliwrightDriver): Promise<AppliedMockRule[]> {
+  async getActiveRules(driver: ServerSession): Promise<AppliedMockRule[]> {
     const routes = await mockRuleController.listFlutterRoutes(driver.mock);
     const active: AppliedMockRule[] = [];
     for (const route of routes) {
@@ -44,7 +45,7 @@ export class SandboxService {
     return active;
   }
 
-  async stopRule(driver: FliwrightDriver, entry: MockRuleEntry): Promise<boolean> {
+  async stopRule(driver: ServerSession, entry: MockRuleEntry): Promise<boolean> {
     const flutterRoute = await findFlutterRoute(driver, entry.endpoint, entry.method);
     if (flutterRoute) {
       const parsed = parseRouteId(flutterRoute.id);
@@ -62,7 +63,7 @@ export class SandboxService {
     return true;
   }
 
-  async applyDefaultMocks(driver: FliwrightDriver, discovery: MockDiscoveryResult): Promise<{
+  async applyDefaultMocks(driver: ServerSession, discovery: MockDiscoveryResult): Promise<{
     applied: AppliedMockRule[];
     skipped: number;
   }> {
@@ -104,7 +105,7 @@ export class SandboxService {
    * listFlutterRoutes first preserves the log contract while keeping the
    * reactive/store-truth model (no local "applied" set is tracked).
    */
-  async clear(driver: FliwrightDriver): Promise<number> {
+  async clear(driver: ServerSession): Promise<number> {
     const routes = await mockRuleController.listFlutterRoutes(driver.mock);
     const count = routes.length;
     await clearFlutterMockRoutes(driver);
@@ -112,11 +113,8 @@ export class SandboxService {
   }
 }
 
-export async function clearFlutterMockRoutes(driver: FliwrightDriver): Promise<void> {
-  await mockRuleController.clearFlutterRules(
-    driver.mock,
-    typeof driver.sendRequest === 'function' ? driver.sendRequest.bind(driver) : undefined,
-  );
+export async function clearFlutterMockRoutes(driver: ServerSession): Promise<void> {
+  await driver.mock.clearFlutterRoutes();
 }
 
 export function formatMockRuleDebug(entry: MockRuleEntry): string {
@@ -138,7 +136,7 @@ function selectDefaultRule(endpoint: MockEndpointEntry): MockRule | undefined {
 }
 
 async function routeRule(
-  driver: FliwrightDriver,
+  driver: ServerSession,
   endpoint: string,
   method: string,
   rule: MockRule,
@@ -151,7 +149,7 @@ function parseRouteId(id: string | undefined): { method: string; endpoint: strin
 }
 
 async function findFlutterRoute(
-  driver: FliwrightDriver,
+  driver: ServerSession,
   endpoint: string,
   method: string,
 ): Promise<{ id?: string; method?: string; path: string } | undefined> {
@@ -178,13 +176,13 @@ interface MockListRoutesResult {
 }
 
 async function assertFlutterMockReady(
-  driver: FliwrightDriver,
+  driver: ServerSession,
   endpoint: string,
   method: string,
   routeResult: unknown,
 ): Promise<void> {
   const state = unwrapExtensionPayload<MockDebugState>(
-    await driver.sendRequest('ext.fliwright.mock.debugState', {}),
+    await driver.mockDebug(),
   );
   if (!state || typeof state !== 'object') {
     throw new Error('Flutter mock debug state is unavailable. Ensure FliwrightBridge mock extensions are initialized.');
@@ -202,7 +200,7 @@ async function assertFlutterMockReady(
   }
 
   const routeList = unwrapExtensionPayload<MockListRoutesResult>(
-    await driver.sendRequest('ext.fliwright.mock.listRoutes', {}),
+    await driver.mockRoutes(),
   );
   const routeRegistered = isCompletedRouteResult(routeResult);
   const routes = [

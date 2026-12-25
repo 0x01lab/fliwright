@@ -1,16 +1,19 @@
+import { SharedRecording } from '../session/shared/capture.js';
 import { resolve } from 'node:path';
+import { bindPathRun, generatePathTest } from '../commands/path-test.js';
 import { generateTestCommand } from '../commands/generate-test.js';
 import { GenerateTestParamsSchema } from './generation-schema.js';
 import { z } from 'zod';
 import { CommandRegistry, CliError, type CommandContext } from '../CommandRegistry.js';
 import { collectCatalog } from '../catalog.js';
 import { loadConfig } from '../config.js';
-import { runCommand } from '../commands/run.js';
+import { runProjectTests, testAppFinish } from '../session/ProjectExecution.js';
 import { initCommand } from '../commands/init.js';
 import { doctorCommand } from '../commands/doctor.js';
 import { recordCommand } from '../commands/record.js';
 import { appStatusCommand, appObserveCommand, appInteractCommand, appScreenshotCommand } from '../commands/app.js';
 import * as inspect from '../commands/app-inspect.js';
+import { discoveryFlags } from '../commands/discovery-access.js';
 import { appDiscoverCommand } from '../commands/app-discover.js';
 import { scenarioListCommand, scenarioResolveCommand, scenarioApplyCommand } from '../commands/scenario.js';
 import * as mocks from '../commands/mock-management.js';
@@ -20,7 +23,8 @@ import { artifactsReportCommand } from '../commands/artifact-report.js';
 import { releaseMetadataSchema } from '../ReleaseReview.js';
 import { mockStartCommand } from '../commands/mock.js';
 import type { AppSessionDeps } from '../capabilities/session.js';
-import { runWithManagedApp } from '../RunWithManagedApp.js';
+import { resolveRunTarget } from '../RunPlatform.js';
+
 
 export const str = z.string().min(1).optional();
 export const bool = z.boolean().optional();
@@ -37,12 +41,13 @@ export function registerFinite(registry: CommandRegistry, deps: FiniteDeps = {})
   const add = (path: string, input: z.ZodRawShape, execute: (input: any, context: CommandContext) => unknown, effects: string[] = [], extra: Partial<Parameters<CommandRegistry['add']>[0]> = {}) =>
     registry.add({ path, input: z.object(input), execute, effects, description: path.replaceAll('.', ' '), ...extra });
   const withContext = (fn: (options: any, deps?: AppSessionDeps) => unknown) => (input: any, context: CommandContext) => fn({ ...input, cwd: context.cwd, signal: context.signal }, deps.app);
-  registry.add({ path: 'generate-test', description: 'Generate a test draft from source or snapshot',
+  registry.add({ path: 'generate-test', description: 'Generate a test draft from source, snapshot or observed path',
     input: GenerateTestParamsSchema, effects: ['filesystem-write'],
-    execute: (input, context) => generateTestCommand({ ...input,
+    execute: (input, context) => input.from || input.to || input.preview || input.approve || input.reject || input.buildId
+      ? generatePathTest(input, context) : generateTestCommand({ ...input,
       outputFile: input.outputFile ? resolve(context.cwd, input.outputFile) : undefined }) });
   add('schema', { path: str }, (input) => registry.schema(input.path), [], { positional: ['path'] });
-  add('init', { install: bool, node: bool, flutter: bool, pm: z.enum(['npm', 'pnpm', 'yarn', 'bun']).optional(), agent: z.enum(['codex']).optional(), yes: bool, entrypoint: str }, (input, context) => initCommand(context.cwd, { ...input, packageManager: input.pm }, { log: console.error, signal: context.signal }), ['project-files', 'dependency-install']);
+  add('init', { install: bool, node: bool, flutter: bool, pm: z.enum(['npm', 'pnpm', 'yarn', 'bun']).optional(), agent: z.enum(['codex']).optional(), yes: bool, entrypoint: str }, (input, context) => initCommand(context.cwd, { ...input, packageManager: input.pm }, { log: console.error, signal: context.signal, onOutput: context.onOutput }), ['project-files', 'dependency-install']);
   add('doctor', { ...connection, strict: bool, playwright: bool.describe('Require the project Playwright adapter and verify browser startup.') }, async (input, context) => {
     const checks = await doctorCommand(context.cwd, {
       vmServiceUrl: input.vmUrl, playwright: input.playwright, print: false, signal: context.signal,
@@ -61,24 +66,31 @@ export function registerFinite(registry: CommandRegistry, deps: FiniteDeps = {})
     screenshot: z.enum(['file', 'base64', 'off']).optional(), recordingMode: z.enum(['standard', 'full', 'off']).optional(),
     output: str, junitOutput: str, runsRoot: str, scenario: str, release: releaseMetadataSchema.optional() };
   const run = async (input: any, context: CommandContext) => {
-    const managedLaunch = Boolean(input.deviceId && !input.selfManagedApp);
-    if (input.vmUrl && managedLaunch) throw new CliError('INVALID_INPUT', 'Choose vmUrl or deviceId.', 2);
+    if (input.vmUrl && input.deviceId && !input.selfManagedApp) throw new CliError('INVALID_INPUT', 'Choose vmUrl or deviceId.', 2);
+    const record = input.buildId ? await bindPathRun(input, context) : undefined;
     const options = { ...input, testPattern: input.test, cwd: context.cwd, signal: context.signal, print: false };
-    const data = managedLaunch ? await runWithManagedApp(options) : await runCommand({ ...options, scenarioMode: 'attach' });
+    const target = await resolveRunTarget(options);
+    const data = await runProjectTests({ ...options, ...target }, context.onProgress);
+    await record?.(data);
     if (!data.passed) throw new CliError(data.runnerErrors?.length ? 'RUNNER_FAILED' : 'TEST_FAILED', 'Run did not pass.', data.runnerErrors?.length ? 3 : 1, data);
     return data;
   };
-  add('run', runFields, run, ['app', 'run-artifacts'], { needsApp: true, output: 'CliRunResult' });
-  add('script', { ...runFields, file: z.string().min(1) }, (input, context) => run({ ...input, test: input.file }, context), ['app', 'run-artifacts'], { positional: ['file'], needsApp: true, output: 'CliRunResult' });
+  add('run', { ...runFields, testAppFinish, buildId: str, mode: discoveryFlags.mode.optional(), trustProject: bool }, run, ['app', 'run-artifacts'], { needsApp: true, output: 'CliRunResult' });
+  add('script', { ...runFields, file: z.string().min(1) }, (input, context) => run({ ...input, test: input.file, testAppFinish: 'keep-alive' }, context), ['app', 'run-artifacts'], { positional: ['file'], needsApp: true, output: 'CliRunResult' });
+  add('recording.finish', { taskId: z.string().min(1) }, async (input, context) => {
+    const recording = await SharedRecording.open(context.cwd, input.taskId);
+    try { return await recording.stop(false, context.requestId); }
+    finally { recording.close(); }
+  }, ['app', 'recording-artifacts']);
   add('record', { ...connection, output: str, flowOutput: str, lang: z.enum(['ts', 'dart']).optional(), mode: z.enum(['script', 'test']).optional(),
     scenario: str, assertions: str, verify: bool, name: str, homeRoute: str, resetHome: bool, duration: z.number().finite().positive().optional(),
-    dartAppEntrypoint: str, dartVerification: str }, (input, context) => recordCommand({ ...input, cwd: context.cwd, signal: context.signal,
+    dartAppEntrypoint: str, dartVerification: str }, (input, context) => recordCommand({ ...input, sessionId: context.session, cwd: context.cwd, signal: context.signal,
       testName: input.name, durationMs: input.duration === undefined ? undefined : input.duration * 1000, resetToHomeBeforeEach: input.resetHome,
       dartVerificationFile: input.dartVerification, print: false }, { waitForStop: context.waitForInterrupt }), ['app', 'recording-artifacts', 'generated-files'], { needsApp: true });
   add('app.status', connection, withContext(appStatusCommand), [], { needsApp: true });
   add('app.observe', { ...connection, intent: str, roles: str, limit: positive, includeDiagnostics: bool }, withContext(appObserveCommand), ['snapshot-refs'], { needsApp: true });
-  add('app.discover', { ...connection, mode: z.enum(['blackbox', 'whitebox']), includeScreenshot: bool,
-    buildId: str, scenarioId: str, stateId: str }, withContext(appDiscoverCommand), ['local-discovery-evidence', 'local-discovery-overlay'], { needsApp: true });
+  add('app.discover', { ...connection, ...discoveryFlags, includeScreenshot: bool,
+    buildId: str, scenarioId: str, stateId: str }, withContext(appDiscoverCommand), ['whitebox-source-analysis', 'local-discovery-evidence', 'local-discovery-overlay'], { needsApp: true });
   add('app.snapshot', { ...connection, ...snapshot }, withContext(inspect.appSnapshotCommand), ['snapshot-refs'], { needsApp: true });
   add('app.find', { ...connection, text: str, containsText: str, key: str, semanticsLabel: str, role: str, type: str }, withContext(inspect.appFindCommand), ['snapshot-refs'], { needsApp: true });
   add('app.source-map', { ...connection, ...snapshot, includeFramework: bool, limit: positive }, withContext(inspect.appSourceMapCommand), [], { needsApp: true });

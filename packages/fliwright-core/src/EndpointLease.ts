@@ -6,12 +6,13 @@ import { homedir } from 'node:os';
 import { normalizeVmServiceUrl } from './VmServiceEndpoint.js';
 
 interface QueueEntry { owner: symbol; resolve: () => void; }
-interface ExternalLease { markRecoveryRequired(): Promise<void>; release(): Promise<void>; }
+interface ExternalLease { isOwned(): Promise<boolean>; markRecoveryRequired(): Promise<void>; release(): Promise<void>; }
 interface LeaseState { owner?: symbol; queue: QueueEntry[]; }
 interface LeaseContext { key: string; active: () => boolean; }
 
 /** A lease retained across callbacks whose async contexts are independent. */
 export interface EndpointLease {
+  isOwned(): Promise<boolean>;
   run<T>(execute: () => Promise<T>): Promise<T>;
   markRecoveryRequired(): Promise<void>;
   release(): Promise<void>;
@@ -93,6 +94,9 @@ export class EndpointLeaseManager {
     let workQueue = Promise.resolve();
     const leaseContext = { key, active: () => !released };
     return {
+      async isOwned() {
+        return !released && state.owner === owner && await external.isOwned();
+      },
       async run<T>(execute: () => Promise<T>): Promise<T> {
         if (released) throw new Error('Endpoint lease has been released.');
         if (currentOwners.getStore() === leaseContext) return execute();
@@ -156,11 +160,15 @@ async function acquireExternalLease(key: string, options: {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
       let released = false;
+      const isOwned = async () => !released && (await readLeaseOwner(lockPath))?.token === token;
       const heartbeat = setInterval(() => {
-        void writeLeaseOwner(lockPath, { token, pid: options.pid, heartbeatAt: Date.now() }).catch(() => undefined);
+        void isOwned().then(owned => {
+          if (owned && !released) return writeLeaseOwner(lockPath, { token, pid: options.pid, heartbeatAt: Date.now() });
+        }).catch(() => undefined);
       }, Math.max(10, Math.floor(options.staleAfterMs / 3)));
       heartbeat.unref?.();
       return {
+        isOwned,
         async markRecoveryRequired() {
           await writeFile(recoveryPath, '', { mode: 0o600 });
         },

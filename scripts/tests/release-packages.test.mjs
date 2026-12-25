@@ -44,3 +44,24 @@ test('rejects an incomplete release, mismatched versions and dependency cycles',
   });
   assert.throws(() => getReleasePackages(cycle), /cycle/i);
 });
+
+test('Cloud and Worker ship with the CLI release without a CLI runtime dependency on either', () => {
+  const packages = getReleasePackages();
+  const cli = packages.find(p => p.name === '@fliwright/cli');
+  for (const name of ['@fliwright/cloud-protocol', '@fliwright/cloud', '@fliwright/cloud-worker']) {
+    const runtime = packages.find(p => p.name === name);
+    assert.ok(runtime, name);
+    assert.equal(runtime.version, cli.version);
+    assert.equal(runtime.manifest.publishConfig.access, 'public');
+    assert.equal(cli.manifest.dependencies[name], undefined);
+    assert.deepEqual(runtime.manifest.files.sort(), ['README.md', 'LICENSE', 'dist', ...Object.values(runtime.manifest.bin ?? {})].sort());
+  }
+});
+
+test('installing the compiled Cloud server does not reinstall its bundled browser UI', () => {
+  const { manifest } = getReleasePackages().find(p => p.name === '@fliwright/cloud');
+  for (const name of ['react', 'react-dom', '@radix-ui/react-dialog', 'recharts']) {
+    assert.equal(manifest.dependencies[name], undefined);
+    assert.ok(manifest.devDependencies[name]);
+  }
+});

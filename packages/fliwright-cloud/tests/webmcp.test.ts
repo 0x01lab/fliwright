@@ -172,6 +172,6 @@ it.each([undefined, 'main'])('separates snapshots from progress and queues confi
   expect(queued.json().requests).toEqual([expect.objectContaining({ checkId })]);
   expect(store.queue()).toHaveLength(1);
   const live = (await tool('cloud_get_cycle_progress', { ...scope, status: 'running' })).json();
-  expect(live).toMatchObject({ counts: { total: 2, pending: 1, running: 1 }, items: [{ checkId, status: 'running', requestId: queued.json().requests[0].requestId }] });
+  expect(live).toMatchObject({ counts: { total: 2, pending: 1, running: 1 }, items: [{ checkId, status: 'running', requestState: 'queued', requestId: queued.json().requests[0].requestId }] });
   expect((await tool('cloud_get_plan_report', { projectId: 'app', reportId: report.id })).json()).toMatchObject({ counts: { total: 2, pending: 2, running: 0 } });
 });

@@ -1,6 +1,8 @@
 import Foundation
 
 struct CanvasCamera {
+    // Keep revealed pages and their actions below the floating window controls.
+    static let toolbarClearance: CGFloat = 56
     var size: CGSize
     var viewport = Viewport(center: .zero, zoom: 1)
     var bounds: CGRect { CGRect(origin: .zero, size: size) }
@@ -16,6 +18,19 @@ struct CanvasCamera {
         guard !content.isEmpty, size.width > 48, size.height > 180 else { return }
         let zoom = min((size.width - 48) / content.width, (size.height - 164) / content.height, maximumZoom)
         viewport = Viewport(center: CGPoint(x: content.midX, y: content.midY + 26 / zoom), zoom: zoom)
+    }
+
+    mutating func fitGraph(_ content: CGRect, padding: CGFloat) {
+        guard !content.isEmpty, size.width > 0, size.height > 0 else { return }
+        let top = max(padding, Self.toolbarClearance)
+        let bottom = max(padding, miniMap.isEmpty ? 60 : 148)
+        let horizontal = min(padding, size.width / 4)
+        let verticalScale = min(1, size.height / (2 * (top + bottom)))
+        let area = CGRect(x: horizontal, y: top * verticalScale, width: size.width - 2 * horizontal,
+                          height: size.height - (top + bottom) * verticalScale)
+        let zoom = min(area.width / content.width, area.height / content.height, 4)
+        viewport = Viewport(center: CGPoint(x: content.midX + (bounds.midX - area.midX) / zoom,
+                                           y: content.midY + (bounds.midY - area.midY) / zoom), zoom: zoom)
     }
 
     mutating func pan(_ offset: CGPoint) {
@@ -39,7 +54,7 @@ struct CanvasCamera {
         }
         let horizontal = adjustment(target.minX, target.maxX, 16, size.width - 16)
         let bottom = target.maxX + horizontal > size.width - 194 ? 164.0 : 64.0
-        let vertical = adjustment(target.minY, target.maxY, 44, size.height - bottom)
+        let vertical = adjustment(target.minY, target.maxY, Self.toolbarClearance, size.height - bottom)
         if horizontal != 0 || vertical != 0 { pan(CGPoint(x: horizontal, y: vertical)) }
     }
 
@@ -58,75 +73,7 @@ struct CanvasCamera {
 struct CanvasNode: Sendable {
     let page: MapSurface
     let frame: CGRect
-    var bounds: CGRect { frame.union(title) }
-    var title: CGRect { CGRect(x: frame.minX, y: frame.minY - 43, width: frame.width, height: 35) }
-}
-
-struct CanvasEdge: Sendable {
-    let transition: MapTransition
-    let points: [CGPoint]
-    var bounds: CGRect {
-        points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }.insetBy(dx: -1, dy: -1)
-    }
-
-    init(_ transition: MapTransition, from: CanvasNode, to: CanvasNode, bypass: CGFloat? = nil) {
-        self.transition = transition
-        let source = from.frame
-        let destination = to.frame
-        if bypass == nil && source.midX == destination.midX && source.maxY < to.title.minY {
-            points = [CGPoint(x: source.midX, y: source.maxY), CGPoint(x: source.midX, y: to.title.minY - 3)]
-        } else if bypass == nil && source.maxX < destination.minX {
-            let middle = (source.maxX + destination.minX) / 2
-            let level = abs(source.midY - destination.midY) < 30
-            let start = CGPoint(x: source.maxX, y: level ? destination.midY : source.midY)
-            let end = CGPoint(x: destination.minX - 3, y: destination.midY)
-            points = level ? [start, end] :
-                [start, CGPoint(x: middle, y: start.y), CGPoint(x: middle, y: end.y), end]
-        } else {
-            let lane = bypass ?? min(from.title.minY, to.title.minY) - 24
-            points = [CGPoint(x: source.maxX, y: source.midY), CGPoint(x: source.maxX + 24, y: source.midY),
-                      CGPoint(x: source.maxX + 24, y: lane), CGPoint(x: destination.minX - 24, y: lane),
-                      CGPoint(x: destination.minX - 24, y: destination.midY),
-                      CGPoint(x: destination.minX - 3, y: destination.midY)]
-        }
-    }
-
-    // Elbows fade into straight segments over a short zoom interval. Hit testing
-    // and painting must use the same world-space radius throughout that interval.
-    static func cornerRadius(zoom: CGFloat) -> CGFloat {
-        guard zoom > 0.22 else { return 0 }
-        return min(14 / zoom, 18) * min(1, (zoom - 0.22) / 0.10)
-    }
-
-    func distance(to point: CGPoint, zoom: CGFloat) -> CGFloat {
-        var distance = CGFloat.infinity
-        let cornerRadius = Self.cornerRadius(zoom: zoom)
-        var start = points[0]
-        for index in 1..<points.count {
-            let corner = points[index]
-            var end = corner
-            var next = corner
-            if cornerRadius > 0 && index + 1 < points.count {
-                let before = points[index - 1]
-                let following = points[index + 1]
-                let radius = min(cornerRadius, hypot(before.x - corner.x, before.y - corner.y) / 2,
-                                 hypot(following.x - corner.x, following.y - corner.y) / 2)
-                let directionX: CGFloat = before.x < corner.x || following.x < corner.x ? -1 : 1
-                let directionY: CGFloat = before.y < corner.y || following.y < corner.y ? -1 : 1
-                let horizontal = CGPoint(x: corner.x + directionX * radius, y: corner.y)
-                let vertical = CGPoint(x: corner.x, y: corner.y + directionY * radius)
-                (end, next) = before.y == corner.y ? (horizontal, vertical) : (vertical, horizontal)
-                let deltaX = (point.x - horizontal.x) * directionX
-                let deltaY = (point.y - vertical.y) * directionY
-                if deltaX <= 0 && deltaY <= 0 { distance = min(distance, abs(hypot(deltaX, deltaY) - radius)) }
-            }
-            let closestX = max(min(start.x, end.x), min(point.x, max(start.x, end.x)))
-            let closestY = max(min(start.y, end.y), min(point.y, max(start.y, end.y)))
-            distance = min(distance, hypot(point.x - closestX, point.y - closestY))
-            start = next
-        }
-        return distance
-    }
+    var bounds: CGRect { frame }
 }
 
 private struct QuadTree: Sendable {
@@ -161,14 +108,19 @@ private struct QuadTree: Sendable {
 }
 
 struct CanvasLayout: Sendable {
+    func bounds(for selection: SelectionIntent) -> CGRect {
+        selection.ids.reduce(CGRect.null) { result, id in
+            result.union(nodes[id]?.bounds ?? edges[id]?.bounds ?? .null)
+        }
+    }
+
     let snapshot: MapSnapshot
     let nodes: [String: CanvasNode]
     let edges: [String: CanvasEdge]
     let bounds: CGRect
     private let index: QuadTree
-    let columnSpacing: CGFloat
-    let rowSpacing: CGFloat
     private let orderedIDs: [String]
+    private let foreground: Set<String>
     let identity: UUID
 
     init(_ snapshot: MapSnapshot, fixed: [String: CGRect] = [:], previous: CanvasLayout? = nil) {
@@ -177,7 +129,8 @@ struct CanvasLayout: Sendable {
         // Metadata-only revisions can keep the geometry, spatial index and minimap.
         if let retained, fixed.isEmpty, retained.snapshot.transitions == snapshot.transitions,
            retained.nodes.count == snapshot.surfaces.count,
-           snapshot.surfaces.allSatisfy({ retained.nodes[$0.id] != nil }) {
+           snapshot.surfaces.allSatisfy({ retained.nodes[$0.id]?.page.navigation == $0.navigation && retained.nodes[$0.id] != nil &&
+               retained.nodes[$0.id]?.page.capture?.displaySize == $0.capture?.displaySize }) {
             var updated = retained.nodes
             for page in snapshot.surfaces {
                 if let node = updated[page.id], node.page != page {
@@ -187,17 +140,15 @@ struct CanvasLayout: Sendable {
             nodes = updated
             edges = retained.edges
             bounds = retained.bounds
-            columnSpacing = retained.columnSpacing
-            rowSpacing = retained.rowSpacing
             index = retained.index
             orderedIDs = retained.orderedIDs
+            foreground = retained.foreground
             identity = retained.identity
             return
         }
         identity = UUID()
-        let layout = CanvasAutoLayout.frames(for: snapshot, previous: retained)
-        columnSpacing = layout.columnSpacing
-        rowSpacing = layout.rowSpacing
+        let transitions = CanvasAutoLayout.visibleTransitions(snapshot)
+        let layout = CanvasAutoLayout.frames(for: snapshot, transitions: transitions, previous: retained, fixed: fixed)
         var pages: [String: CanvasNode] = [:]
         for page in snapshot.surfaces {
             guard let frame = fixed[page.id] ?? layout.frames[page.id] else { continue }
@@ -205,42 +156,82 @@ struct CanvasLayout: Sendable {
         }
         nodes = pages
 
-        // A bypass runs through the nearest clear horizontal gap above the lower endpoint.
-        // The short vertical legs stay in the gutters outside the two columns.
-        var lanes: [String: CGFloat] = [:]
-        var bottom = -CGFloat.infinity
-        var lane: CGFloat = 0
-        for node in pages.values.sorted(by: { $0.title.minY < $1.title.minY }) {
-            if node.title.minY - bottom >= 48 { lane = node.title.minY - 24 }
-            lanes[node.page.id] = lane
-            bottom = max(bottom, node.frame.maxY)
+        // A captured launch can own all tabs even when it opened only one.
+        // Keep structural branches separate from observed transitions.
+        var parents = Dictionary(uniqueKeysWithValues: snapshot.surfaces.compactMap { page in
+            page.navigation?.parent.map { (page.id, $0) }
+        })
+        var main: [MapTransition] = [], extra: [MapTransition] = []
+        for edge in transitions {
+            if let nav = pages[edge.toId]?.page.navigation, edge.status == nil {
+                guard nav.parent == edge.fromId, parents.removeValue(forKey: edge.toId) != nil else {
+                    extra.append(edge)
+                    continue
+                }
+            }
+            main.append(edge)
         }
-        var routes: [String: CanvasEdge] = [:]
-        for edge in snapshot.transitions {
-            guard let from = pages[edge.fromId], let to = pages[edge.toId] else { continue }
-            let dx = to.frame.minX - from.frame.minX
-            let dy = to.frame.minY - from.frame.minY
-            let direct = dx == columnSpacing || (dx == 0 && dy == rowSpacing)
-            let bypass = direct ? nil : lanes[dy > 0 ? edge.toId : edge.fromId]
-            routes[edge.id] = CanvasEdge(edge, from: from, to: to, bypass: bypass)
+        var structural = Set<String>()
+        var taken = Set(snapshot.surfaces.map(\.id) + snapshot.transitions.map(\.id))
+        for (child, parent) in parents.sorted(by: { $0.key < $1.key }) {
+            var id = "branch:" + child
+            while !taken.insert(id).inserted { id = "_" + id }
+            structural.insert(id)
+            main.append(MapTransition(id: id, fromId: parent, toId: child))
+        }
+        let router = CanvasEdgeRouter(pages: pages, layers: layout.columns)
+        var routes = router.routes(main)
+        for id in structural { routes[id]?.structural = true }
+        if !extra.isEmpty {
+            for (id, var route) in router.routes(extra) {
+                route.focusOnly = true
+                routes[id] = route
+            }
         }
         edges = routes
         let entries = pages.map { ($0.key, $0.value.bounds) } + routes.map { ($0.key, $0.value.bounds) }
         bounds = entries.reduce(CGRect.null) { $0.union($1.1) }
         index = QuadTree(entries, bounds: bounds)
         orderedIDs = entries.map(\.0).sorted()
+        foreground = []
+    }
+
+    init(projecting layout: CanvasLayout, frames: [String: CGRect], routes: [String: [CGPoint]],
+         foreground: Set<String>) {
+        snapshot = layout.snapshot
+        nodes = layout.nodes.mapValues { CanvasNode(page: $0.page, frame: frames[$0.page.id] ?? $0.frame) }
+        edges = layout.edges.mapValues { edge in
+            guard let points = routes[edge.transition.id] else { return edge }
+            return CanvasEdge(transition: edge.transition, points: points, secondary: edge.secondary,
+                              focusOnly: edge.focusOnly, structural: edge.structural)
+        }
+        let entries = nodes.map { ($0.key, $0.value.bounds) } + edges.map { ($0.key, $0.value.bounds) }
+        bounds = entries.reduce(CGRect.null) { $0.union($1.1) }
+        index = QuadTree(entries, bounds: bounds)
+        self.foreground = foreground
+        orderedIDs = entries.map(\.0).sorted { Self.drawsBefore($0, $1, foreground: foreground) }
+        identity = layout.identity
+    }
+
+    private static func drawsBefore(_ a: String, _ b: String, foreground: Set<String>) -> Bool {
+        if foreground.contains(a) != foreground.contains(b) { return foreground.contains(b) }
+        return a < b
     }
 
     func visible(in area: CGRect) -> [String] {
-        area.contains(bounds) ? orderedIDs : index.query(area).sorted()
+        if area.contains(bounds) { return orderedIDs }
+        let ids = index.query(area)
+        return foreground.isEmpty ? ids.sorted() : ids.sorted { Self.drawsBefore($0, $1, foreground: foreground) }
     }
 
-    func hit(_ point: CGPoint, tolerance: CGFloat, zoom: CGFloat = 1, extending selection: SelectionIntent? = nil) -> SelectionIntent {
+    func hit(_ point: CGPoint, tolerance: CGFloat, zoom: CGFloat = 1, focus: String? = nil, extending selection: SelectionIntent? = nil) -> SelectionIntent {
         let nearby = visible(in: CGRect(origin: point, size: .zero).insetBy(dx: -tolerance, dy: -tolerance))
         if let id = nearby.last(where: { nodes[$0]?.bounds.contains(point) == true }) {
             return snapshot.selection(.surface, ids: [id])
         }
-        let candidates = nearby.compactMap { edges[$0] }.map { ($0, $0.distance(to: point, zoom: zoom)) }
+        let candidates = nearby.compactMap { edges[$0] }.filter { edge in
+            !edge.structural && (!edge.focusOnly || edge.transition.fromId == focus || edge.transition.toId == focus || selection?.ids.contains(edge.transition.id) == true)
+        }.map { ($0, $0.distance(to: point)) }
             .filter { $0.1 <= tolerance }.sorted { $0.1 < $1.1 }.map(\.0)
         if let selection, selection.kind == .transition || selection.kind == .path,
            let last = selection.ids.last.flatMap({ edges[$0] }),

@@ -1,0 +1,99 @@
+.inventory-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.inventory-toolbar, .inventory-workspace .workspace-panel-header {
+  flex: none;
+  min-height: 41px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.inventory-workspace .workspace-panel-header h2 {
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.worker-toolbar { flex-wrap: nowrap; white-space: nowrap; }
+.worker-toolbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inventory-toolbar [data-slot='breadcrumb'] { max-width: 100%; }
+.inventory-toolbar [data-slot='breadcrumb-list'] { flex-wrap: nowrap; }
+.inventory-toolbar [data-slot='breadcrumb-item']:first-child { flex: none; }
+.inventory-toolbar [data-slot='breadcrumb-page'] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.worker-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) minmax(148px, 1.3fr) minmax(122px, 1fr) 145px 16px;
+  align-items: center;
+  gap: 4px 12px;
+  padding-inline: 12px;
+}
+.worker-columns { z-index: 1; min-height: 28px; }
+.worker-row { min-height: 44px; padding-block: 7px; }
+@container (width < 50rem) {
+  .worker-columns { display: none; }
+  .worker-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .worker-identity { grid-area: 1 / 1 / 2 / -1; padding-right: 20px; }
+  .worker-chevron { grid-area: 1 / -2; justify-self: end; }
+  .worker-seen::before { content: '最近联系 '; }
+}
+@container (width < 25rem) {
+  .worker-toolbar { gap: 4px; padding-inline: 8px; }
+  .inventory-workspace .workspace-panel-header { gap: 4px; padding-inline: 8px; }
+}
+@container (width < 22rem) {
+  .worker-row { grid-template-columns: minmax(0, 1fr); }
+}
+.device-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 3px;
+  margin-block: -3px;
+}
+.device-filters > div { flex: none; max-width: 12rem; }
+.device-list > div, .project-list > div { height: 100%; overscroll-behavior: contain; }
+.project-list > [data-slot='empty'] { overflow: auto; justify-content: safe center; }
+.device-list thead, .project-list thead { position: sticky; top: 0; z-index: 1; }
+.device-list td { height: 44px; }
+.project-directory .project-sections a { padding-block: 4px; }
+.project-directory .project-sections span { color: var(--muted-foreground); font-weight: 400; }
+.project-listing td { height: 36px; }
+.project-row:hover { background: var(--accent); }
+.cloud-workspace .project-link:focus-visible { outline: none; }
+.project-link:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -2px; }
+@media (width < 640px) {
+  .project-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .project-listing tbody { display: block; }
+  .project-listing tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 12px;
+    padding: 6px 12px 9px;
+  }
+  .project-listing.workspace-table tbody tr > td { width: auto; height: auto; padding: 0; }
+  .project-listing td:nth-child(2) { grid-column: 1 / -1; }
+  .project-listing td:last-child { grid-area: 1 / 2; }
+}
+@media (width < 400px) {
+  .project-directory .inventory-toolbar { gap: 4px; padding-inline: 8px; }
+  .project-directory .project-sections a { gap: 4px; padding-inline: 5px; }
+}
+.device-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px 18px; }
+.device-facts dt { color: var(--muted-foreground); }
+@media (width < 960px) {
+  .device-toolbar { row-gap: 6px; padding-block: 6px; }
+  .device-filters { flex-basis: 100%; margin-left: -3px; }
+}
+@media (pointer: coarse) {
+  .inventory-toolbar, .inventory-workspace .workspace-panel-header { min-height: 45px; }
+  .inventory-workspace :is([data-slot='button'], select, summary) { min-height: 36px; }
+  .device-list a, .project-directory .project-sections a { min-height: 36px; }
+}

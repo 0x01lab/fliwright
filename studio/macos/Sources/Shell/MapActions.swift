@@ -43,7 +43,7 @@ struct MapAction {
 
 extension ProjectShell {
     var context: ActionContext {
-        ActionContext(selection: selection, requestID: request?.requestId, device: device)
+        ActionContext(selection: selection, requestID: request?.requestId, device: browser.deviceID)
     }
 
     var availableActions: [ActionDescriptor] {
@@ -87,65 +87,14 @@ struct ActionItems: View {
     }
 }
 
-struct SelectionTools: View {
-    let shell: ProjectShell
-    let size: CGSize
-    @State private var toolbarSize = CGSize.zero
-
-    static func position(around rect: CGRect, toolbar: CGSize, within size: CGSize) -> CGPoint? {
-        let visible = CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8)
-        guard visible.intersects(rect), toolbar.width <= visible.width, toolbar.height <= visible.height else { return nil }
-        let halfWidth = toolbar.width / 2
-        let halfHeight = toolbar.height / 2
-        let middleX = min(max(rect.midX, visible.minX + halfWidth), visible.maxX - halfWidth)
-        let middleY = min(max(rect.midY, visible.minY + halfHeight), visible.maxY - halfHeight)
-        return [CGPoint(x: middleX, y: rect.maxY + 10 + halfHeight),
-                CGPoint(x: middleX, y: rect.minY - 10 - halfHeight),
-                CGPoint(x: rect.maxX + 10 + halfWidth, y: middleY),
-                CGPoint(x: rect.minX - 10 - halfWidth, y: middleY)]
-            .first { visible.contains(CGRect(x: $0.x - halfWidth, y: $0.y - halfHeight,
-                                             width: toolbar.width, height: toolbar.height)) }
-    }
-
-    var body: some View {
-        if shell.selection.kind == .surface && !shell.availableActions.isEmpty {
-            let point = shell.anchor.flatMap { Self.position(around: $0.rect, toolbar: toolbarSize, within: size) }
-            ActionControls(shell: shell)
-                .onGeometryChange(for: CGSize.self, of: \.size) { toolbarSize = $0 }
-                .opacity(point == nil || toolbarSize == .zero ? 0 : 1)
-                .allowsHitTesting(point != nil)
-                .accessibilityHidden(point == nil)
-                .position(point ?? .zero)
-        }
-    }
-}
-
-private struct ActionControls: View {
-    let shell: ProjectShell
-
-    var body: some View {
-        let items = shell.availableActions
-        let nearby = Array(items.filter { $0.placement == .nearby }.prefix(3))
-        let more = items.filter { !nearby.contains($0) }
-        let context = shell.context
-        ControlGroup {
-            ForEach(nearby) { item in
-                Button(item.title, systemImage: item.icon) { shell.dispatch(item.id, in: context) }
-                    .disabled(item.availability != .enabled).help(item.hint)
-            }
-            if !more.isEmpty {
-                Menu("More actions", systemImage: "ellipsis") {
-                    ActionItems(shell: shell, items: more, context: context)
-                }.help("More actions")
-            }
-        }.labelStyle(.iconOnly).fixedSize()
-    }
-}
-
 extension ProjectShell {
     func installMapCommands(on canvas: any ContextMenuCanvas) {
         canvas.menuForHit = { [weak self] hit in self?.contextMenu(for: hit) }
         actions += [
+            MapAction(id: "details", title: "Show details", icon: "sidebar.right", placement: .more,
+                      availability: { [weak self] context in
+                          context.selection.kind == .none || self?.inspectorVisible == true ? .hidden : .enabled
+                      }, perform: { [weak self] _ in self?.showInspector(); return nil }),
             MapAction(id: "focus", title: "Zoom to selection", icon: "scope", placement: .more,
                       availability: { $0.selection.kind == .none ? .hidden : .enabled },
                       perform: { [weak canvas] _ in canvas?.perform(.focusSelection); return nil }),
@@ -172,8 +121,9 @@ extension ProjectShell {
         let menu = NSMenu()
         menu.autoenablesItems = false
         let items = availableActions.filter { hit.kind != .none || $0.id == "fit" }
+        let firstMapCommand = items.first { $0.id == "details" || $0.id == "focus" }
         for item in items {
-            if item.id == "focus" && !menu.items.isEmpty { menu.addItem(.separator()) }
+            if item.id == firstMapCommand?.id && !menu.items.isEmpty { menu.addItem(.separator()) }
             let command = MapMenuItem(title: item.hint, action: #selector(MapMenuItem.invoke), keyEquivalent: "")
             command.identifier = NSUserInterfaceItemIdentifier(item.id)
             command.image = NSImage(systemSymbolName: item.icon, accessibilityDescription: item.title)

@@ -3,6 +3,7 @@ import type { WorkerDiagnosticsView, WorkerServiceReport } from '@fliwright/clou
 import { useResource } from './query.js';
 import { Alert, AlertDescription, AlertTitle } from './components/ui/alert.js';
 import { Button } from './components/ui/button.js';
+import { NativeSelect } from './components/ui/native-select.js';
 import { Input } from './components/ui/input.js';
 
 export const serviceStatusLabels = { healthy: '服务运行中', degraded: '部分组件异常', failed: '服务异常退出', stopped: '服务已停止', unreachable: '服务诊断心跳超时' };
@@ -49,12 +50,12 @@ export function WorkerDiagnosticsPanel({ workerId }: { workerId: string }) {
         {item.status === 'unreachable' && <p>超过 35 秒未收到此会话的服务诊断心跳。可在 Worker 主机运行 <code>fliwright-worker logs worker.json</code> 查看上报错误。</p>}
       </div>)}
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => { event.preventDefault(); setBefore(0); setSearch(draft); reload(); }}>
-        <select className="h-8 rounded-md bg-muted px-2 text-xs" aria-label="日志级别" value={level} onChange={event => { setBefore(0); setLevel(event.target.value); }}>
+        <NativeSelect aria-label="日志级别" value={level} onChange={event => { setBefore(0); setLevel(event.target.value); }}>
           <option value="">全部级别</option>{['info', 'warn', 'error', 'fatal'].map(value => <option key={value}>{value}</option>)}
-        </select>
-        <select className="h-8 max-w-64 rounded-md bg-muted px-2 text-xs" aria-label="服务会话" value={session} onChange={event => { setBefore(0); setSession(event.target.value); }}>
+        </NativeSelect>
+        <NativeSelect className="max-w-64" aria-label="服务会话" value={session} onChange={event => { setBefore(0); setSession(event.target.value); }}>
           <option value="">全部会话</option>{data?.sessions.map(item => <option key={item.sessionId} value={item.sessionId}>{new Date(item.startedAt).toLocaleString()} · PID {item.pid}</option>)}
-        </select>
+        </NativeSelect>
         <Input className="max-w-64" aria-label="搜索服务日志" placeholder="搜索错误、槽位或任务 ID" value={draft} onChange={event => setDraft(event.target.value)} maxLength={200} />
         <Button size="sm" type="submit">搜索</Button>
         <Button size="sm" variant="ghost" type="button" onClick={() => { setBefore(0); reload(); }}>最新日志</Button>
@@ -64,7 +65,7 @@ export function WorkerDiagnosticsPanel({ workerId }: { workerId: string }) {
           link.href = url; link.download = `worker-${workerId}-diagnostics.json`; link.click(); URL.revokeObjectURL(url);
         }}>下载当前诊断</Button>}
       </form>
-      <div className="max-h-96 space-y-2 overflow-auto rounded-md bg-muted p-3 text-xs">
+      <div className="max-h-96 space-y-2 overflow-auto rounded-md bg-code p-3 font-mono text-xs text-code-foreground">
         {data?.logs.map(log => <details key={log.id} className="space-y-2">
           <summary className="cursor-pointer break-words font-mono">{new Date(log.at).toLocaleString()} [{log.level}] {log.event} · {log.message}</summary>
           <p className="break-all">会话 {log.sessionId}{log.slotId && ` · 槽位 ${log.slotId}`}{log.requestId && ` · 请求 ${log.requestId}`}{log.attemptId && ` · 执行 ${log.attemptId}`}</p>

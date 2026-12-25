@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve, dirname } from 'node:path';
@@ -33,6 +34,9 @@ export interface EnsureFliwrightRunsRootOptions extends ResolveFliwrightRunsRoot
 /** Locate the project config from nested working directories without loading TypeScript. */
 export function resolveFliwrightProjectRoot(start = process.cwd()): string {
   const initial = resolve(start);
+  // An explicitly opened Studio project owns its workspace even inside another repository.
+  // Limit this check to the selected directory so ~/.fliwright never captures unrelated projects.
+  if (lstatSync(join(initial, '.fliwright'), { throwIfNoEntry: false })?.isDirectory()) return initial;
   let directory = initial;
   let packageRoot: string | undefined;
   while (true) {
@@ -51,11 +55,17 @@ export function resolveFliwrightPath(value: string, projectRoot = resolveFliwrig
   return resolve(projectRoot, value);
 }
 
+const runtimeContext = new AsyncLocalStorage<string | undefined>();
+/** Scope a project operation without changing the environment of other requests. */
+export function withRuntimeRoot<T>(root: string | undefined, run: () => T): T {
+  return runtimeContext.run(root, run);
+}
+
 /** Machine-local partition; authored assets stay under the project's .fliwright directory. */
 export function resolveFliwrightRuntimeRoot(options: Omit<ResolveFliwrightRunsRootOptions, 'runsRoot'> = {}): string {
   const env = options.env ?? process.env;
   const projectRoot = options.projectRoot ?? env.FLIWRIGHT_PROJECT_ROOT ?? resolveFliwrightProjectRoot();
-  const configured = env[FLIWRIGHT_RUNTIME_ROOT_ENV];
+  const configured = (options.env ? undefined : runtimeContext.getStore()) ?? env[FLIWRIGHT_RUNTIME_ROOT_ENV];
   return configured
     ? resolveFliwrightPath(configured, projectRoot, options.homeDir)
     : projectRunsRoot(projectRoot, options).rootDir;

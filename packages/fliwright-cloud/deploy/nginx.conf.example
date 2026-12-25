@@ -28,7 +28,7 @@ server {
     proxy_buffering off;
     proxy_read_timeout 90s;
   }
-  # GitLab authenticates Push Hooks with its project-specific Secret Token.
+  # GitLab authenticates Merge Request Hooks with its project-specific Secret Token.
   location ^~ /api/webhooks/gitlab/ {
     proxy_pass http://127.0.0.1:4780;
     proxy_set_header X-Cloud-User "";

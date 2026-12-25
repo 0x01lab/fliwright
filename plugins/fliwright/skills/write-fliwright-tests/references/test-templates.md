@@ -1,10 +1,10 @@
 # 基础测试模板
 
-先选最接近的一种用例结构，再根据真实目标补齐前置状态、操作和断言。每个 Flutter 用例模板都在脚本内显式声明生命周期 hooks；复制其中一个模板即可，不要在同一文件重复注册 hooks。
+先选最接近的一种用例结构，再根据真实目标补齐前置状态、操作和断言。按用例需要补充项目尚未提供的 hooks。
 
 | 需求 | 模板 |
 | --- | --- |
-| 每条 Flutter 用例前回首页，结束后清除全部 HTTP Mock 路由 | [脚本内生命周期](#脚本内生命周期) |
+| 选择起点、重试准备和 Mock 清理方式 | [脚本内生命周期](#脚本内生命周期) |
 | 一个前置状态、一种行为 | [单条业务用例](#单条业务用例) |
 | 相同场景和行为，多个输入，需要 fixtures | [test.for 参数化](#testfor-参数化) |
 | 普通数据逻辑，沿用位置参数风格 | [test.each 参数化](#testeach-参数化) |
@@ -13,41 +13,26 @@
 
 ## 套用前
 
-- Flutter 测试放 `.fliwright/tests/*.test.ts`，从项目 support 导入扩展了 fixtures 的 `test` 和 Fliwright `expect`，相对导入使用 `.js`。下面以 Exio 的 `../support/exio-test.js`、`exio` fixture 和已实现的 `exio.openHome()` 为例；其他 App 使用其实际 support、fixture 和回首页方法。
+- Flutter 测试放 `.fliwright/tests/*.test.ts`，优先使用现有项目 support 导出的 `test` 和 `expect`。下面的 `../support/exio-test.js` 是项目示例。无项目扩展时直接从 `@fliwright/vitest` 导入。
 - 场景名、Key、路由、接口和数据均为示例。确认并替换为真实契约；场景须已在项目配置中注册，包含必要的 Mock、认证和入口状态。配置方式见 [scenarios.md](./scenarios.md)，不要靠复制名称假设环境存在。
-- 保留“前置状态 → 用户操作 → 可见结果 → 必要请求事实”的结构；不要求给每行增加注释。需要命名业务步骤时使用 `flow.step`，不把所有调用机械包装为步骤。
 - 同一个 Flutter app 串行执行。版本、API 签名和收集要求见 [vitest-authoring.md](./vitest-authoring.md)。
+
+## 业务步骤与报告
+
+生成或修改 Flutter 业务用例时，在测试回调中解构 `flow`。先按用户能理解的操作和预期结果划分步骤，再把对应的动作、等待和断言放进同一个 `await flow.step(标题, async () => { ... })`。按实际验证点决定步数。
+
+- 多个独立结果用并列步骤。比如搜索、清空、打开详情分别核对结果。输入、收键盘、等待等连续调用可归在同一步。报告只把最外层步骤列为主行，避免整条用例套一个大步骤。
+- 标题沿用用例语言，写成“清空搜索框，确认全部商品重新显示”。省略序号、控件 Key、定位器、路由和接口路径。参数化用例给数据行提供可公开的业务名称，禁止将账号、凭据或请求内容插入标题。
+- 标题只描述脚本实际检查的结果。正反向条件都要有对应断言。沿用原有用例 ID、绑定名称和覆盖范围。用例说明 `meta.fliwrightDescription`、日志和注释不能代替可执行步骤。
+- 报告读取本次运行录制的标题，无需 AI 或控件词典。修改标题后重新运行才能更新记录。普通 Vitest 单元测试和一次性操作脚本无需套用此结构。
 
 ## 脚本内生命周期
 
-在每个 `.fliwright/tests/*.test.ts` 文件中显式写出 `beforeEach` 和 `afterEach`。support 提供项目 fixtures、业务方法与断言，不通过导入自动导航或注册这些 hooks。回首页的实现留在 support，调用显式写在测试脚本中；下面的业务模板已包含这两个 hooks。
+让具名场景在每次尝试和重试前准备可复用状态。先查项目 support、fixture 和已有 hooks。需要从首页点击入口且场景尚未导航时，可在适用的 `test.beforeEach` 中调用项目已有的首页方法，例如 Exio 的 `exio.openHome()`。先确认其登录和就绪条件。冷启动、首次使用、深链和指定起点的用例保留被测入口。
 
-```typescript
-import { test } from '../support/exio-test.js';
+按资源归属安排清理，失败和重试时也要等待清理完成。优先撤销本次用例的临时改动。独占测试路由且要保留编辑器规则时，可在 `test.afterEach` 中执行 `await mock.clearRoutes()`。它会删除所有非编辑器路由。只有独占 App 或项目明确要求全部重置时，才使用 `driver.mock.clearFlutterRoutes()`。它也会清除编辑器规则。场景的 mocks 层和 `applyRuleSet` 同样可能全量重置，要求保留现有规则时先选择隔离的 App。清理调用记录与清理路由是两种操作。
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
-```
-
-写 hooks 前，先检查目标项目 `.fliwright/support/` 中回首页方法的实际实现与调用方，确认它适用于当前认证状态和入口。Exio 的 `ExioRuntime.openHome()` 会使用配置中的 `homeRoute`，尝试 `resetToHome`、关闭业务提示，并通过 `avatarButton` 检查已登录首页；需要时回退到 `goto`。不要用 onboarding 专用的 `returnHome()` 替代通用重置。其他 App 按实际封装替换，不能仅凭方法名复用，也不能假设首页一定是 `/home`。
-
-项目已有适用封装时直接调用，不在脚本中重写 `page.goto(homeRoute)`。缺少封装时，在项目 support 中基于真实路由、弹层处理与就绪条件补充一个明确的方法；调用仍写在每个脚本的 `beforeEach` 中。访客或启动专用用例需要适合其状态的回首页实现，不能使用要求已登录的 helper。
-
-场景先准备认证、Mock 等数据，hooks 调用项目方法回首页，用例随后点击入口或导航到目标页。场景的 ready 条件不得依赖只有测试体才会触发的目标页面状态；能调整的导航基线优先统一为项目首页。
-
-`afterEach` 在用例成功或失败后执行，每次重试也重新执行文件内的 hooks。清理失败应让该 attempt 失败，不捕获后忽略。连接或 fixture 本身不可用时无法保证清理完成，须报告失败。
-
-这里的“全部”是当前 App HTTP Mock store 中的全部活动路由，包括 VS Code 应用的路由；`clearFlutterRoutes()` 同时清理工具侧镜像，不删除磁盘上的 Mock JSON 或场景定义。下一条用例重新应用自身场景。不要换成 `mock.clearRoutes()`，它会保留编辑器路由；也不把 `clearCalls()` 当作规则清理。WebSocket Mock 属于另一套能力，涉及它时另行清理。
-
-需要恢复语言等临时状态时，在清除规则之前完成相关恢复，例如在本文件 `afterEach` 的 `try/finally` 中最后清理 Mock。不要在清理规则后的 cleanup 中执行依赖这些规则的页面操作。`onTestFinished` 不适合访问已释放的 driver/page；细节见 [hooks 规范](./vitest-authoring.md#hooks清理与隔离)。
+依赖规则的临时状态恢复应先于路由清理。清理失败须报告，顺序见 [hooks 规范](./vitest-authoring.md#hooks清理与隔离)。
 
 ## 单条业务用例
 
@@ -56,28 +41,20 @@ test.afterEach(async ({ driver, flow }) => {
 ```typescript
 import { test, expect } from '../support/exio-test.js';
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
 test.scenario('home.logged-in')(
   '[ACCOUNT-001] 点击账户入口后显示当前用户资料',
-  async ({ page }) => {
-    await expect(page.getByKey('home.accountButton'), '账户入口可见').toBeVisible();
+  async ({ page, flow }) => {
+    await flow.step('打开账户页，确认显示当前用户资料', async () => {
+      await expect(page.getByKey('home.accountButton'), '账户入口可见').toBeVisible();
 
-    await page.getByKey('home.accountButton').click();
+      await page.getByKey('home.accountButton').click();
 
-    await expect(page.getByKey('account.profile'), '用户资料可见').toBeVisible();
-    await expect(
-      page.getByKey('account.profile').getByText('Demo User', { exact: true }),
-      '显示场景中的当前用户',
-    ).toBeVisible();
+      await expect(page.getByKey('account.profile'), '用户资料可见').toBeVisible();
+      await expect(
+        page.getByKey('account.profile').getByText('Demo User', { exact: true }),
+        '显示场景中的当前用户',
+      ).toBeVisible();
+    });
   },
 );
 ```
@@ -91,23 +68,15 @@ test.scenario('home.logged-in')(
 ```typescript
 import { test, expect } from '../support/exio-test.js';
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
 test.scenario('home.logged-in').for([
-  { id: 'NAV-001', entryKey: 'home.assetsButton', targetKey: 'assets.page' },
-  { id: 'NAV-002', entryKey: 'home.accountButton', targetKey: 'account.profile' },
-] as const)('[$id] $entryKey 打开对应页面', async ({ entryKey, targetKey }, { page }) => {
-  await page.getByKey(entryKey).click();
+  { id: 'NAV-001', label: '资产页', entryKey: 'home.assetsButton', targetKey: 'assets.page' },
+  { id: 'NAV-002', label: '账户资料页', entryKey: 'home.accountButton', targetKey: 'account.profile' },
+] as const)('[$id] 从首页进入$label', async ({ label, entryKey, targetKey }, { page, flow }) => {
+  await flow.step(`点击首页入口，确认打开${label}`, async () => {
+    await page.getByKey(entryKey).click();
 
-  await expect(page.getByKey(targetKey), '目标页面可见').toBeVisible();
+    await expect(page.getByKey(targetKey), `${label}可见`).toBeVisible();
+  });
 });
 ```
 
@@ -143,33 +112,27 @@ test.each([
 import { test, expect } from '../support/exio-test.js';
 import type { Page } from '@fliwright/core';
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
 async function openAssets(page: Page): Promise<void> {
   await page.getByKey('home.assetsButton').click();
   await expect(page.getByKey('assets.page'), '资产页面可见').toBeVisible();
 }
 
-test.scenario('home.assets-funded')('[ASSETS-001] 有余额时显示资产列表', async ({ page }) => {
-  await openAssets(page);
+test.scenario('home.assets-funded')('[ASSETS-001] 有余额时显示资产列表', async ({ page, flow }) => {
+  await flow.step('打开资产页，确认显示余额列表且无空状态提示', async () => {
+    await openAssets(page);
 
-  await expect(page.getByKey('assets.balanceList'), '余额列表可见').toBeVisible();
-  await expect(page.getByKey('assets.emptyState'), '不显示空状态').not.toBeVisible();
+    await expect(page.getByKey('assets.balanceList'), '余额列表可见').toBeVisible();
+    await expect(page.getByKey('assets.emptyState'), '不显示空状态').not.toBeVisible();
+  });
 });
 
-test.scenario('home.assets-empty')('[ASSETS-002] 无余额时显示空状态', async ({ page }) => {
-  await openAssets(page);
+test.scenario('home.assets-empty')('[ASSETS-002] 无余额时显示空状态', async ({ page, flow }) => {
+  await flow.step('打开资产页，确认显示空状态且无余额列表', async () => {
+    await openAssets(page);
 
-  await expect(page.getByKey('assets.emptyState'), '空状态可见').toBeVisible();
-  await expect(page.getByKey('assets.balanceList'), '不显示旧余额').not.toBeVisible();
+    await expect(page.getByKey('assets.emptyState'), '空状态可见').toBeVisible();
+    await expect(page.getByKey('assets.balanceList'), '不显示旧余额').not.toBeVisible();
+  });
 });
 ```
 
@@ -183,39 +146,34 @@ test.scenario('home.assets-empty')('[ASSETS-002] 无余额时显示空状态', a
 import { test, expect } from '../support/exio-test.js';
 import { expect as valueExpect } from 'vitest';
 
-test.beforeEach(async ({ exio }) => {
-  await exio.openHome();
-});
-
-test.afterEach(async ({ driver, flow }) => {
-  await flow.step('清除全部 App HTTP Mock 路由', async () => {
-    await driver.mock.clearFlutterRoutes();
-  });
-});
-
 test.scenario('preferences.save-success')(
   '[SETTINGS-001] 保存后显示新名称且只提交一次',
-  async ({ page, mock }) => {
-    await page.goto('/settings/preferences');
-    await expect(page.getByKey('preferences.nameInput'), '设置表单可见').toBeVisible();
-    await page.getByKey('preferences.nameInput').fill('Demo User');
-    await page.dismissKeyboard();
-    await mock.clearCalls();
+  async ({ page, mock, flow }) => {
+    await flow.step('打开偏好设置，确认显示名称输入框可见', async () => {
+      await page.goto('/settings/preferences');
+      await expect(page.getByKey('preferences.nameInput'), '设置表单可见').toBeVisible();
+    });
 
-    await page.getByKey('preferences.saveButton').click();
+    await flow.step('修改并保存显示名称，确认新名称生效且只提交一次', async () => {
+      await page.getByKey('preferences.nameInput').fill('Demo User');
+      await page.dismissKeyboard();
+      await mock.clearCalls();
 
-    // 此结果必须在响应处理完成后出现，不能只是提交前已存在的页面。
-    await expect(page.getByKey('preferences.savedBanner'), '保存完成').toBeVisible();
-    await expect(page.getByKey('preferences.savedName'), '显示新名称').toHaveText('Demo User');
-    await page.waitForNetworkIdle({ quietMs: 500, timeout: 10_000 });
+      await page.getByKey('preferences.saveButton').click();
 
-    const requests = await mock.findCalls({ method: 'POST', path: '/api/preferences' });
-    valueExpect(requests.length, '本次操作只提交一次').toBe(1);
+      // 此结果必须在响应处理完成后出现，不能只是提交前已存在的页面。
+      await expect(page.getByKey('preferences.savedBanner'), '保存完成').toBeVisible();
+      await expect(page.getByKey('preferences.savedName'), '显示新名称').toHaveText('Demo User');
+      await page.waitForNetworkIdle({ quietMs: 500, timeout: 10_000 });
 
-    // 仅适用于已经确认记录为 JSON 的接口；不是通用 Dart Map 文本解析器。
-    const raw = requests[0].body;
-    const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    valueExpect(body).toMatchObject({ displayName: 'Demo User' });
+      const requests = await mock.findCalls({ method: 'POST', path: '/api/preferences' });
+      valueExpect(requests.length, '本次操作只提交一次').toBe(1);
+
+      // 仅适用于已经确认记录为 JSON 的接口；不是通用 Dart Map 文本解析器。
+      const raw = requests[0].body;
+      const body = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      valueExpect(body).toMatchObject({ displayName: 'Demo User' });
+    });
   },
 );
 ```

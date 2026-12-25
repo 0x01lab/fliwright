@@ -4,9 +4,9 @@
 
 Flutter automation inside VS Code.
 
-Fliwright connects to a running Flutter VM Service and brings app automation,
+Fliwright uses the shared local Fliwright Server for app automation,
 test recording, local API mocks, failure context, traces, and Riverpod state
-inspection into one native VS Code sidebar.
+inspection in one native VS Code sidebar.
 
 ## Features
 
@@ -37,12 +37,54 @@ inspection into one native VS Code sidebar.
 
 - A Flutter app with `fliwright_bridge` initialized in a debug or test
   entrypoint.
-- A reachable Flutter VM Service URL, or a locally running app on a common
-  Flutter debug port.
+- A connected project session, a reachable Flutter VM Service URL, or a
+  locally running app on a common Flutter debug port.
 - TypeScript Fliwright packages installed in the workspace when running tests or
   automation scripts.
 
 Mock files are JSON-only. Legacy YAML mock files are not supported.
+
+## Shared sessions
+
+At startup in a trusted window, the extension connects to Fliwright Server or
+starts the installed copy. Studio and the extension share one installation
+under `~/.fliwright/runtime/current` and can use an existing global npm CLI.
+If prompted, choose **Install from Folder…** and select a trusted, extracted
+`FliwrightServer` directory. Use **Install from npm** when a compatible
+`@fliwright/cli` (0.1.2 or later) is published. Both options start the server
+after installation. Run **Fliwright: Set Up Fliwright Server** to retry.
+
+Startup checks the running release and revision against the installed Server
+and the version required by the client. Use **Fliwright: Check Server Version**
+in the Command Palette or **Check Server Version…** in Studio’s app menu.
+When the local versions are compatible, a manual release check also queries
+the configured npm registry. Development builds skip the registry check.
+
+Choose **Upgrade from Folder…** and select the extracted `FliwrightServer`
+directory, or choose **Upgrade from npm** if the required release is available.
+The installer checks the version and protocol before switching installations.
+If a newer build is already installed, finish tasks and release retained
+sessions, then check again to switch the running Server. You can defer the
+upgrade and keep using the features supported by the running version.
+
+For development, run `pnpm --filter @fliwright/cli... build` in the repository.
+The extension development host and Studio Debug prefer that checkout and
+share `~/.fliwright/server/development`. To use the same mode with packaged
+clients or the CLI, launch them with `FLIWRIGHT_SERVER_CLI` set to the absolute
+path of `packages/fliwright-cli/dist/index.js`. An explicit `FLIWRIGHT_SERVER_DIR`
+overrides either socket directory. Run `pnpm server:package` to build
+`build/FliwrightServer.zip` separately from the app and VSIX.
+
+CLI and Studio can use the same project session. When several apps are connected, choose the
+intended device and app. Disconnecting the editor detaches its client and
+leaves the shared session available. Closing that session from the CLI
+affects other clients too.
+
+From the Flutter project root, use `fliwright server status --json` to check
+the service and `fliwright session list --json` to identify the connection.
+Use `fliwright app snapshot --session "$SESSION_ID" --json` to inspect that app.
+If another client controls a task, coordinate with it before changing the
+app or finishing a recording.
 
 ## Running Scripts
 
@@ -87,11 +129,17 @@ again. Refresh cancels pending work, and each batch has a 30-second deadline. Fa
 ### Test app lifecycle
 
 Tests view, CodeLens, and workspace test runs use the same workspace settings.
+With `fliwright.testAppStart` unset, the editor prefers a compatible connection.
+If it needs to launch the app, it looks for a free online simulator and stops
+the launched app after the run. Only a selected platform requirement such as
+`test.platform('android')` allows it to boot a simulator of that OS. Run Android
+and iOS cases separately. Setting `attach` explicitly pins the editor connection.
+
 Connect the extension to the running Flutter VM Service before running an app
-test with `attach`. After the test runner saves its evidence, the extension
-resets the app using that connection. If the connection has since changed,
-the extension skips the reset. A reset error appears in a separate warning,
-and the Run Viewer retains the test outcome and evidence.
+test with `attach`. Fliwright Server returns the tested app home once after saving
+evidence, even when an assertion fails. CLI, Studio and VS Code share this
+behavior. Switching editor connections leaves the new app untouched. The CLI
+option --test-app-finish keep-alive preserves the final screen.
 
 | `fliwright.testAppStart` | `fliwright.testAppFinish` | Behavior |
 | --- | --- | --- |
@@ -101,17 +149,36 @@ and the Run Viewer retains the test outcome and evidence.
 | `build-install` | `reset-home` or `keep-alive` | Retain the launched app and connect the editor to its VM Service. `reset-home` also returns it to the configured home route. |
 | `fixture` | Fixture-defined | Let the test fixture acquire and clean up its own app. |
 
-To keep the default attached workflow and set the app's home route to `/home`,
-add this to `.vscode/settings.json`.
+For custom home navigation, declare a project hook in `fliwright.config.ts`.
 
-```json
-{
-  "fliwright.testAppHomeRoute": "/home"
+```ts
+import { defineConfig } from '@fliwright/cli';
+
+export default defineConfig({
+  lifecycle: { goHome: './.fliwright/support/go-home.ts' },
+});
+```
+
+Export a named `goHome` function from that module. Reuse the project's support
+code to dismiss dialogs and verify that the home screen is ready.
+
+```ts
+import type { GoHomeContext } from '@fliwright/cli';
+
+export async function goHome({ page, signal }: GoHomeContext) {
+  signal.throwIfAborted();
+  await page.resetToHome({ homeRoute: '/home' });
 }
 ```
 
+Fliwright Server calls the hook once after the run, using the attached driver,
+page, mock runtime, logger and abort signal. The hook shares a 20-second reset
+deadline. Keep the borrowed connection open and await all navigation. If the
+hook fails, the editor shows a warning and preserves the test results. Without
+a hook, the server calls `page.resetToHome()` with its default route `/`.
+
 This workspace configuration builds a test entrypoint for each run and
-returns the launched app to `/home` afterward. Set `fliwright.testAppDeviceId`
+runs the same home workflow afterward. Set `fliwright.testAppDeviceId`
 locally if the extension cannot identify the device from the connected Flutter
 debug session.
 
@@ -119,14 +186,13 @@ debug session.
 {
   "fliwright.testAppStart": "build-install",
   "fliwright.testAppFinish": "reset-home",
-  "fliwright.testAppTarget": "test_driver/fliwright_app.dart",
-  "fliwright.testAppHomeRoute": "/home"
+  "fliwright.testAppTarget": "test_driver/fliwright_app.dart"
 }
 ```
 
 Set `fliwright.testAppDeviceId` for `build-install` and device-specific fixtures,
-or use the device associated with the connected Flutter debug session. The home
-route defaults to `/` and the managed Flutter entrypoint defaults to `lib/main.dart`.
+or use the device associated with the connected Flutter debug session. The managed
+Flutter entrypoint defaults to `lib/main.dart`.
 Pass Flutter launch options such as `--flavor` through `fliwright.testAppFlutterArgs`.
 A retained managed launch stays available until
 the next managed launch or until VS Code unloads the extension. Managed native
@@ -146,7 +212,16 @@ missing plans or build details remain release blockers.
 The Run Viewer toolbar also has a **Generate Report** button. It uses the
 displayed run (including when viewing a retry), so only the save location is
 requested. The report covers the entire run, and generation is disabled while
-the run is still running or a report is being generated.
+the run is still running or a report is being generated. The offline report uses
+Cloud’s pass-rate chart, result filters and expandable case details. The first
+failure opens automatically. Select a screenshot in the steps table or gallery
+to enlarge it. Print / PDF keeps the current filters and expanded details.
+
+For readable steps, use the `flow` fixture and group related actions and checks
+inside `await flow.step(title, async () => { ... })`. Describe what the user does
+and what should happen. Cloud and offline reports use the saved titles and show
+individual actions and assertions on expansion. Rerun edited tests to record new
+titles. Runs without named steps retain their recorded operations.
 
 ## Recording Tests
 

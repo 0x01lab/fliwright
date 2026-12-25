@@ -17,10 +17,10 @@ export function validateNativeStack(root, stack) {
         errors.push(`${relativeRoot}: ${key} must equal ${value}.`);
       }
     }
-    if (/XCRemoteSwiftPackageReference|XCSwiftPackageProductDependency|packageReferences\s*=/.test(project)
-      || /PBXFileReference[^\n]*\.(?:a|framework|xcframework)\b/.test(project)) {
+    if (/PBXFileReference[^\n]*\.(?:a|framework|xcframework)\b/.test(project)) {
       errors.push(`${relativeRoot}: external dependencies require an explicit native stack contract.`);
     }
+    validateSwiftPackages(relativeRoot, projectPath, project, contract.swiftPackages ?? [], errors);
     for (const file of files) {
       if (/(?:^|\/)(?:Podfile|Cartfile|Package\.swift)$|\.podspec$|\.xcconfig$/.test(file)) {
         errors.push(`${relativeRoot}/${file}: unapproved native dependency/build manifest.`);
@@ -42,6 +42,43 @@ export function validateNativeStack(root, stack) {
     }
   }
   return errors;
+}
+
+function validateSwiftPackages(relativeRoot, projectPath, project, approved, errors) {
+  const manifest = project.replace(/\/\*[\s\S]*?\*\//g, '');
+  const hasPackages = /XC(?:Remote|Local)SwiftPackageReference|XCSwiftPackageProductDependency|packageReferences\s*=/.test(manifest);
+  if (!approved.length && !hasPackages) return;
+  if (!approved.length) {
+    errors.push(`${relativeRoot}: external dependencies require an explicit native stack contract.`);
+    return;
+  }
+
+  const references = [...manifest.matchAll(/\b(\w+)\s*=\s*\{\s*isa\s*=\s*XCRemoteSwiftPackageReference;\s*repositoryURL\s*=\s*"([^"]+)";\s*requirement\s*=\s*\{\s*kind\s*=\s*exactVersion;\s*version\s*=\s*"?([\w.-]+)"?;\s*\};\s*\};/g)];
+  const products = [...manifest.matchAll(/isa\s*=\s*XCSwiftPackageProductDependency;\s*package\s*=\s*(\w+)\s*;\s*productName\s*=\s*"?([\w-]+)"?;/g)];
+  const packageList = manifest.match(/packageReferences\s*=\s*\(([^)]*)\);/);
+  const compare = entries => JSON.stringify(entries.map(entry => JSON.stringify(entry)).sort());
+  const declared = references.map(([, id, url, version]) => ({ url, version,
+    products: products.filter(([, packageId]) => packageId === id).map(([, , name]) => name).sort() }));
+  if (/XCLocalSwiftPackageReference/.test(manifest)
+    || references.length !== [...manifest.matchAll(/isa\s*=\s*XCRemoteSwiftPackageReference\b/g)].length
+    || products.length !== [...manifest.matchAll(/isa\s*=\s*XCSwiftPackageProductDependency\b/g)].length
+    || products.some(([, id]) => !references.some(([, referenceId]) => id === referenceId))
+    || compare(references.map(([, id]) => id)) !== compare((packageList?.[1] ?? '').split(',').map(id => id.trim()).filter(Boolean))
+    || compare(declared) !== compare(approved.map(({ url, version, products }) => ({ url, version, products: [...products].sort() })))) {
+    errors.push(`${relativeRoot}: Swift packages must match the explicit native stack contract.`);
+    return;
+  }
+
+  try {
+    const lock = path.join(path.dirname(projectPath), 'project.xcworkspace/xcshareddata/swiftpm/Package.resolved');
+    const { pins } = JSON.parse(fs.readFileSync(lock, 'utf8'));
+    if (!approved.every(({ url, version }) => pins.some(pin => pin.location === url
+      && pin.state?.version === version && pin.state?.revision))) {
+      errors.push(`${relativeRoot}: Package.resolved must pin the approved Swift packages.`);
+    }
+  } catch {
+    errors.push(`${relativeRoot}: missing or invalid Swift Package.resolved.`);
+  }
 }
 
 function validateSources(root, relativeRoot, contract, errors) {

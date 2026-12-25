@@ -5,6 +5,7 @@ import type { RecordingSession } from '../types.js';
 import type { CanvasToExtensionMessage, ExtensionToCanvasMessage, RecordingCanvasSession } from './recording-canvas/types.js';
 
 export interface RecordingPanelOptions {
+  onClose?: () => void;
   onSetFrameIncluded?: (frameId: string, included: boolean) => void | Promise<void>;
   onUpdateFlow?: (flow: FliwrightFlowDocument) => void | Promise<void>;
   onCleanFlow?: (options: { apply: boolean; instructions?: string }) => Promise<{
@@ -38,6 +39,7 @@ export class RecordingPanel {
       );
       this.panel.onDidDispose(() => {
         this.panel = undefined;
+        this.options.onClose?.();
       });
       this.panel.webview.onDidReceiveMessage((message: CanvasToExtensionMessage) => {
         if (message.type === 'ready') {
