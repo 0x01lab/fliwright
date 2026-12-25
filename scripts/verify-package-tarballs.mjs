@@ -103,11 +103,21 @@ try {
     await mkdir(join(consumerDir, 'lib'), { recursive: true });
     await writeFile(join(consumerDir, 'pubspec.yaml'), 'name: clean_consumer\n');
     await writeFile(join(consumerDir, 'lib', 'main.dart'), 'void main() {}\n');
-    const { stdout: setupOutput } = await execFileAsync(process.execPath, [
-      join(consumerDir, 'node_modules', '@fliwright', 'cli', 'dist', 'index.js'),
-      'init', '--agent', 'codex', '--yes', '--install', 'false', '--json',
-    ], { cwd: consumerDir });
-    const setup = JSON.parse(setupOutput);
+    // Each consumer must load its own packed CLI, even when a local server is running.
+    const cli = join(consumerDir, 'node_modules', '@fliwright', 'cli', 'dist', 'index.js');
+    const options = {
+      cwd: consumerDir,
+      env: { ...process.env, FLIWRIGHT_SERVER_DIR: join(consumerDir, 'server') },
+    };
+    let setup;
+    try {
+      const { stdout } = await execFileAsync(process.execPath, [
+        cli, 'init', '--agent', 'codex', '--yes', '--install', 'false', '--json',
+      ], options);
+      setup = JSON.parse(stdout);
+    } finally {
+      await execFileAsync(process.execPath, [cli, 'server', 'stop', '--json'], options);
+    }
     if (!setup.ok || setup.data.runtimeVerified !== false || setup.data.agent.conflicts.length ||
         setup.data.agent.skills.length !== bundledSkills.length || !bundledSkills.every(skill => setup.data.agent.skills.includes(skill))) {
       throw new Error(`${packageManager}: installed CLI could not initialize Codex Skills`);
