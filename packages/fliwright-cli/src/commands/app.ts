@@ -126,9 +126,11 @@ export async function appScreenshotCommand(
     let capture: Record<string, unknown> | undefined;
     const capturedAt = Date.now();
     const bytes = await driver.page.screenshot({
-      onCapture: value => { capture = { ...value, capturedAt, kind: 'viewport' }; },
       pixelRatio: options.pixelRatio, fullPage: options.fullPage, scrollable: options.scrollable, maxHeight: options.maxHeight,
-      ...(!options.fullPage && { onNavigation: selection => { navigation = selection; } }),
+      ...(!options.fullPage && {
+        onCapture: value => { capture = { ...value, capturedAt, kind: 'viewport' }; },
+        onNavigation: selection => { navigation = selection; },
+      }),
     });
     const screenshot = navigation ? withNavigation(bytes, navigation) : bytes;
     await mkdir(dirname(output), { recursive: true });

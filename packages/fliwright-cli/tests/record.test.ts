@@ -300,7 +300,8 @@ describe('recordCommand', () => {
     const connection = capture();
     const blocked = join(cwd, 'a-file');
     await writeFile(blocked, 'not a directory');
-    await expect(recordCommand({ cwd: blocked }, {
+    vi.stubEnv('FLIWRIGHT_CONFIG_PATH', writeFliwrightConfigSnapshot({ paths: { recordings: blocked } }));
+    await expect(recordCommand({ cwd }, {
       resolveVmUrl, openCapture: async () => connection, waitForStop: async () => {},
     })).rejects.toThrow();
     expect(connection.dispose).toHaveBeenCalledOnce();

@@ -53,6 +53,7 @@ export interface RecordDeps {
     scenario: string;
     scenarioFingerprint?: string;
     operations: readonly RecordedOperation[];
+    directory: string;
   }) => Promise<{ passed: boolean; verifiedRunId?: string; issues?: string[] }>;
 }
 
@@ -157,7 +158,9 @@ export async function recordCommand(
             testName,mode,homeRoute:options.homeRoute,resetToHomeBeforeEach:codegenOptions.resetToHomeBeforeEach},options.signal);
         } finally { recording.close(); }
       };
-      const verification = deps.verifyRecording ? await deps.verifyRecording({code:finalCode,scenario:options.scenario,scenarioFingerprint,operations}) : await verifyShared();
+      const verification = deps.verifyRecording ? await deps.verifyRecording({
+        code: finalCode, scenario: options.scenario, scenarioFingerprint, operations, directory: recordingPath,
+      }) : await verifyShared();
       replayRunId = 'replayRunId' in verification ? verification.replayRunId as string | undefined : verification.verifiedRunId;
       if (verification.passed) {
         if (verification.verifiedRunId) verifiedRunId = verification.verifiedRunId;

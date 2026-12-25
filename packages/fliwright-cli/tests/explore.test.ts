@@ -49,6 +49,7 @@ it('drives a bounded Robot through a real session worker with live controls and 
   const cwd = join(scratch, 'project');
   await mkdir(cwd);
   vi.stubEnv('FLIWRIGHT_SESSION', '');
+  vi.stubEnv('FLIWRIGHT_SERVER_DIR', join(scratch, 'server'));
   vi.stubEnv('FLIWRIGHT_RUNTIME_ROOT', join(scratch, 'runtime'));
   await writeFile(join(cwd, 'fliwright.config.ts'), `export default {scenarios:{base:{name:'base',layers:[{kind:'navigation',route:'/'}]},guest:{name:'guest',extends:['base'],layers:[]}}}`);
   const vm = new WebSocketServer({ port: 0, host: '127.0.0.1' });
@@ -227,6 +228,8 @@ it('drives a bounded Robot through a real session worker with live controls and 
     await delay(150);
     expect(await control('status', interrupted.taskId)).toMatchObject({ state: 'lost', reason: 'session-unavailable' });
     expect(await cli('explore', 'start', ...common, '--vm-url', vmUrl, '--request-key', 'lost')).toMatchObject({ taskId: interrupted.taskId, state: 'lost' });
+    await expect(cli('explore', 'start', ...common, '--device-id', 'other-device', '--request-key', 'lost'))
+      .rejects.toThrow('REQUEST_CONFLICT');
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd });
     const paused = await cli('explore', 'start', ...common, '--vm-url', vmUrl, '--request-key', 'switch');
     await control('pause', paused.taskId);
@@ -238,6 +241,7 @@ it('drives a bounded Robot through a real session worker with live controls and 
     await released.release();
   } finally {
     for (const id of sessions) await cli('session', 'close', '--session', id).catch(() => {});
+    await executeCli(['server', 'stop', '--json', '--cwd', cwd]);
     for (const client of vm.clients) client.terminate();
     await new Promise<void>(resolve => vm.close(() => resolve()));
     vi.unstubAllEnvs();

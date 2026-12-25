@@ -390,7 +390,7 @@ class LocalRuntime implements Runtime {
       const parsed = kind === 'explore' ? start.strict().parse(value) : { ...replay.strict().parse(value), scope: 'replay' as const };
       const acquire = async () => (await acquireSession(project, {vmUrl: parsed.vmUrl, deviceId: parsed.deviceId}, {}, signal)).sessionId;
       if (sessionId && (parsed.vmUrl || parsed.deviceId)) throw new RpcError('INVALID_INPUT', 2);
-      const task = await submit({ ...parsed, vmUrl: undefined, deviceId: undefined }, { cwd, session: sessionId, signal, requestId: requestKey }, this.authority(project),
+      const task = await submit(parsed, { cwd, session: sessionId, signal, requestId: requestKey }, this.authority(project),
         (id, taskId, directory) => register(project, id, taskId, directory, kind), acquire);
       params = { taskId: task.taskId };
       method = 'task.snapshot';

@@ -87,7 +87,6 @@ export async function submit(input: RobotRequest, context: CommandContext, autho
     const candidates = new Set(plan.entries.filter(entry => entries.some(step => step.entryId === entry.id)).map(entry => entry.candidateId));
     if (input.allowCandidate?.some(id => !candidates.has(id))) throw new CliError('INVALID_INPUT', 'Candidate outside the reviewed scenario.', 2);
   }
-  if (!session && acquire) session = await acquire();
   const directory = await robotDirectory(workspace);
   const id = hash([directory, scope === 'replay' ? 'replay' : 'explore', input.requestKey ?? context.requestId]);
   const signature = hash([session, { ...input, allowAction: [...new Set(input.allowAction)].sort() }]);
@@ -98,6 +97,9 @@ export async function submit(input: RobotRequest, context: CommandContext, autho
       if (previous.signature !== signature) throw new CliError('REQUEST_CONFLICT', 'This request key already has different task parameters.', 4);
       return control(context, previous, 'status');
     }
+    // Only allocate a worker for a new request. Retries identify the requested target,
+    // even if the worker that handled the original request is gone.
+    if (!session && acquire) session = await acquire();
     const sessionId = session ?? (await sessionOpenCommand({ cwd, vmUrl, deviceId }, signal)).sessionId;
     try {
       await register?.(sessionId, id, directory);
