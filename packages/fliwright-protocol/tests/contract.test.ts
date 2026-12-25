@@ -2,6 +2,18 @@ import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { FrameDecoder, hello, maxFrameBytes, parseInput, request, schemaV1 } from '../src/index.js';
 
+it('accepts the server handshake used by the Studio macOS contract test', () => {
+  const fixture = readFileSync(new URL('../../../studio/contracts/ipc-v1.jsonl', import.meta.url), 'utf8');
+  const [call, response, event] = fixture.trimEnd().split('\n').map(line => JSON.parse(line));
+  request.parse(call);
+  expect(call.method).toBe('server.hello');
+  const input = parseInput('server.hello', call.params);
+  const welcome = hello.parse(response.result);
+  expect(response.id).toBe(call.id);
+  expect(input.protocolVersions).toContain(welcome.protocolVersion);
+  expect(event).toMatchObject({ method: 'task.event', params: { subscriptionId: 'sub-01', taskId: 'explore-01', seq: 7 } });
+});
+
 it('allows only a refresh flag for the simulator inventory before opening a project', () => {
   expect(parseInput('simulators.list', {})).toEqual({});
   expect(parseInput('simulators.list', { refresh: true })).toEqual({ refresh: true });

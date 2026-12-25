@@ -11,10 +11,10 @@ function fixture(name: string): string {
   return readFileSync(new URL(`../../../studio/contracts/${name}`, import.meta.url), 'utf8');
 }
 
-const [hello, welcome, event] = fixture('ipc-v1.jsonl').trimEnd().split('\n');
+const [hello, welcome, event] = readFileSync(new URL('./fixtures/host-ipc-v1.jsonl', import.meta.url), 'utf8').trimEnd().split('\n');
 
 describe('Studio IPC v1', () => {
-  it('replays the same handshake and task notification as the macOS client', () => {
+  it('replays the Studio host handshake and project-scoped task notification', () => {
     expect(reply(hello, 'host-01')).toEqual(JSON.parse(welcome));
     const expected: TaskEvent = {
       projectId: 'demo', taskId: 'explore-01', runId: 'run-01', seq: 7,
