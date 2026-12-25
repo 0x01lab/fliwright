@@ -7,4 +7,3 @@ export function runSourceLabel(run: Pick<BoardItem, 'planExecution' | 'source' |
   if (run.planExecution) return `测试计划${run.trigger === 'ci' ? ' · GitLab CI' : run.trigger === 'manual' ? ' · 手动触发' : ''}`;
   return sourceLabels[run.source?.kind === 'push' ? 'push' : run.trigger === 'ci' ? 'ci' : 'manual'];
 }
-
